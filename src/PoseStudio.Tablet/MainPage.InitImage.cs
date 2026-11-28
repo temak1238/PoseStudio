@@ -3,7 +3,7 @@ using PoseStudio.Swarm;
 namespace PoseStudio.Tablet;
 
 /// <summary>Init Image aus einem eigenen Bild statt aus der Quelle (Vorlage bzw. eigenes Steuerbild). ControlNet bleibt bei der Quelle;
-/// das Format kommt von der Quelle, das Init-Bild wird mittig darauf zugeschnitten.</summary>
+/// das Format kommt von der Quelle, das Init-Bild wird angepasst (InitFit: kleine Abweichung strecken, große mittig zuschneiden).</summary>
 public sealed partial class MainPage
 {
     private readonly Picker _initSrc = new() { ItemsSource = new[] { "Aus der Quelle", "Eigenes Bild" }, SelectedIndex = 0 };
@@ -32,7 +32,16 @@ public sealed partial class MainPage
         if (!own) return;
         bool ok = File.Exists(S.InitFile);
         _initImg.Source = ok ? ImageSource.FromFile(S.InitFile) : null;
-        _initImgText.Text = ok ? "Die Pose kommt über ControlNet aus der Quelle – ControlNet sollte dafür an sein. Das Bild wird mittig auf deren Format zugeschnitten."
+        string fit = "";
+        if (ok)
+            try
+            {
+                var (iw, ih) = AndroidStore.ImageSize(File.ReadAllBytes(S.InitFile));
+                var (w, h) = new SwarmSettings { SideLength = Math.Clamp((int)Ui.PD(_side.SelectedItem as string, S.SideLength), 256, 4096) }.SizeFor(CurrentAspect());
+                if (iw > 0 && ih > 0) fit = InitFit.Describe(iw, ih, w, h) + " ";
+            }
+            catch { }
+        _initImgText.Text = ok ? fit + "Die Pose kommt über ControlNet aus der Quelle – ControlNet sollte dafür an sein."
                                : "Noch kein Bild gewählt.";
     }
 

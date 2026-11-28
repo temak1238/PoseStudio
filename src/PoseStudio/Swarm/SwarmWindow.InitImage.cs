@@ -6,12 +6,10 @@ using System.Windows.Media.Imaging;
 
 namespace PoseStudio.Swarm;
 
-/// <summary>Init Image aus einem eigenen Bild (statt der Szene). Die Pose kommt dann über ControlNet aus der Szene,
-/// gerendert im Seitenverhältnis des Bildes, damit beides zusammenpasst.</summary>
+/// <summary>Init Image aus einem eigenen Bild (statt der Szene). Die Pose kommt dann über ControlNet aus der Szene; das Format bleibt
+/// das der Szene (z. B. immer 16:9), das Bild wird angepasst (InitFit: kleine Abweichung strecken, große mittig zuschneiden).</summary>
 public partial class SwarmWindow
 {
-    private bool InitFromFileActive => InitCheck.IsChecked == true && InitSourceCombo.SelectedIndex == 1;
-
     private void InitSource_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppress || !IsLoaded) return;
@@ -53,20 +51,28 @@ public partial class SwarmWindow
                     var bi = new BitmapImage();
                     bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 144; bi.UriSource = new Uri(_s.InitFile); bi.EndInit(); bi.Freeze();
                     InitFileThumb.Source = bi;
-                    InitFileText.Text = $"{Path.GetFileName(_s.InitFile)} – die Pose kommt über ControlNet aus der Szene (im Format dieses Bildes). ControlNet sollte dafür an sein.";
+                    var (ow, oh) = OutputSize();
+                    var (iw, ih) = PixelSize(_s.InitFile);
+                    InitFileText.Text = $"{Path.GetFileName(_s.InitFile)} ({iw}×{ih}) – {InitFit.Describe(iw, ih, ow, oh)} Die Pose kommt über ControlNet aus der Szene, ControlNet sollte dafür an sein.";
                 }
                 catch (Exception ex) { InitFileText.Text = "Bild nicht lesbar: " + ex.Message; }
             }
             else InitFileText.Text = "Noch kein Bild gewählt – „Bild wählen …“.";
         }
-        UpdateSizeText();
     }
 
-    /// <summary>Seitenverhältnis des eigenen Init-Bildes, wenn es verwendet wird.</summary>
-    private double? InitFileAspect()
+    /// <summary>Ausgabegröße wie beim Senden (Format der Szene, eingestellte Seitenlänge).</summary>
+    private (int W, int H) OutputSize()
     {
-        if (!InitFromFileActive || !File.Exists(_s.InitFile)) return null;
-        try { return ImageAspect(File.ReadAllBytes(_s.InitFile)); } catch { return null; }
+        var probe = new SwarmSettings { SideLength = Math.Clamp((int)PD(SideCombo.Text, _s.SideLength), 256, 4096) };
+        return probe.SizeFor(_scene.PreviewAspect);
+    }
+
+    private static (int W, int H) PixelSize(string path)
+    {
+        using var fs = File.OpenRead(path);
+        var fr = BitmapDecoder.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+        return (fr.PixelWidth, fr.PixelHeight);
     }
 
     private static double? ImageAspect(byte[] data)
@@ -76,7 +82,7 @@ public partial class SwarmWindow
         return fr.PixelWidth > 0 && fr.PixelHeight > 0 ? (double)fr.PixelWidth / fr.PixelHeight : null;
     }
 
-    /// <summary>Bild auf genau w×h bringen: mittig auf das Seitenverhältnis zuschneiden, dann skalieren (kleinere Übertragung, keine Verzerrung).</summary>
+    /// <summary>Bild auf genau w×h bringen (InitFit: bei kleiner Abweichung nur skalieren, sonst mittig zuschneiden).</summary>
     private static BitmapSource FitImage(byte[] data, int w, int h)
     {
         var bi = new BitmapImage();
@@ -85,11 +91,8 @@ public partial class SwarmWindow
             bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = ms; bi.EndInit();
         }
         bi.Freeze();
-        int iw = bi.PixelWidth, ih = bi.PixelHeight;
-        double target = (double)w / h;
-        int cw = iw, ch = ih;
-        if ((double)iw / ih > target) cw = Math.Max(1, (int)Math.Round(ih * target)); else ch = Math.Max(1, (int)Math.Round(iw / target));
-        BitmapSource src = new CroppedBitmap(bi, new Int32Rect((iw - cw) / 2, (ih - ch) / 2, cw, ch));
+        var (cx, cy, cw, ch) = InitFit.Crop(bi.PixelWidth, bi.PixelHeight, w, h);
+        BitmapSource src = cw == bi.PixelWidth && ch == bi.PixelHeight ? bi : new CroppedBitmap(bi, new Int32Rect(cx, cy, cw, ch));
         var scaled = new TransformedBitmap(src, new ScaleTransform((double)w / cw, (double)h / ch));
         scaled.Freeze();
         return scaled;
@@ -115,9 +118,13 @@ public partial class SwarmWindow
             var (p, what) = BuildGenerateParams();
             double a = ImageAspect(File.ReadAllBytes(imagePath)) ?? 0;
             int w = p["width"]!.GetValue<int>(), h = p["height"]!.GetValue<int>();
+            var (sw, sh) = _s.SizeFor(_scene.PreviewAspect);
             var fit = FitImage(File.ReadAllBytes(imagePath), w, h);
-            bool ok = p.ContainsKey("initimage") && Math.Abs((double)w / h - a) < 0.08 && fit.PixelWidth == w && fit.PixelHeight == h && what.Contains(Path.GetFileName(imagePath));
-            return $"Bild {a:0.00}:1 → {w}×{h}, Init {fit.PixelWidth}×{fit.PixelHeight}, „{what}“{(ok ? "" : " FEHLER")}";
+            // Regel bei 16:9-Ausgabe: Bild 16:10 bzw. 17:10 (bis 10 %) → nur skaliert; Bild 2:3 hoch → oben/unten zugeschnitten
+            var c1 = InitFit.Crop(1600, 1000, 1920, 1080); var c2 = InitFit.Crop(800, 1200, 1920, 1080); var c3 = InitFit.Crop(1700, 1000, 1920, 1080);
+            bool ruleOk = c1 == (0, 0, 1600, 1000) && c3 == (0, 0, 1700, 1000) && c2.W == 800 && c2.H == 450 && c2.Y == 375;
+            bool ok = p.ContainsKey("initimage") && w == sw && h == sh && fit.PixelWidth == w && fit.PixelHeight == h && what.Contains(Path.GetFileName(imagePath)) && ruleOk;
+            return $"Bild {a:0.00}:1 → Ausgabe {w}×{h} (Szene), Init {fit.PixelWidth}×{fit.PixelHeight}, {InitFit.Describe(800, 1200, 1920, 1080)}, „{what}“{(ok ? "" : " FEHLER")}";
         }
         catch (Exception ex) { return "FEHLER " + ex.Message; }
         finally

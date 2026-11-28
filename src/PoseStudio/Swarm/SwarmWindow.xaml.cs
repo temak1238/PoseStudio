@@ -177,7 +177,6 @@ public partial class SwarmWindow : Window
         {
             InitDetails.Visibility = InitCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             CnDetails.Visibility = CnCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            if (s != null && IsLoaded) UpdateSizeText();   // eigenes Init-Bild bestimmt das Format nur, solange Init Image an ist
         }
         InitCheck.Checked += ShowDetails; InitCheck.Unchecked += ShowDetails;
         CnCheck.Checked += ShowDetails; CnCheck.Unchecked += ShowDetails;
@@ -204,7 +203,7 @@ public partial class SwarmWindow : Window
         Loaded += async (_, _) => await ConnectAsync();
         // erst nach ShowSettings anhängen (sonst feuert der Handler beim Füllen)
         CnKindCombo.SelectionChanged += CnKind_Changed;
-        Activated += (_, _) => ShowCnImage();
+        Activated += (_, _) => { ShowCnImage(); UpdateSizeText(); };   // Format der Szene kann sich im Hauptfenster geändert haben
         Closing += (_, e) =>
         {
             if (_running || _queue.Count > 0)
@@ -313,8 +312,9 @@ public partial class SwarmWindow : Window
     {
         int side = Math.Clamp((int)PD(SideCombo.Text, _s.SideLength), 256, 4096);
         var probe = new SwarmSettings { SideLength = side };
-        var (w, h) = probe.SizeFor(InitFileAspect() ?? _scene.PreviewAspect);
+        var (w, h) = probe.SizeFor(_scene.PreviewAspect);
         SizeText.Text = $"→ {w} × {h} px";
+        if (InitSourceCombo.SelectedIndex == 1) ShowInitFile();   // Hinweis „passt / wird zugeschnitten“ zur neuen Größe
     }
 
     private void Side_Changed(object sender, RoutedEventArgs e) { if (!_suppress) Dispatcher.BeginInvoke(UpdateSizeText); }
@@ -677,7 +677,7 @@ public partial class SwarmWindow : Window
             cnPath = CnImagePath();
             if (cnPath != null) cnBytes = File.ReadAllBytes(cnPath); else cnScene = true;
         }
-        // Eigenes Init-Bild bestimmt das Seitenverhältnis (die Pose wird passend gerendert); ohne Init Image das Steuerbild (sonst verzerrt)
+        // Format bleibt das der Szene (auch mit eigenem Init-Bild, das wird angepasst); ohne Init Image bestimmt das Steuerbild das Format (sonst verzerrt)
         bool ownInit = _s.UseInitImage && _s.InitFromFile;
         byte[]? initBytes = null;
         if (ownInit)
@@ -686,8 +686,7 @@ public partial class SwarmWindow : Window
             initBytes = File.ReadAllBytes(_s.InitFile);
         }
         double aspect = _scene.PreviewAspect;
-        if (initBytes != null) aspect = ImageAspect(initBytes) ?? aspect;
-        else if (cnBytes != null && !_s.UseInitImage) aspect = ImageAspect(cnBytes) ?? aspect;
+        if (cnBytes != null && !_s.UseInitImage) aspect = ImageAspect(cnBytes) ?? aspect;
         var (w, h) = _s.SizeFor(aspect);
         string init = initBytes != null ? ToDataUrl(FitImage(initBytes, w, h)) : _s.UseInitImage ? ToDataUrl(_scene.RenderInit(w, h, _s.Look, _s.InitNoiseSettings())) : "";
         string? cn = null;

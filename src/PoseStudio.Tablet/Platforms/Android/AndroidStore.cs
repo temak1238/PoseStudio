@@ -119,15 +119,12 @@ public static class AndroidStore
         return ms.ToArray();
     }
 
-    /// <summary>Bild mittig auf das Seitenverhältnis w:h zuschneiden und auf w×h skalieren (JPEG).</summary>
+    /// <summary>Bild auf w×h bringen (InitFit: kleine Abweichung nur skalieren, sonst mittig zuschneiden), JPEG.</summary>
     public static byte[] FitTo(byte[] data, int w, int h)
     {
         using var src = BitmapFactory.DecodeByteArray(data, 0, data.Length) ?? throw new IOException("Init-Bild nicht lesbar.");
-        int iw = src.Width, ih = src.Height;
-        double target = (double)w / h;
-        int cw = iw, ch = ih;
-        if ((double)iw / ih > target) cw = Math.Max(1, (int)Math.Round(ih * target)); else ch = Math.Max(1, (int)Math.Round(iw / target));
-        using var crop = Bitmap.CreateBitmap(src, (iw - cw) / 2, (ih - ch) / 2, cw, ch)!;
+        var (cx, cy, cw, ch) = PoseStudio.Swarm.InitFit.Crop(src.Width, src.Height, w, h);
+        using var crop = Bitmap.CreateBitmap(src, cx, cy, cw, ch)!;
         using var scaled = Bitmap.CreateScaledBitmap(crop, w, h, true)!;
         using var ms = new MemoryStream();
         scaled.Compress(Bitmap.CompressFormat.Jpeg!, 92, ms);
