@@ -47,8 +47,7 @@ public sealed partial class MainPage
 
     private async Task PickInitImageAsync()
     {
-        var res = await MediaPicker.Default.PickPhotosAsync(new MediaPickerOptions { Title = "Init-Bild wählen", SelectionLimit = 1 });
-        if (res?.FirstOrDefault() is not { } file) { if (!File.Exists(S.InitFile)) S.InitFromFile = false; ShowInitFile(); return; }
+        if (await PickImageFileAsync("Init-Bild wählen") is not { } file) { if (!File.Exists(S.InitFile)) S.InitFromFile = false; ShowInitFile(); return; }
         byte[] data = await ReadAllAsync(file);
         string path = Path.Combine(FileSystem.AppDataDirectory, "init_bild" + (data.Length > 2 && data[0] == 0xFF ? ".jpg" : ".png"));
         foreach (var o in Directory.GetFiles(FileSystem.AppDataDirectory, "init_bild.*")) File.Delete(o);

@@ -764,9 +764,26 @@ public sealed partial class MainPage : ContentPage
 
     private async Task PickImageAsync()
     {
-        var res = await MediaPicker.Default.PickPhotosAsync(new MediaPickerOptions { Title = "Bild wählen", SelectionLimit = 1 });
-        if (res?.FirstOrDefault() is not { } file) return;
+        if (await PickImageFileAsync("Bild wählen") is not { } file) return;
         await UseImageAsync(await ReadAllAsync(file));
+    }
+
+    private const string PickGallery = "Galerie", PickFiles = "Dateien (auch Netzlaufwerk/SMB)";
+
+    /// <summary>Bild wählen: aus der Galerie oder über die Android-Dateiauswahl. Die zeigt auch Netzlaufwerke, wenn eine App sie
+    /// einhängt (z. B. „CIFS Documents Provider“ für SMB-Freigaben).</summary>
+    private async Task<FileResult?> PickImageFileAsync(string title)
+    {
+        string? how = await DisplayActionSheetAsync(title, "Abbrechen", null, PickGallery, PickFiles);
+        try
+        {
+            if (how == PickGallery)
+                return (await MediaPicker.Default.PickPhotosAsync(new MediaPickerOptions { Title = title, SelectionLimit = 1 }))?.FirstOrDefault();
+            if (how == PickFiles)
+                return await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = title, FileTypes = FilePickerFileType.Images });
+        }
+        catch (Exception ex) { _status.Text = "Bild konnte nicht gewählt werden: " + ex.Message; }
+        return null;
     }
 
     private static async Task<byte[]> ReadAllAsync(FileResult f)
