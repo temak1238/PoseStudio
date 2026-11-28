@@ -19,6 +19,10 @@ public sealed class SwarmSettings
     public string Url { get; set; } = "http://192.168.188.2:7801";
     /// <summary>AnimaDex (Charakter- und Künstler-Katalog), z. B. http://192.168.x.x:5000; leer = nicht genutzt. Gehört nicht zum Profil.</summary>
     public string AnimaDexUrl { get; set; } = "";
+    /// <summary>Init Image aus einer eigenen Bilddatei statt aus der Szene bzw. Vorlage – ControlNet kommt weiter aus der Szene/Vorlage.
+    /// Gerätebezogen (Dateipfad), gehört nicht zum Profil.</summary>
+    public bool InitFromFile { get; set; }
+    public string InitFile { get; set; } = "";
     /// <summary>Beim Tippen im Prompt Danbooru-Tags vorschlagen. Gehört nicht zum Profil.</summary>
     public bool TagSuggest { get; set; } = true;
     /// <summary>Beim Übernehmen eines Charakters auch seine Aussehen-Tags einfügen.</summary>
@@ -250,10 +254,10 @@ public sealed class SwarmSettings
     /// <summary>Profil anwenden (Server-Adresse und Profilliste bleiben).</summary>
     public void ApplyProfile(SwarmSettings p)
     {
-        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest;
+        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest; var initFrom = InitFromFile; var initFile = InitFile;
         foreach (var prop in typeof(SwarmSettings).GetProperties().Where(x => x.CanWrite))
             prop.SetValue(this, prop.GetValue(p.CloneProfile()));
-        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest;
+        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest; InitFromFile = initFrom; InitFile = initFile;
         TakeSegmentsFromPrompt();
     }
 

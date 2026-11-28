@@ -1,0 +1,60 @@
+using PoseStudio.Swarm;
+
+namespace PoseStudio.Tablet;
+
+/// <summary>Init Image aus einem eigenen Bild statt aus der Quelle (Vorlage bzw. eigenes Steuerbild). ControlNet bleibt bei der Quelle;
+/// das Format kommt von der Quelle, das Init-Bild wird mittig darauf zugeschnitten.</summary>
+public sealed partial class MainPage
+{
+    private readonly Picker _initSrc = new() { ItemsSource = new[] { "Aus der Quelle", "Eigenes Bild" }, SelectedIndex = 0 };
+    private readonly Image _initImg = new() { HeightRequest = 140, Aspect = Aspect.AspectFit, BackgroundColor = Ui.PanelLight };
+    private readonly Label _initImgText = new() { TextColor = Ui.Muted, FontSize = 12 };
+    private VerticalStackLayout? _initFileBox;
+
+    private View InitSourceView()
+    {
+        _initFileBox = new VerticalStackLayout { Spacing = 6, IsVisible = false, Children = { _initImg, _initImgText, Btn("Init-Bild wählen …", PickInitImageAsync) } };
+        _initSrc.SelectedIndexChanged += async (_, _) =>
+        {
+            if (_suppress) return;
+            S.InitFromFile = _initSrc.SelectedIndex == 1;
+            if (S.InitFromFile && !File.Exists(S.InitFile)) await PickInitImageAsync();
+            ShowInitFile(); SaveSoon();
+        };
+        return new VerticalStackLayout { Spacing = 6, Children = { Row("Init-Bild", _initSrc), _initFileBox } };
+    }
+
+    private void ShowInitFile()
+    {
+        bool own = S.InitFromFile;
+        bool old = _suppress; _suppress = true; _initSrc.SelectedIndex = own ? 1 : 0; _suppress = old;
+        if (_initFileBox != null) _initFileBox.IsVisible = own;
+        if (!own) return;
+        bool ok = File.Exists(S.InitFile);
+        _initImg.Source = ok ? ImageSource.FromFile(S.InitFile) : null;
+        _initImgText.Text = ok ? "Die Pose kommt über ControlNet aus der Quelle – ControlNet sollte dafür an sein. Das Bild wird mittig auf deren Format zugeschnitten."
+                               : "Noch kein Bild gewählt.";
+    }
+
+    private async Task PickInitImageAsync()
+    {
+        var res = await MediaPicker.Default.PickPhotosAsync(new MediaPickerOptions { Title = "Init-Bild wählen", SelectionLimit = 1 });
+        if (res?.FirstOrDefault() is not { } file) { if (!File.Exists(S.InitFile)) S.InitFromFile = false; ShowInitFile(); return; }
+        byte[] data = await ReadAllAsync(file);
+        string path = Path.Combine(FileSystem.AppDataDirectory, "init_bild" + (data.Length > 2 && data[0] == 0xFF ? ".jpg" : ".png"));
+        foreach (var o in Directory.GetFiles(FileSystem.AppDataDirectory, "init_bild.*")) File.Delete(o);
+        await File.WriteAllBytesAsync(path, data);
+        S.InitFile = path; S.InitFromFile = true;
+        _initImg.Source = null;
+        ShowInitFile(); SaveSoon();
+    }
+
+    /// <summary>Eigenes Init-Bild auf w×h gebracht, oder null, wenn es nicht verwendet wird.</summary>
+    private async Task<byte[]?> OwnInitAsync(SwarmSettings s, int w, int h)
+    {
+        if (!s.UseInitImage || !s.InitFromFile) return null;
+        if (!File.Exists(s.InitFile)) throw new InvalidOperationException("Kein eigenes Bild für das Init Image gewählt.");
+        byte[] data = await File.ReadAllBytesAsync(s.InitFile);
+        return await Task.Run(() => AndroidStore.FitTo(data, w, h));
+    }
+}

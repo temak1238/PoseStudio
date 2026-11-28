@@ -177,6 +177,7 @@ public partial class SwarmWindow : Window
         {
             InitDetails.Visibility = InitCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             CnDetails.Visibility = CnCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            if (s != null && IsLoaded) UpdateSizeText();   // eigenes Init-Bild bestimmt das Format nur, solange Init Image an ist
         }
         InitCheck.Checked += ShowDetails; InitCheck.Unchecked += ShowDetails;
         CnCheck.Checked += ShowDetails; CnCheck.Unchecked += ShowDetails;
@@ -237,6 +238,8 @@ public partial class SwarmWindow : Window
         PromptsOnlyCheck.IsChecked = _s.HistoryPromptsOnly;
         LookCombo.SelectedIndex = Math.Clamp(_s.Look + 1, 0, LookNames.Length - 1);
         InitCheck.IsChecked = _s.UseInitImage;
+        InitSourceCombo.SelectedIndex = _s.InitFromFile ? 1 : 0;
+        ShowInitFile();
         CreativitySlider.Value = _s.Creativity;
         NoiseSlider.Value = _s.InitNoise;
         NoiseGrainSlider.Value = Math.Clamp(_s.InitNoiseGrain, 1, 64);
@@ -310,7 +313,7 @@ public partial class SwarmWindow : Window
     {
         int side = Math.Clamp((int)PD(SideCombo.Text, _s.SideLength), 256, 4096);
         var probe = new SwarmSettings { SideLength = side };
-        var (w, h) = probe.SizeFor(_scene.PreviewAspect);
+        var (w, h) = probe.SizeFor(InitFileAspect() ?? _scene.PreviewAspect);
         SizeText.Text = $"→ {w} × {h} px";
     }
 
@@ -674,16 +677,19 @@ public partial class SwarmWindow : Window
             cnPath = CnImagePath();
             if (cnPath != null) cnBytes = File.ReadAllBytes(cnPath); else cnScene = true;
         }
-        // Ohne Init Image bestimmt das Steuerbild das Seitenverhältnis (sonst würde es verzerrt)
-        double aspect = _scene.PreviewAspect;
-        if (cnBytes != null && !_s.UseInitImage)
+        // Eigenes Init-Bild bestimmt das Seitenverhältnis (die Pose wird passend gerendert); ohne Init Image das Steuerbild (sonst verzerrt)
+        bool ownInit = _s.UseInitImage && _s.InitFromFile;
+        byte[]? initBytes = null;
+        if (ownInit)
         {
-            using var ms = new MemoryStream(cnBytes);
-            var fr = BitmapDecoder.Create(ms, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
-            if (fr.PixelWidth > 0 && fr.PixelHeight > 0) aspect = (double)fr.PixelWidth / fr.PixelHeight;
+            if (!File.Exists(_s.InitFile)) throw new InvalidOperationException("Kein eigenes Bild für das Init Image gewählt („Bild wählen …“).");
+            initBytes = File.ReadAllBytes(_s.InitFile);
         }
+        double aspect = _scene.PreviewAspect;
+        if (initBytes != null) aspect = ImageAspect(initBytes) ?? aspect;
+        else if (cnBytes != null && !_s.UseInitImage) aspect = ImageAspect(cnBytes) ?? aspect;
         var (w, h) = _s.SizeFor(aspect);
-        string init = _s.UseInitImage ? ToDataUrl(_scene.RenderInit(w, h, _s.Look, _s.InitNoiseSettings())) : "";
+        string init = initBytes != null ? ToDataUrl(FitImage(initBytes, w, h)) : _s.UseInitImage ? ToDataUrl(_scene.RenderInit(w, h, _s.Look, _s.InitNoiseSettings())) : "";
         string? cn = null;
         var kind = SwarmSettings.ImageControlKinds[Math.Clamp(_s.ImageControlKind, 0, SwarmSettings.ImageControlKinds.Length - 1)];
         if (_s.UseControlNet)
@@ -693,7 +699,8 @@ public partial class SwarmWindow : Window
         {
             var p = _s.BuildParams(init, w, h, cn);
             string cnText = !_s.UseControlNet ? "" : cnBytes != null || cnScene ? $", {kind.Name.Split(' ')[0]} aus {(cnScene ? "Szene" : Path.GetFileName(cnPath))} {F(_s.ControlStrength)}" : $", ControlNet {F(_s.ControlStrength)}";
-            return (p, $"{w}×{h}, " + (_s.UseInitImage ? $"Creativity {F(_s.Creativity)}" + (_s.InitNoiseSettings().Active ? $", Rauschen {F(_s.InitNoise)}/{F(_s.FloorNoise)}" : "") : "ohne Init Image") + cnText);
+            return (p, $"{w}×{h}, " + (ownInit ? $"Init {Path.GetFileName(_s.InitFile)}, Creativity {F(_s.Creativity)}"
+                                     : _s.UseInitImage ? $"Creativity {F(_s.Creativity)}" + (_s.InitNoiseSettings().Active ? $", Rauschen {F(_s.InitNoise)}/{F(_s.FloorNoise)}" : "") : "ohne Init Image") + cnText);
         }
         finally { _s.ControlPreprocessor = null; }
     }

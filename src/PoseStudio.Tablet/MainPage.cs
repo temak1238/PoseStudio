@@ -200,6 +200,7 @@ public sealed partial class MainPage : ContentPage
         string Px(double v) => $"{Math.Round(v)} px";
         _noiseMono.Toggled += (_, _) => { if (!_suppress) { StoreNoise(); SaveSoon(); } };
         var initDetails = new VerticalStackLayout { Spacing = 8, Children = {
+            InitSourceView(),
             Row("Creativity", crea),
             Row("Rauschen Hintergrund", Valued(_noiseBg, Op)), Row("Körnung Hintergrund", Valued(_noiseBgGrain, Px)),
             Row("Rauschen Boden", Valued(_noiseFloor, Op)), Row("Körnung Boden", Valued(_noiseFloorGrain, Px)),
@@ -346,6 +347,7 @@ public sealed partial class MainPage : ContentPage
         _source.SelectedIndex = Math.Clamp(_t.Source, 0, 2);
         _look.SelectedIndex = Math.Clamp(S.Look < 0 ? 1 : S.Look, 0, TabletTemplate.LookNames.Length - 1);
         _useInit.IsToggled = S.UseInitImage;
+        ShowInitFile();
         _creativity.Value = S.Creativity; _creativityText.Text = Ui.F(Math.Round(S.Creativity, 2));
         _noiseBg.Value = S.InitNoise; _noiseBgGrain.Value = Math.Clamp(S.InitNoiseGrain, 1, 64);
         _noiseFloor.Value = S.FloorNoise; _noiseFloorGrain.Value = Math.Clamp(S.InitNoiseFloorGrain, 1, 64);
@@ -851,7 +853,8 @@ public sealed partial class MainPage : ContentPage
             if (src == 1)
             {
                 var t = CurrentTemplate() ?? throw new InvalidOperationException("Keine Posen-Vorlage gewählt.");
-                if (s.UseInitImage)
+                if (await OwnInitAsync(s, w, h) is { } ownInit) init = Ui.DataUrl(ownInit);
+                else if (s.UseInitImage)
                 {
                     byte[] img = AndroidStore.Read(InitUri(t) ?? throw new InvalidOperationException("Die Vorlage enthält kein Init Image."));
                     var ns = s.InitNoiseSettings();
@@ -884,7 +887,8 @@ public sealed partial class MainPage : ContentPage
             {
                 if (_t.ImagePath == null || !File.Exists(_t.ImagePath)) throw new InvalidOperationException("Kein eigenes Bild gewählt.");
                 byte[] own = await File.ReadAllBytesAsync(_t.ImagePath);
-                if (s.UseInitImage) init = Ui.DataUrl(own);
+                if (await OwnInitAsync(s, w, h) is { } ownInit) init = Ui.DataUrl(ownInit);
+                else if (s.UseInitImage) init = Ui.DataUrl(own);
                 s.UseControlNet = s.ImageUseControlNet && s.ImageControlModel != "";
                 if (s.UseControlNet)
                 {
@@ -901,6 +905,7 @@ public sealed partial class MainPage : ContentPage
                 s.UseInitImage = false; s.UseControlNet = false;
                 what = $"{w}×{h}";
             }
+            if (s.UseInitImage && s.InitFromFile && src != 0) what += ", eigenes Init-Bild";
             if (s.UseInitImage) what += $", Creativity {Ui.F(s.Creativity)}";
             if (s.UseInitImage && src == 1 && s.InitNoiseSettings().Active && CurrentTemplate()?.Files.ContainsKey(TabletTemplate.MaskFile) == true)
                 what += $", Rauschen {Ui.F(s.InitNoise)}/{Ui.F(s.FloorNoise)}";

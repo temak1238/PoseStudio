@@ -192,6 +192,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         sw.ShowSegmentsForShot();   // Refiner-Bereich mit Beispielzeilen sichtbar machen (nur im Speicher, wird nicht gespeichert)
         await Task.Delay(1500);
         SaveWindowShot(sw, Path.Combine(dir, tag + "-swarm-refiner.png"));
+        {   // eigenes Init-Bild (nur im Speicher)
+            string ip = Path.Combine(dir, tag + "-init-quelle.png");
+            SceneFactory.SavePng(SceneFactory.Render(_figures, _cam, new SceneOptions(), 600, 400), ip);
+            sw.ShowInitForShot(ip);
+            await Task.Delay(1500);
+            SaveWindowShot(sw, Path.Combine(dir, tag + "-swarm-init.png"));
+        }
         sw.ShowCharacterForShot();   // Charakter-Chips (nur im Speicher)
         await Task.Delay(1500);
         SaveWindowShot(sw, Path.Combine(dir, tag + "-swarm-character.png"));
@@ -1597,6 +1604,11 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             sb.AppendLine("ControlNet aus Bild: " + w2.TestControlImage(cnImg));
             sb.AppendLine("Bildfenster: " + w2.TestViewer(img, cnImg));
             sb.AppendLine("Warteschlange: " + w2.TestQueue());
+            {   // eigenes Bild (Querformat 3:2) als Init Image, Pose per ControlNet aus der Szene
+                string initImg = Path.Combine(tdir, "init_quer.png");
+                SceneFactory.SavePng(SceneFactory.Render(_figures, _cam, new SceneOptions(), 600, 400), initImg);
+                sb.AppendLine("Eigenes Init-Bild: " + w2.TestInitFile(initImg));
+            }
             sb.AppendLine("Refiner: " + w2.TestSegments());
             {
                 var fs = new PoseStudio.Swarm.SwarmSettings { Vae = "qwen_image_vae", ControlModel = "anima_3dpose_6200" };

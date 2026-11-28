@@ -161,11 +161,24 @@
                         </StackPanel>
                     </GroupBox>
 
-                    <GroupBox Header="Init Image (aktuelle Szene)">
+                    <GroupBox Header="Init Image">
                         <StackPanel>
-                            <CheckBox x:Name="InitCheck" Content="Szene als Init Image mitschicken" Margin="0,0,0,3" ToolTip="Aus: nur Prompt (und ControlNet, falls aktiv) – die Pose kommt dann allein über ControlNet, Stil und Kleidung sind frei." />
+                            <CheckBox x:Name="InitCheck" Content="Init Image mitschicken" Margin="0,0,0,3" ToolTip="Aus: nur Prompt (und ControlNet, falls aktiv) – die Pose kommt dann allein über ControlNet, Stil und Kleidung sind frei." />
                             <StackPanel x:Name="InitDetails">
                             <DockPanel Margin="0,1">
+                                <TextBlock Text="Bild" Style="{StaticResource Lbl}" />
+                                <Button x:Name="InitFileButton" DockPanel.Dock="Right" Content="Bild wählen …" Margin="4,0,0,0" Padding="8,0" Click="InitFile_Click" />
+                                <ComboBox x:Name="InitSourceCombo" SelectionChanged="InitSource_Changed"
+                                          ToolTip="Eigenes Bild: ein Foto oder Bild als Init Image, die Pose kommt weiter über ControlNet aus der Szene. Bildformat und Pose richten sich nach dem Bild.">
+                                    <ComboBoxItem Content="Szene aus Pose Studio" />
+                                    <ComboBoxItem Content="Eigenes Bild" />
+                                </ComboBox>
+                            </DockPanel>
+                            <DockPanel x:Name="InitFilePanel" Margin="0,2" Visibility="Collapsed">
+                                <Image x:Name="InitFileThumb" DockPanel.Dock="Left" Width="72" Height="72" Stretch="Uniform" Margin="0,0,6,0" />
+                                <TextBlock x:Name="InitFileText" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <DockPanel x:Name="LookRow" Margin="0,1">
                                 <TextBlock Text="Darstellung" Style="{StaticResource Lbl}" />
                                 <ComboBox x:Name="LookCombo" />
                             </DockPanel>
@@ -174,6 +187,7 @@
                                 <TextBlock DockPanel.Dock="Right" Width="36" Text="{Binding Value, ElementName=CreativitySlider, StringFormat=0.00}" TextAlignment="Right" />
                                 <Slider x:Name="CreativitySlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.1" TickFrequency="0.05" IsSnapToTickEnabled="True" />
                             </DockPanel>
+                            <StackPanel x:Name="NoiseRows">
                             <DockPanel Margin="0,1" ToolTip="Hintergrund = alles über dem Horizont (Himmel, Wand, Hintergrundfarbe). Deckkraft des Rauschens. SwarmUI erfindet dort dann mehr eigenen Inhalt statt der glatten Fläche. Figuren mit Haaren und Objekten bleiben frei. 0 = aus, gut sind etwa 0.3.">
                                 <TextBlock Text="Rauschen Hgr." Style="{StaticResource Lbl}" />
                                 <TextBlock DockPanel.Dock="Right" Width="36" Text="{Binding Value, ElementName=NoiseSlider, StringFormat=0.00}" TextAlignment="Right" />
@@ -196,6 +210,7 @@
                             </DockPanel>
                             <CheckBox x:Name="NoiseMonoCheck" Content="Schwarz-Weiß-Rauschen" Margin="0,1,0,2"
                                       ToolTip="Aus: buntes Rauschen (mehr Farbvielfalt). An: nur Helligkeit, der Farbton von Hintergrund und Boden bleibt klarer erhalten." />
+                            </StackPanel>
                             </StackPanel>
                             <DockPanel Margin="0,1">
                                 <TextBlock Text="Seitenlänge" Style="{StaticResource Lbl}" />
