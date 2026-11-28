@@ -31,7 +31,7 @@ public sealed partial class MainPage
         if (_initFileBox != null) _initFileBox.IsVisible = own;
         if (!own) return;
         bool ok = File.Exists(S.InitFile);
-        _initImg.Source = ok ? ImageSource.FromFile(S.InitFile) : null;
+        _initImg.Source = ok ? Preview(S.InitFile) : null;
         string fit = "";
         if (ok)
             try
@@ -49,9 +49,7 @@ public sealed partial class MainPage
     {
         if (await PickImageFileAsync("Init-Bild wählen") is not { } file) { if (!File.Exists(S.InitFile)) S.InitFromFile = false; ShowInitFile(); return; }
         byte[] data = await ReadAllAsync(file);
-        string path = Path.Combine(FileSystem.AppDataDirectory, "init_bild" + (data.Length > 2 && data[0] == 0xFF ? ".jpg" : ".png"));
-        foreach (var o in Directory.GetFiles(FileSystem.AppDataDirectory, "init_bild.*")) File.Delete(o);
-        await File.WriteAllBytesAsync(path, data);
+        if (await StoreImageAsync("init_bild", data, file.FileName) is not { } path) { if (!File.Exists(S.InitFile)) S.InitFromFile = false; ShowInitFile(); return; }
         S.InitFile = path; S.InitFromFile = true;
         _initImg.Source = null;
         ShowInitFile(); SaveSoon();

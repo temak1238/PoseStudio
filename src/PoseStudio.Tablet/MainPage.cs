@@ -475,7 +475,7 @@ public sealed partial class MainPage : ContentPage
         ShowCn(src);
         _aspectBox.IsVisible = src == 0;
         if (src == 1) ShowTemplate();
-        if (src == 2) _ownImg.Source = _t.ImagePath != null && File.Exists(_t.ImagePath) ? ImageSource.FromFile(_t.ImagePath) : null;
+        if (src == 2) _ownImg.Source = Preview(_t.ImagePath);
         UpdateSizeText();
     }
 
@@ -765,7 +765,7 @@ public sealed partial class MainPage : ContentPage
     private async Task PickImageAsync()
     {
         if (await PickImageFileAsync("Bild wählen") is not { } file) return;
-        await UseImageAsync(await ReadAllAsync(file));
+        await UseImageAsync(await ReadAllAsync(file), file.FileName);
     }
 
     private const string PickGallery = "Galerie", PickFiles = "Dateien (auch Netzlaufwerk/SMB)";
@@ -794,11 +794,34 @@ public sealed partial class MainPage : ContentPage
         return ms.ToArray();
     }
 
-    private async Task UseImageAsync(byte[] data)
+    /// <summary>Gewähltes Bild in den App-Speicher kopieren – jedes Mal unter neuem Namen (sonst zeigt die Bildanzeige aus dem
+    /// Zwischenspeicher noch das alte Bild). Nicht lesbare Bilder (z. B. abgebrochene Übertragung vom Netzlaufwerk) melden.</summary>
+    private async Task<string?> StoreImageAsync(string prefix, byte[] data, string? name)
     {
-        string path = Path.Combine(FileSystem.AppDataDirectory, "eigenes_bild" + (data.Length > 2 && data[0] == 0xFF ? ".jpg" : ".png"));
-        foreach (var old in Directory.GetFiles(FileSystem.AppDataDirectory, "eigenes_bild.*")) File.Delete(old);
+        var (w, h) = data.Length > 0 ? AndroidStore.ImageSize(data) : (0, 0);
+        if (w <= 0 || h <= 0)
+        {
+            await DisplayAlertAsync("Bild nicht lesbar", $"„{name ?? "Bild"}“ ({data.Length:N0} Bytes) lässt sich nicht als Bild öffnen. Bei einem Netzlaufwerk: Verbindung prüfen und erneut wählen.", "OK");
+            return null;
+        }
+        foreach (var old in Directory.GetFiles(FileSystem.AppDataDirectory, prefix + ".*").Concat(Directory.GetFiles(FileSystem.AppDataDirectory, prefix + "_*")))
+            try { File.Delete(old); } catch { }
+        string ext = data.Length > 2 && data[0] == 0xFF ? ".jpg" : data.Length > 11 && data[8] == 'W' && data[9] == 'E' ? ".webp" : ".png";
+        string path = Path.Combine(FileSystem.AppDataDirectory, $"{prefix}_{DateTime.Now:yyyyMMdd_HHmmss_fff}{ext}");
         await File.WriteAllBytesAsync(path, data);
+        _status.Text = $"Bild übernommen: {name ?? Path.GetFileName(path)} ({w}×{h})";
+        return path;
+    }
+
+    /// <summary>Vorschau direkt aus den Dateibytes (ohne Zwischenspeicher der Bildanzeige).</summary>
+    private static ImageSource? Preview(string? path)
+    {
+        try { return path != null && File.Exists(path) ? Ui.Bytes(File.ReadAllBytes(path)) : null; } catch { return null; }
+    }
+
+    private async Task UseImageAsync(byte[] data, string? name = null)
+    {
+        if (await StoreImageAsync("eigenes_bild", data, name) is not { } path) return;
         _t.ImagePath = path;
         _suppress = true; _source.SelectedIndex = 2; _suppress = false;
         _t.Source = 2;
