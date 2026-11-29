@@ -813,11 +813,10 @@ public sealed partial class MainPage : ContentPage
         return path;
     }
 
-    /// <summary>Vorschau direkt aus den Dateibytes (ohne Zwischenspeicher der Bildanzeige).</summary>
-    private static ImageSource? Preview(string? path)
-    {
-        try { return path != null && File.Exists(path) ? Ui.Bytes(File.ReadAllBytes(path)) : null; } catch { return null; }
-    }
+    /// <summary>Vorschau eines gewählten Bildes. Über die Datei laden: die Bildanzeige verkleinert dann auf Vorschaugröße.
+    /// (Aus den Bytes geladen würde ein großes Foto in voller Auflösung dekodiert – das sprengte schon beim Start den Speicher.)
+    /// Ein neues Bild hat immer einen neuen Dateinamen, also zeigt die Anzeige kein altes aus dem Zwischenspeicher.</summary>
+    private static ImageSource? Preview(string? path) => path != null && File.Exists(path) ? ImageSource.FromFile(path) : null;
 
     private async Task UseImageAsync(byte[] data, string? name = null)
     {
