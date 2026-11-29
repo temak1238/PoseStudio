@@ -26,14 +26,15 @@ public sealed class ViewerPage : ContentPage
 
         Button B(string text, Func<Task> act, bool accent = false)
         {
-            var b = new Button { Text = text, BackgroundColor = accent ? Ui.Accent : Ui.PanelLight, TextColor = Colors.White, Margin = new Thickness(4, 0) };
+            var b = new Button { Text = text, BackgroundColor = accent ? Ui.Accent : Ui.PanelLight, TextColor = Colors.White, Margin = new Thickness(4, 3) };
             b.Clicked += async (_, _) => await act();
             return b;
         }
         _star = B("", () => CloseAsync(ViewerAction.ToggleStar));
-        var bar = new HorizontalStackLayout
+        // Knöpfe brechen um (Hochformat: zwei Zeilen) statt seitlich zu scrollen
+        var bar = new Microsoft.Maui.Controls.FlexLayout
         {
-            Spacing = 4, HorizontalOptions = LayoutOptions.Center, Padding = new Thickness(8),
+            Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, JustifyContent = Microsoft.Maui.Layouts.FlexJustify.Center, Padding = new Thickness(8, 5),
             Children =
             {
                 B("Nachbessern", () => CloseAsync(ViewerAction.Refine), true),
@@ -70,10 +71,18 @@ public sealed class ViewerPage : ContentPage
         _prev = Arrow("‹", -1, LayoutOptions.Start);
         _next = Arrow("›", 1, LayoutOptions.End);
 
+        // Schließen auch oben rechts im Bild, immer erreichbar
+        var close = new Button
+        {
+            Text = "✕", FontSize = 22, TextColor = Colors.White, BackgroundColor = Color.FromRgba(0, 0, 0, 0.45), CornerRadius = 24,
+            WidthRequest = 48, HeightRequest = 48, Padding = 0, Margin = new Thickness(10),
+            HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start,
+        };
+        close.Clicked += async (_, _) => await CloseAsync(ViewerAction.None);
         var stage = new Grid();
-        stage.Add(_zoom); stage.Add(_prev); stage.Add(_next);
+        stage.Add(_zoom); stage.Add(_prev); stage.Add(_next); stage.Add(close);
         var root = new Grid { RowDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) } };
-        root.Add(stage, 0, 0); root.Add(_caption, 0, 1); root.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = bar }, 0, 2);
+        root.Add(stage, 0, 0); root.Add(_caption, 0, 1); root.Add(bar, 0, 2);
         Content = root;
         ShowItem();
     }
