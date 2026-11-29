@@ -76,7 +76,7 @@ public static class ThumbCache
                 finally { Gate.Release(); }
                 await File.WriteAllBytesAsync(file, data);
             }
-            return Decode(data, decodeWidth);
+            return await Task.Run(() => Decode(data, decodeWidth));   // eingefroren – Entpacken nicht auf dem UI-Thread
         }
         catch { return null; }
     }

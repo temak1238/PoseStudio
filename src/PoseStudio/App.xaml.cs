@@ -299,6 +299,22 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--swarm-perf")
+        {
+            // --swarm-perf <datei>: SwarmUI-Fenster mit den echten Einstellungen öffnen und messen, wie lange es dauert und wie lange
+            // die Oberfläche hängt (nichts wird gespeichert)
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var mw = new MainWindow();
+            Dispatcher.InvokeAsync(async () =>
+            {
+                string r;
+                try { r = await mw.SwarmPerfAsync(); } catch (Exception ex) { r = "FEHLER " + ex; }
+                File.WriteAllText(e.Args[1], r);
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--folder-test")
         {
             // --folder-test <ausgabe.txt>: Zielordner je PC, Übernahme der Einträge anderer PCs beim Speichern (nur Temp-Datei)

@@ -195,9 +195,10 @@ public partial class SwarmWindow : Window
         CnKindCombo.ItemsSource = new[] { "3D-Pose (anima_3dpose)", "Regionen (anima_regional)" }.Concat(SwarmSettings.ImageControlKinds.Select(k => "Bild: " + k.Name)).ToList();
         _selectedLoras.CollectionChanged += (_, _) => BuildLoraRows();
         ResultList.ItemsSource = _results;
-        LoadResults();
+        Perf("Fenster: Aufbau");
+        _ = LoadResultsAsync();
         _s.TakeSegmentsFromPrompt();   // alte Prompts mit <segment:…> in Refiner-Zeilen umwandeln
-        ShowSettings();
+        ShowSettings(); Perf("Fenster: Einstellungen gezeigt");
         RefreshProfiles();
         HookSegmentAutosave();
         Loaded += async (_, _) => await ConnectAsync();
@@ -263,8 +264,9 @@ public partial class SwarmWindow : Window
         RefControlBox.Text = F(_s.RefinerControl); RefUpscaleBox.Text = F(_s.RefinerUpscale);
         RefUpscaleMethodCombo.Text = _s.RefinerUpscaleMethod; RefMethodCombo.Text = _s.RefinerMethod;
         RefStepsBox.Text = _s.RefinerSteps.ToString(CultureInfo.InvariantCulture); RefCfgBox.Text = F(_s.RefinerCfg);
+        var loras = _s.Loras.Select(l => l.Clone()).ToList();   // erst kopieren: Clear() löst BuildLoraRows aus
         _selectedLoras.Clear();
-        foreach (var l in _s.Loras) _selectedLoras.Add(l.Clone());
+        foreach (var l in loras) _selectedLoras.Add(l);
         _suppress = false;
         ShowModel();
         UpdateSizeText();
@@ -376,24 +378,40 @@ public partial class SwarmWindow : Window
         if (before > 0 && _loras.Count != before) ServerText.Text += $" ({_loras.Count - before:+0;-0} LoRAs)";
     }
 
+    /// <summary>Testmodus --swarm-perf: Zeitpunkte beim Öffnen und Verbinden mitschreiben.</summary>
+    internal static System.Text.StringBuilder? PerfLog;
+    private static readonly System.Diagnostics.Stopwatch PerfClock = System.Diagnostics.Stopwatch.StartNew();
+    internal static void Perf(string what) => PerfLog?.AppendLine($"{PerfClock.ElapsedMilliseconds,7} ms  {what}");
+
     private async Task ConnectAsync()
     {
+        Perf("Connect: Start");
         ReadUi();
         _client?.Dispose();
         _client = new SwarmClient(_s.Url);
         ServerText.Text = "Verbinde …";
         try
         {
-            string ver = await _client.ConnectAsync();
-            _models = await _client.ListModelsAsync("Stable-Diffusion");
-            _loras = await _client.ListModelsAsync("LoRA");
-            var vaes = await _client.ListModelsAsync("VAE");
-            var cns = await _client.ListModelsAsync("ControlNet");
-            _cns = cns;
-            var values = await _client.ListParamValuesAsync(new[] { "sampler", "scheduler", "refinerupscalemethod", "refinermethod", "vae", "yolomodelinternal" });
+            // Alles Netzwerk im Hintergrund: der erste Aufruf sucht Proxy-Einstellungen und blockiert dabei sonst die Oberfläche
+            // für Sekunden; auch das Auswerten der Modelllisten (viele LoRAs mit Metadaten) gehört nicht auf den UI-Thread.
+            var client = _client;
+            var (ver, models, loras, vaes, cns, values) = await Task.Run(async () =>
+            {
+                string v = await client.ConnectAsync();
+                var m = await client.ListModelsAsync("Stable-Diffusion");
+                var l = await client.ListModelsAsync("LoRA");
+                var va = await client.ListModelsAsync("VAE");
+                var c = await client.ListModelsAsync("ControlNet");
+                var pv = await client.ListParamValuesAsync(new[] { "sampler", "scheduler", "refinerupscalemethod", "refinermethod", "vae", "yolomodelinternal" });
+                return (v, m, l, va, c, pv);
+            });
+            if (!ReferenceEquals(client, _client)) return;   // inzwischen neu verbunden
+            _models = models; _loras = loras; _cns = cns;
+            Perf($"Connect: Server geantwortet ({_models.Count} Modelle, {_loras.Count} LoRAs)");
             _yolos = values.GetValueOrDefault("yolomodelinternal") ?? new();
-            BuildSegmentRows();
+            BuildSegmentRows(); Perf("Connect: Refiner-Zeilen");
             BuildLoraRows();   // Kurzanzeige braucht die Metadaten
+            Perf("Connect: LoRA-Zeilen");
             ServerText.Text = $"Verbunden mit SwarmUI {ver}: {_models.Count} Modelle, {_loras.Count} LoRAs.";
             KeepText(SamplerCombo, values.GetValueOrDefault("sampler"));
             KeepText(SchedulerCombo, values.GetValueOrDefault("scheduler"));
@@ -405,14 +423,15 @@ public partial class SwarmWindow : Window
             FillModelList();
             LoraFolderCombo.ItemsSource = new[] { "Alle Ordner" }.Concat(_loras.Select(l => l.Folder).Where(f => f != "").Distinct().OrderBy(f => f)).ToList();
             LoraFolderCombo.SelectedIndex = 0;
-            FillLoraList();
+            FillLoraList(); Perf("Connect: Listen gefüllt");
             ShowModel();
             AutoPickCn();
             _ = SyncStarsAsync();
+            Perf("Connect: fertig");
         }
         catch (Exception ex)
         {
-            ServerText.Text = "Keine Verbindung: " + ex.Message;
+            ServerText.Text = "Keine Verbindung: " + ex.Message; Perf("Keine Verbindung: " + ex.Message);
         }
     }
 
@@ -869,24 +888,46 @@ public partial class SwarmWindow : Window
         if (item.LocalPath != null) ResultStore.Save(item.LocalPath, item.Caption, item.Seed, item.Sent, item.ServerPath, item.Starred);
     }
 
-    /// <summary>Reihenfolge der Liste speichern (nur fertige Bilder).</summary>
-    private void SaveResultIndex() =>
-        ResultStore.SaveIndex(OutputFolder, _results.Where(r => r.Done && r.LocalPath != null).Select(r => r.LocalPath!));
+    private bool _resultsLoaded, _indexDirty, _clearedWhileLoading;
 
-    private void LoadResults()
+    /// <summary>Reihenfolge der Liste speichern (nur fertige Bilder). Solange die alten Ergebnisse noch laden, erst danach –
+    /// sonst fehlten sie im Index.</summary>
+    private void SaveResultIndex()
     {
-        foreach (var r in ResultStore.Load(OutputFolder))
+        if (!_resultsLoaded) { _indexDirty = true; return; }
+        ResultStore.SaveIndex(OutputFolder, _results.Where(r => r.Done && r.LocalPath != null).Select(r => r.LocalPath!));
+    }
+
+    /// <summary>Gespeicherte Ergebnisse laden: Metadaten und Vorschaubilder im Hintergrund (bei vielen Bildern dauert das,
+    /// und das Fenster soll dabei nicht hängen), danach hinten an die Liste.</summary>
+    private Task LoadResultsAsync() => LoadResultsCore(false);
+
+    /// <summary>Testmodus: synchron laden.</summary>
+    internal void LoadResultsNow() => LoadResultsCore(true).GetAwaiter().GetResult();
+
+    private async Task LoadResultsCore(bool sync)
+    {
+        string folder = OutputFolder;
+        List<SwarmResultItem> Load() => ResultStore.Load(folder).Select(r =>
         {
             try
             {
-                _results.Add(new SwarmResultItem
+                return new SwarmResultItem
                 {
                     LocalPath = r.Path, Caption = r.Caption, Seed = r.Seed, Sent = r.Sent, ServerPath = r.ServerPath, Starred = r.Starred, Done = true,
-                    Image = ThumbCache.Decode(File.ReadAllBytes(r.Path), 600)
-                });
+                    Image = ThumbCache.Decode(File.ReadAllBytes(r.Path), 600),   // eingefroren, darf aus dem Hintergrund kommen
+                };
             }
-            catch { }
-        }
+            catch { return null; }
+        }).Where(x => x != null).Select(x => x!).ToList();
+        List<SwarmResultItem> items;
+        try { items = sync ? Load() : await Task.Run(Load); } catch { items = new(); }
+        if (!_clearedWhileLoading)
+            foreach (var it in items)
+                if (!_results.Any(x => x.LocalPath != null && x.LocalPath.Equals(it.LocalPath, StringComparison.OrdinalIgnoreCase))) _results.Add(it);
+        _resultsLoaded = true;
+        if (_indexDirty) SaveResultIndex();
+        Perf($"Fenster: Ergebnisse geladen ({items.Count})");
     }
 
     // ------------------------------------------------------------------ Ergebnis-Aktionen
@@ -1012,6 +1053,7 @@ public partial class SwarmWindow : Window
         if (MessageBox.Show(this, $"Alle {_results.Count} Ergebnisse aus der Liste entfernen?\n\nDie Bilder bleiben in der SwarmUI-Historie und als lokale Kopie in\n{OutputFolder}.",
                 "Liste leeren", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         _results.Clear();
+        if (!_resultsLoaded) _clearedWhileLoading = true;
         SaveResultIndex();
     }
 }

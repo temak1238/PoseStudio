@@ -175,6 +175,42 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     }
 
     /// <summary>Testmodus --theme-shot: Haupt- und SwarmUI-Fenster außerhalb des Bildschirms anzeigen und als PNG speichern (schreibt keine Einstellungen).</summary>
+    /// <summary>Testmodus --swarm-perf: Öffnen des SwarmUI-Fensters messen (Zeitpunkte + längstes Hängen der Oberfläche).</summary>
+    internal async Task<string> SwarmPerfAsync()
+    {
+        _noSaveOnClose = true;
+        WindowStartupLocation = WindowStartupLocation.Manual; ShowActivated = false; ShowInTaskbar = false; Left = -20000; Top = 0;
+        Show();
+        await Task.Delay(1500);
+        var log = new System.Text.StringBuilder();
+        PoseStudio.Swarm.SwarmWindow.PerfLog = log;
+        // Herzschlag: misst, wie lange der UI-Thread am Stück blockiert ist
+        // Herzschlag aus einem eigenen Thread: alle 20 ms eine kleine Aufgabe auf den UI-Thread; jede Lücke über 150 ms = Hängen
+        long maxGap = 0, last = Environment.TickCount64; bool run = true;
+        var hbThread = new Thread(() =>
+        {
+            while (run)
+            {
+                Thread.Sleep(20);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    long now = Environment.TickCount64, gap = now - last; last = now;
+                    if (gap > 150) PoseStudio.Swarm.SwarmWindow.Perf($"UI hing {gap} ms");
+                    if (gap > maxGap) maxGap = gap;
+                }, System.Windows.Threading.DispatcherPriority.Input);
+            }
+        }) { IsBackground = true };
+        hbThread.Start();
+        PoseStudio.Swarm.SwarmWindow.Perf("Klick auf SwarmUI");
+        OpenSwarm_Click(this, new RoutedEventArgs());
+        if (_swarmWindow != null) { _swarmWindow.Left = -20000; _swarmWindow.ShowActivated = false; }
+        for (int i = 0; i < 300 && !log.ToString().Contains("Connect: fertig") && !log.ToString().Contains("Keine Verbindung"); i++) await Task.Delay(100);
+        await Task.Delay(1500);
+        run = false;
+        PoseStudio.Swarm.SwarmWindow.Perf($"Ende – längstes Hängen {maxGap} ms");
+        return log.ToString();
+    }
+
     internal async Task ThemeShotAsync(string dir, string tag)
     {
         _noSaveOnClose = true;
@@ -1596,9 +1632,20 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             string img = Path.Combine(tdir, "swarm_test_0.png");
             SceneFactory.SavePng(SceneFactory.Render(_figures, _cam, new SceneOptions(), 64, 64), img);
             var w1 = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this);
+            w1.LoadResultsNow();
             w1.AddResultForTest(img, "Testbild", 4242, new System.Text.Json.Nodes.JsonObject { ["prompt"] = "x", ["seed"] = 4242 });
             var w2 = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this);
+            w2.LoadResultsNow();
             sb.AppendLine($"Ergebnisse nach neuem Öffnen: {w2.ResultCount}, erstes: {w2.FirstResult}");
+            {   // LoRAs überstehen Schließen und neu Öffnen (bis 0.22.54 leerte das Öffnen die Liste)
+                var ls = new PoseStudio.Swarm.SwarmSettings();
+                ls.Loras.Add(new PoseStudio.Swarm.SwarmLora { Name = "Test/a", Weight = 0.7, Trigger = true });
+                ls.Loras.Add(new PoseStudio.Swarm.SwarmLora { Name = "Test/b", Weight = 0.5, Trigger = false });
+                var lw1 = new PoseStudio.Swarm.SwarmWindow(ls, this); lw1.ReadUiForTest();
+                var lw2 = new PoseStudio.Swarm.SwarmWindow(ls, this); lw2.ReadUiForTest();
+                string names = string.Join(",", ls.Loras.Select(l => $"{l.Name}@{l.Weight}"));
+                sb.AppendLine($"LoRAs nach zweimal Öffnen: {names}{(names == "Test/a@0.7,Test/b@0.5" ? "" : " FEHLER")}");
+            }
             string cnImg = Path.Combine(tdir, "steuerbild.png");
             SceneFactory.SavePng(SceneFactory.Render(_figures, _cam, new SceneOptions(), 300, 150), cnImg);
             sb.AppendLine("ControlNet aus Bild: " + w2.TestControlImage(cnImg));

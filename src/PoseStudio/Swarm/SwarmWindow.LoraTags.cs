@@ -67,8 +67,8 @@ public partial class SwarmWindow
 
     private void UpdateTriggerPreview()
     {
-        _s.Loras = _selectedLoras.ToList();   // Vorschau braucht die aktuelle Liste (gleiche Objekte, ReadUi klont beim Speichern)
-        var tags = _s.MainTriggerTags();
+        // nur lesen – _s.Loras hier zu setzen hat beim Öffnen die gespeicherten LoRAs gelöscht (ShowSettings leert erst die Liste)
+        var tags = _selectedLoras.SelectMany(_s.TriggerTags).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         LoraTriggerPreview.Text = tags.Count == 0 ? "" : "Wird an den Prompt angehängt: " + string.Join(", ", tags);
         LoraTriggerPreview.Visibility = tags.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }

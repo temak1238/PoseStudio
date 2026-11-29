@@ -113,6 +113,9 @@ public partial class SwarmWindow
         return outBmp;
     }
 
+    /// <summary>Testmodus: Oberfläche in die Einstellungen zurückschreiben (wie beim Schließen).</summary>
+    internal void ReadUiForTest() => ReadUi();
+
     /// <summary>Für Bildschirmfotos: eigenes Init-Bild gewählt (nur im Speicher).</summary>
     internal void ShowInitForShot(string path)
     {
