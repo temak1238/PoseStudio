@@ -230,6 +230,19 @@ public sealed partial class Mannequin
     }
 
     public Joint this[string id] => _byId[id];
+    /// <summary>Gelenk an einer getroffenen Stelle. Durchgehende Formen (Bein, Arm, Rumpf bei Mensch/Anime) gehören als Ganzes dem
+    /// obersten Gelenk der Kette – hier zählt, zu welchem Kettengelenk der getroffene Punkt gehört (Unterschenkel → Knie, Bauch → Wirbel).</summary>
+    public Joint? JointAt(GeometryModel3D model, int v1, int v2, int v3, double w1, double w2, double w3)
+    {
+        if (!_parts.TryGetValue(model, out var p)) return null;
+        if (p.Skin is not { } s) return p.Joint;
+        int v = w1 >= w2 && w1 >= w3 ? v1 : w2 >= w3 ? v2 : v3;
+        if (v < 0 || v >= s.K.Length) return p.Joint;
+        int k = s.K[v];
+        if (s.T[v] > 0.5 && k + 1 < s.Chain.Length) k++;   // im Übergang: das näher liegende Gelenk
+        return s.Chain[k];
+    }
+
     public bool TryGetJoint(GeometryModel3D model, out Joint joint)
     {
         if (_parts.TryGetValue(model, out var p)) { joint = p.Joint; return true; }

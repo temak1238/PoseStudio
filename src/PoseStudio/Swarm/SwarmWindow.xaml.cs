@@ -1049,11 +1049,55 @@ public partial class SwarmWindow : Window
 
     private void ClearResults_Click(object sender, RoutedEventArgs e)
     {
-        if (_results.Count == 0) return;
-        if (MessageBox.Show(this, $"Alle {_results.Count} Ergebnisse aus der Liste entfernen?\n\nDie Bilder bleiben in der SwarmUI-Historie und als lokale Kopie in\n{OutputFolder}.",
-                "Liste leeren", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        _results.Clear();
-        if (!_resultsLoaded) _clearedWhileLoading = true;
+        var done = _results.Where(r => r.Done).ToList();
+        if (done.Count == 0) return;
+        if (AskClearOptions(done.Count) is not var (days, starred)) return;
+        _s.ClearKeepDays = days; _s.ClearKeepStarred = starred;
+        int removed = PruneResults(days, starred, DateTime.Now);
+        StatusText.Text = $"{removed} Bild(er) aus der Liste entfernt, {_results.Count(r => r.Done)} bleiben. Die Dateien liegen weiter in {OutputFolder}.";
+    }
+
+    /// <summary>Fertige Ergebnisse entfernen, die nicht behalten werden sollen (laufende bleiben). Gibt die Anzahl zurück.</summary>
+    internal int PruneResults(int keepDays, bool keepStarred, DateTime now)
+    {
+        var drop = _results.Where(r => r.Done && !ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, keepDays, keepStarred, now)).ToList();
+        foreach (var r in drop) _results.Remove(r);
+        if (!_resultsLoaded && keepDays <= 0 && !keepStarred) _clearedWhileLoading = true;
         SaveResultIndex();
+        return drop.Count;
+    }
+
+    /// <summary>Kleines Fenster: was soll in der Liste bleiben? Null = abgebrochen.</summary>
+    private (int Days, bool Starred)? AskClearOptions(int count)
+    {
+        var w = new Window
+        {
+            Title = "Liste leeren", Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner, SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+        };
+        w.SetResourceReference(BackgroundProperty, "WindowBg");
+        var days = new TextBox { Text = _s.ClearKeepDays.ToString(CultureInfo.InvariantCulture), Width = 44, Margin = new Thickness(6, 0, 6, 0), HorizontalContentAlignment = HorizontalAlignment.Right };
+        var star = new CheckBox { Content = "Bilder mit Stern immer behalten", IsChecked = _s.ClearKeepStarred, Margin = new Thickness(0, 8, 0, 0) };
+        var hint = new TextBlock { Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 360, FontSize = 11 };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
+        int Days() => int.TryParse(days.Text.Trim(), out var d) ? Math.Clamp(d, 0, 3650) : 0;
+        void Update()
+        {
+            int keep = _results.Count(r => r.Done && ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, Days(), star.IsChecked == true, DateTime.Now));
+            hint.Text = $"{ResultPrune.Describe(Days(), star.IsChecked == true)} – {count - keep} von {count} werden entfernt. Die Bilder bleiben als Datei in {OutputFolder} und in der SwarmUI-Historie.";
+        }
+        days.TextChanged += (_, _) => Update(); star.Click += (_, _) => Update();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = "Bilder der letzten", VerticalAlignment = VerticalAlignment.Center }, days,
+                                                                                      new TextBlock { Text = "Tage behalten (0 = keine)", VerticalAlignment = VerticalAlignment.Center } } };
+        bool ok = false;
+        var go = new Button { Content = "Entfernen", IsDefault = true, Padding = new Thickness(14, 2, 14, 2), Margin = new Thickness(0, 0, 6, 0) };
+        go.Click += (_, _) => { ok = true; w.Close(); };
+        var cancel = new Button { Content = "Abbrechen", IsCancel = true, Padding = new Thickness(14, 2, 14, 2) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Children = { go, cancel } };
+        w.Content = new StackPanel { Margin = new Thickness(16), Children = { new TextBlock { Text = "Was soll in der Liste bleiben?", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) }, row, star, hint, buttons } };
+        Update();
+        w.Loaded += (_, _) => { days.Focus(); days.SelectAll(); };
+        w.ShowDialog();
+        return ok ? (Days(), star.IsChecked == true) : null;
     }
 }

@@ -22,6 +22,9 @@ public sealed class SwarmSettings
     /// <summary>Init Image aus einer eigenen Bilddatei statt aus der Szene bzw. Vorlage – ControlNet kommt weiter aus der Szene/Vorlage.
     /// Gerätebezogen (Dateipfad), gehört nicht zum Profil.</summary>
     public bool InitFromFile { get; set; }
+    /// <summary>„Liste leeren“: Bilder der letzten so vielen Tage behalten (0 = keine) und Bilder mit Stern behalten. Nicht im Profil.</summary>
+    public int ClearKeepDays { get; set; }
+    public bool ClearKeepStarred { get; set; } = true;
     public string InitFile { get; set; } = "";
     /// <summary>Beim Tippen im Prompt Danbooru-Tags vorschlagen. Gehört nicht zum Profil.</summary>
     public bool TagSuggest { get; set; } = true;
@@ -261,10 +264,10 @@ public sealed class SwarmSettings
     /// <summary>Profil anwenden (Server-Adresse und Profilliste bleiben).</summary>
     public void ApplyProfile(SwarmSettings p)
     {
-        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest; var initFrom = InitFromFile; var initFile = InitFile;
+        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest; var initFrom = InitFromFile; var initFile = InitFile; var keepDays = ClearKeepDays; var keepStar = ClearKeepStarred;
         foreach (var prop in typeof(SwarmSettings).GetProperties().Where(x => x.CanWrite))
             prop.SetValue(this, prop.GetValue(p.CloneProfile()));
-        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest; InitFromFile = initFrom; InitFile = initFile;
+        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest; InitFromFile = initFrom; InitFile = initFile; ClearKeepDays = keepDays; ClearKeepStarred = keepStar;
         TakeSegmentsFromPrompt();
     }
 

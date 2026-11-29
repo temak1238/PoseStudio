@@ -1590,14 +1590,19 @@ public sealed partial class MainPage : ContentPage
         if (done == 0) return;
         bool mirrored = _t.ResultFolder != null && ResultMirror.HasAccess(_t.ResultFolder);
         string where = mirrored ? $"Die Bilder bleiben im Ergebnis-Ordner ({ResultMirror.SubFolder}) und in der SwarmUI-Historie." : "Die Bilder bleiben in der SwarmUI-Historie. Die lokalen Kopien auf dem Tablet werden gelöscht.";
-        if (!await DisplayAlertAsync("Liste leeren", $"Alle {done} fertigen Ergebnisse aus der Liste entfernen? Laufende und wartende Aufträge bleiben.\n\n{where}", "Leeren", "Abbrechen")) return;
+        if (await ClearResultsPage.ShowAsync(Navigation, S, _results.Where(r => r.Done).Select(r => (ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred)).ToList(), where) is not var (days, starred)) return;
+        S.ClearKeepDays = days; S.ClearKeepStarred = starred; SaveSoon();
         if (mirrored) await _syncLock.WaitAsync();   // laufenden Upload abwarten, bevor die lokalen Kopien verschwinden
+        int removed = 0;
         try
         {
-            foreach (var r in _results.Where(r => r.Done).ToList()) { if (r.LocalPath != null) DeleteLocal(r); _results.Remove(r); }
-            ResultStore.SaveIndex(AndroidStore.ResultsFolder, Array.Empty<string>());
+            var now = DateTime.Now;
+            foreach (var r in _results.Where(r => r.Done && !ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, days, starred, now)).ToList())
+            { if (r.LocalPath != null) DeleteLocal(r); _results.Remove(r); removed++; }
+            SaveIndex();
         }
         finally { if (mirrored) _syncLock.Release(); }
+        _status.Text = $"{removed} Bild(er) aus der Liste entfernt, {_results.Count(r => r.Done)} bleiben.";
         _ = SyncResultsAsync(merge: false, report: false);
     }
 }

@@ -1637,6 +1637,18 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             var w2 = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this);
             w2.LoadResultsNow();
             sb.AppendLine($"Ergebnisse nach neuem Öffnen: {w2.ResultCount}, erstes: {w2.FirstResult}");
+            {   // Liste leeren mit Auswahl: letzte N Kalendertage, Stern
+                var now = new DateTime(2026, 11, 29, 10, 0, 0);
+                var d1 = PoseStudio.Swarm.ResultPrune.DateOf(null, "raw/2026-11-26/bild.png");
+                bool r1 = PoseStudio.Swarm.ResultPrune.Keep(new DateTime(2026, 11, 26, 23, 0, 0), false, 4, false, now)      // 4 Tage: 26.–29.
+                          && !PoseStudio.Swarm.ResultPrune.Keep(new DateTime(2026, 11, 25, 23, 0, 0), false, 4, false, now)
+                          && PoseStudio.Swarm.ResultPrune.Keep(new DateTime(2020, 1, 1), true, 0, true, now)
+                          && !PoseStudio.Swarm.ResultPrune.Keep(new DateTime(2026, 11, 29), false, 0, false, now)
+                          && d1 == new DateTime(2026, 11, 26);
+                int before = w2.ResultCount, removed = w2.PruneResults(0, true, DateTime.Now);   // Testbild hat Stern → bleibt
+                bool r2 = removed == 0 && w2.ResultCount == before;
+                sb.AppendLine($"Liste leeren mit Auswahl: {PoseStudio.Swarm.ResultPrune.Describe(4, true)}, Datum aus Pfad {d1:yyyy-MM-dd}, Stern behalten {w2.ResultCount}/{before}{(r1 && r2 ? "" : " FEHLER")}");
+            }
             {   // LoRAs überstehen Schließen und neu Öffnen (bis 0.22.54 leerte das Öffnen die Liste)
                 var ls = new PoseStudio.Swarm.SwarmSettings();
                 ls.Loras.Add(new PoseStudio.Swarm.SwarmLora { Name = "Test/a", Weight = 0.7, Trigger = true });
@@ -1739,6 +1751,33 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 && head.SideValue == s0;
             sb.AppendLine($"Kopf folgt Maus (Ansicht {View.ActualWidth:0}x{View.ActualHeight:0}): rechts {b.X - a.X:0}px/{b.Y - a.Y:0}px (Drehen {turned:0.0}°), runter {c.Y - b.Y:0}px (Nicken {nod:0.0}°){(ok ? "" : " FEHLER")}");
             head.BendValue = b0; head.SideValue = s0; head.TwistValue = t0; _figure.Update();
+        }
+        {
+            // Anklicken bei Mensch-Figuren: Bein und Rumpf sind durchgehende Formen der obersten Kettengelenke –
+            // ein Klick auf Unterschenkel bzw. Bauch muss trotzdem Knie bzw. Wirbel wählen
+            var fdc = _figure.GetFigure();
+            _figure.SetFigure(FigureStyle.Female, fdc.Hair, fdc.Proportions); _figure.Update();
+            Joint? At(Point3D target)
+            {
+                Joint? best = null; double bd = double.MaxValue;
+                foreach (var j in _figure.Joints)
+                    foreach (var part in j.Parts)
+                    {
+                        if (part.Model.Geometry is not MeshGeometry3D mesh) continue;
+                        var tr = part.Model.Transform?.Value ?? Matrix3D.Identity;
+                        for (int i = 0; i < mesh.Positions.Count; i++)
+                        {
+                            double d = (tr.Transform(mesh.Positions[i]) - target).Length;
+                            if (d < bd) { bd = d; best = _figure.JointAt(part.Model, i, i, i, 1, 0, 0); }
+                        }
+                    }
+                return best;
+            }
+            Point3D Mid(string a, string b) { var pa = _figure[a].World.Transform(new Point3D()); var pb = _figure[b].World.Transform(new Point3D()); return pa + (pb - pa) * 0.5; }
+            string shin = At(Mid("knee_l", "ankle_l"))?.Id ?? "-", thigh = At(Mid("hip_l", "knee_l"))?.Id ?? "-", belly = At(Mid("spine", "chest"))?.Id ?? "-";
+            bool ok = shin == "knee_l" && thigh == "hip_l" && belly == "spine";
+            sb.AppendLine($"Anklicken Mensch-Figur: Unterschenkel → {shin}, Oberschenkel → {thigh}, Bauch → {belly}{(ok ? "" : " FEHLER")}");
+            _figure.SetFigure(fdc.Style, fdc.Hair, fdc.Proportions); _figure.Update();
         }
         HairCheck.IsChecked = false;
         sb.AppendLine($"Haare aus: Bedienfeld aktiv {HairExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}");
@@ -2357,9 +2396,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     // =================================================================== Maus in der 3D-Ansicht
 
+    /// <summary>Gelenk an der zuletzt per HitPart getroffenen Stelle (bei durchgehenden Formen das Kettengelenk unter dem Klick).</summary>
+    private Joint? _pressedJoint;
+
     private GeometryModel3D? HitPart(Point p)
     {
         GeometryModel3D? found = null;
+        _pressedJoint = null;
         VisualTreeHelper.HitTest(View, null, r =>
         {
             // Nur die aktive Figur ist anklickbar – andere Figuren gelten als leere Fläche (außer die Option ist an)
@@ -2367,6 +2410,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 (ReferenceEquals(owner, _figure) || ClickSelectsFigureCheck.IsChecked == true))
             {
                 found = g;
+                _pressedJoint = owner.JointAt(g, m.VertexIndex1, m.VertexIndex2, m.VertexIndex3, m.VertexWeight1, m.VertexWeight2, m.VertexWeight3);
                 return HitTestResultBehavior.Stop;
             }
             return HitTestResultBehavior.Continue;
@@ -2398,7 +2442,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         else if (mod)
         {
             // Strg/Umschalt: angeklicktes (oder bereits gewähltes) Gelenk mit der Maus bewegen.
-            if (_pressedPart != null && _figure.TryGetJoint(_pressedPart, out var j) && !ReferenceEquals(j, _figure.Selected))
+            if (_pressedPart != null && _pressedJoint is { } j && !ReferenceEquals(j, _figure.Selected))
                 SelectJoint(j);
             if (_figure.Selected != null) { _jointDrag = true; _ikTargetRel = null; PushUndo(); }
             // Strg am Becken: ganze Figur über den Boden schieben (statt den Körper zu kippen)
@@ -2419,7 +2463,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         {
             // Einfacher Klick: Gelenk auswählen bzw. Auswahl aufheben.
             if (_pressedPart != null && _figure.IsPropPart(_pressedPart)) SelectPropInView();
-            else if (_pressedPart != null && _figure.TryGetJoint(_pressedPart, out var j)) SelectJoint(j);
+            else if (_pressedPart != null && _pressedJoint is { } j) SelectJoint(j);
             else if (!_jointDrag && !_propDrag) { SelectJoint(null); _figure.SelectProp(false); }
         }
         _leftDown = false;
