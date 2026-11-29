@@ -1584,25 +1584,64 @@ public sealed partial class MainPage : ContentPage
         try { File.Delete(r.LocalPath!); File.Delete(r.LocalPath + ".json"); } catch { }
     }
 
+    /// <summary>Liste leeren mit Auswahl, was bleibt. Aufgeräumt werden Liste, lokale Kopien auf dem Tablet und der Unterordner
+    /// im Ergebnis-Ordner – auch ältere Dateien, die nicht mehr in der Liste stehen. Die Bilder auf dem SwarmUI-Server bleiben.</summary>
     private async Task ClearResultsAsync()
     {
-        int done = _results.Count(r => r.Done);
-        if (done == 0) return;
         bool mirrored = _t.ResultFolder != null && ResultMirror.HasAccess(_t.ResultFolder);
-        string where = mirrored ? $"Die Bilder bleiben im Ergebnis-Ordner ({ResultMirror.SubFolder}) und in der SwarmUI-Historie." : "Die Bilder bleiben in der SwarmUI-Historie. Die lokalen Kopien auf dem Tablet werden gelöscht.";
-        if (await ClearResultsPage.ShowAsync(Navigation, S, _results.Where(r => r.Done).Select(r => (ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred)).ToList(), where) is not var (days, starred)) return;
+        string local = AndroidStore.ResultsFolder;
+        _status.Text = "Lese Ergebnisordner …";
+        List<(string Name, DateTime Date, bool Starred)> files;
+        try
+        {
+            files = await Task.Run(() =>
+            {
+                var all = new Dictionary<string, (DateTime, bool)>(StringComparer.OrdinalIgnoreCase);
+                if (Directory.Exists(local))
+                    foreach (var f in Directory.EnumerateFiles(local).Where(f => ResultPrune.IsResultImage(Path.GetFileName(f))))
+                    {
+                        string? side = null; try { if (File.Exists(f + ".json")) side = File.ReadAllText(f + ".json"); } catch { }
+                        all[Path.GetFileName(f)] = ResultPrune.InfoOf(side, File.GetLastWriteTime(f));
+                    }
+                if (mirrored)
+                    foreach (var (n, d, st) in ResultMirror.Infos(_t.ResultFolder!))
+                        all.TryAdd(n, (d, st));
+                return all.Select(kv => (kv.Key, kv.Value.Item1, kv.Value.Item2)).ToList();
+            });
+        }
+        catch (Exception ex) { _status.Text = "Ergebnisordner nicht lesbar: " + ex.Message; return; }
+        _status.Text = "";
+        var entries = _results.Where(r => r.Done).Select(r => (Name: Path.GetFileName(r.LocalPath ?? ""), Date: ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred)).ToList();
+        if (entries.Count == 0 && files.Count == 0) { _status.Text = "Liste und Ergebnisordner sind leer."; return; }
+        string where = mirrored ? $"auf dem Tablet und im Ergebnis-Ordner ({AndroidStore.FolderLabel(_t.ResultFolder!)}/{ResultMirror.SubFolder})" : "auf dem Tablet";
+        if (await ClearResultsPage.ShowAsync(Navigation, S, entries.Select(e => (e.Date, e.Starred)).ToList(), files.Select(f => (f.Date, f.Starred, entries.Any(e => e.Name == f.Name))).ToList(), where)
+            is not var (days, starred)) return;
         S.ClearKeepDays = days; S.ClearKeepStarred = starred; SaveSoon();
-        if (mirrored) await _syncLock.WaitAsync();   // laufenden Upload abwarten, bevor die lokalen Kopien verschwinden
-        int removed = 0;
+        if (mirrored) await _syncLock.WaitAsync();   // laufenden Upload abwarten, bevor Dateien verschwinden
+        int removed = 0, deleted = 0;
         try
         {
             var now = DateTime.Now;
             foreach (var r in _results.Where(r => r.Done && !ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, days, starred, now)).ToList())
             { if (r.LocalPath != null) DeleteLocal(r); _results.Remove(r); removed++; }
             SaveIndex();
+            var keepNames = new HashSet<string>(_results.Where(r => r.LocalPath != null).Select(r => Path.GetFileName(r.LocalPath!)), StringComparer.OrdinalIgnoreCase);
+            var victims = files.Where(f => !keepNames.Contains(f.Name) && !ResultPrune.Keep(f.Date, f.Starred, days, starred, now)).Select(f => f.Name).ToList();
+            deleted = await Task.Run(() =>
+            {
+                int n = 0;
+                foreach (var v in victims)
+                {
+                    string lp = Path.Combine(local, v);
+                    if (File.Exists(lp)) { try { File.Delete(lp); File.Delete(lp + ".json"); n++; } catch { } }
+                }
+                if (mirrored) n = Math.Max(n, ResultMirror.Delete(_t.ResultFolder!, victims));
+                return n;
+            });
         }
+        catch (Exception ex) { _status.Text = "Aufräumen nicht vollständig: " + ex.Message; }
         finally { if (mirrored) _syncLock.Release(); }
-        _status.Text = $"{removed} Bild(er) aus der Liste entfernt, {_results.Count(r => r.Done)} bleiben.";
+        _status.Text = $"{removed} Bild(er) aus der Liste entfernt, {deleted} Datei(en) gelöscht, {_results.Count(r => r.Done)} bleiben. Die Bilder auf dem SwarmUI-Server sind unverändert.";
         _ = SyncResultsAsync(merge: false, report: false);
     }
 }

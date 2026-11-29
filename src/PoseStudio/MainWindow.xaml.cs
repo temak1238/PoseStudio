@@ -1645,9 +1645,18 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                           && PoseStudio.Swarm.ResultPrune.Keep(new DateTime(2020, 1, 1), true, 0, true, now)
                           && !PoseStudio.Swarm.ResultPrune.Keep(new DateTime(2026, 11, 29), false, 0, false, now)
                           && d1 == new DateTime(2026, 11, 26);
-                int before = w2.ResultCount, removed = w2.PruneResults(0, true, DateTime.Now);   // Testbild hat Stern → bleibt
-                bool r2 = removed == 0 && w2.ResultCount == before;
-                sb.AppendLine($"Liste leeren mit Auswahl: {PoseStudio.Swarm.ResultPrune.Describe(4, true)}, Datum aus Pfad {d1:yyyy-MM-dd}, Stern behalten {w2.ResultCount}/{before}{(r1 && r2 ? "" : " FEHLER")}");
+                int before = w2.ResultCount;
+                // Ordner aufräumen: Testbild (Liste, Stern) bleibt; alte Datei ohne Liste weg, alte mit Stern (Begleitdatei) bleibt, neue bleibt
+                string oldF = Path.Combine(tdir, "alt.png"), oldStar = Path.Combine(tdir, "alt_stern.png"), fresh = Path.Combine(tdir, "neu.png"), other = Path.Combine(tdir, "notiz.txt");
+                foreach (var f in new[] { oldF, oldStar, fresh }) File.Copy(img, f, true);
+                File.WriteAllText(other, "x");
+                File.WriteAllText(oldF + ".json", "{\"server\":\"raw/2020-01-01/a.png\"}");
+                File.WriteAllText(oldStar + ".json", "{\"server\":\"raw/2020-01-01/b.png\",\"starred\":true}");
+                File.SetLastWriteTime(oldF, new DateTime(2020, 1, 1)); File.SetLastWriteTime(oldStar, new DateTime(2020, 1, 1));
+                var (removed, deleted) = w2.PruneResultsAsync(4, true, DateTime.Now, recycle: false, sync: true).GetAwaiter().GetResult();
+                bool r2 = removed == 0 && w2.ResultCount == before && deleted == 1 && !File.Exists(oldF) && !File.Exists(oldF + ".json")
+                          && File.Exists(oldStar) && File.Exists(fresh) && File.Exists(other) && File.Exists(img);
+                sb.AppendLine($"Liste leeren mit Auswahl: {PoseStudio.Swarm.ResultPrune.Describe(4, true)}, Datum aus Pfad {d1:yyyy-MM-dd}, Liste {w2.ResultCount}/{before}, Ordner: {deleted} gelöscht (alt), alt mit Stern/neu/Notiz bleiben{(r1 && r2 ? "" : " FEHLER")}");
             }
             {   // LoRAs überstehen Schließen und neu Öffnen (bis 0.22.54 leerte das Öffnen die Liste)
                 var ls = new PoseStudio.Swarm.SwarmSettings();

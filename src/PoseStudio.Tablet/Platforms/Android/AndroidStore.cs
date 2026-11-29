@@ -265,6 +265,41 @@ public static class ResultMirror
         return names;
     }
 
+    /// <summary>Ergebnisbilder im Ordner mit Datum und Stern (aus der Begleitdatei, sonst Änderungsdatum).</summary>
+    public static List<(string Name, DateTime Date, bool Starred)> Infos(string tree)
+    {
+        var d = Open(tree);
+        var res = new List<(string, DateTime, bool)>();
+        foreach (var doc in AndroidStore.Children(d.Tree, d.Id).Where(x => !AndroidStore.IsDir(x) && ResultPrune.IsResultImage(x.Name)))
+        {
+            string? side = null;
+            try { if (Read(d, doc.Name + ".json") is { } b) side = System.Text.Encoding.UTF8.GetString(b); } catch { }
+            var (date, starred) = ResultPrune.InfoOf(side, DateTimeOffset.FromUnixTimeMilliseconds(doc.Modified).LocalDateTime);
+            res.Add((doc.Name, date, starred));
+        }
+        return res;
+    }
+
+    /// <summary>Bilder (mit Begleitdatei) im Ordner löschen und aus dessen Ergebnisliste nehmen. Liefert die Anzahl gelöschter Bilder.</summary>
+    public static int Delete(string tree, IReadOnlyCollection<string> names)
+    {
+        if (names.Count == 0) return 0;
+        var d = Open(tree);
+        int n = 0;
+        foreach (var name in names)
+            foreach (var f in new[] { name, name + ".json" })
+                if (d.Files.TryGetValue(f, out var id))
+                    try
+                    {
+                        if (DocumentsContract.DeleteDocument(CR, DocumentsContract.BuildDocumentUriUsingTree(d.Tree, id)!)) { d.Files.Remove(f); if (f == name) n++; }
+                    }
+                    catch { }
+        var left = Names(Read(d, ResultStore.IndexName)).Where(x => !names.Contains(x)).ToList();
+        var arr = new System.Text.Json.Nodes.JsonArray(left.Select(x => (System.Text.Json.Nodes.JsonNode?)x).ToArray());
+        Write(d, ResultStore.IndexName, System.Text.Encoding.UTF8.GetBytes(arr.ToJsonString()));
+        return n;
+    }
+
     public static void WriteSettings(string tree, string json) => Write(Open(tree), SettingsFile, System.Text.Encoding.UTF8.GetBytes(json));
 
     public static string? ReadSettings(string tree) => Read(Open(tree), SettingsFile) is { } b ? System.Text.Encoding.UTF8.GetString(b) : null;

@@ -10,7 +10,7 @@ public sealed class ClearResultsPage : ContentPage
     private readonly Switch _star = new() { OnColor = Ui.Accent, VerticalOptions = LayoutOptions.Center };
     private readonly Label _hint = new() { TextColor = Ui.Muted, FontSize = 13 };
 
-    private ClearResultsPage(SwarmSettings s, IReadOnlyList<(DateTime Date, bool Starred)> items, string where)
+    private ClearResultsPage(SwarmSettings s, IReadOnlyList<(DateTime Date, bool Starred)> items, IReadOnlyList<(DateTime Date, bool Starred, bool Listed)> files, string where)
     {
         BackgroundColor = Ui.Page;
         _days.Text = s.ClearKeepDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -18,7 +18,10 @@ public sealed class ClearResultsPage : ContentPage
         void Update()
         {
             int d = Days(), keep = items.Count(x => ResultPrune.Keep(x.Date, x.Starred, d, _star.IsToggled, DateTime.Now));
-            _hint.Text = $"{ResultPrune.Describe(d, _star.IsToggled)} – {items.Count - keep} von {items.Count} werden entfernt. Laufende und wartende Aufträge bleiben.\n\n{where}";
+            int dropFiles = files.Count(x => !ResultPrune.Keep(x.Date, x.Starred, d, _star.IsToggled, DateTime.Now));
+            _hint.Text = $"{ResultPrune.Describe(d, _star.IsToggled)}.\n\nListe: {items.Count - keep} von {items.Count} Einträgen werden entfernt (laufende und wartende Aufträge bleiben).\n"
+                       + $"Dateien {where}: {dropFiles} von {files.Count} Bildern werden endgültig gelöscht – auch ältere, die nicht mehr in der Liste stehen.\n\n"
+                       + "Die Bilder auf dem SwarmUI-Server werden nicht angefasst.";
         }
         _days.TextChanged += (_, _) => Update();
         _star.Toggled += (_, _) => Update();
@@ -37,12 +40,12 @@ public sealed class ClearResultsPage : ContentPage
                 Padding = 16, Spacing = 14,
                 Children =
                 {
-                    new Label { Text = "Liste leeren – was soll bleiben?", TextColor = Colors.White, FontSize = 18 },
+                    new Label { Text = "Aufräumen – was soll bleiben?", TextColor = Colors.White, FontSize = 18 },
                     new HorizontalStackLayout { Spacing = 8, Children = { T("Bilder der letzten"), _days, T("Tage behalten (0 = keine)") } },
                     new HorizontalStackLayout { Spacing = 8, Children = { _star, T("Bilder mit Stern immer behalten") } },
                     _hint,
                     new HorizontalStackLayout { Spacing = 10, HorizontalOptions = LayoutOptions.End,
-                        Children = { B("Abbrechen", false, () => _ = CloseAsync(null)), B("Entfernen", true, () => _ = CloseAsync((Days(), _star.IsToggled))) } },
+                        Children = { B("Abbrechen", false, () => _ = CloseAsync(null)), B("Aufräumen", true, () => _ = CloseAsync((Days(), _star.IsToggled))) } },
                 },
             },
         };
@@ -60,9 +63,10 @@ public sealed class ClearResultsPage : ContentPage
 
     protected override bool OnBackButtonPressed() { _ = CloseAsync(null); return true; }
 
-    public static async Task<(int Days, bool Starred)?> ShowAsync(INavigation nav, SwarmSettings s, IReadOnlyList<(DateTime Date, bool Starred)> items, string where)
+    public static async Task<(int Days, bool Starred)?> ShowAsync(INavigation nav, SwarmSettings s, IReadOnlyList<(DateTime Date, bool Starred)> items,
+                                                                   IReadOnlyList<(DateTime Date, bool Starred, bool Listed)> files, string where)
     {
-        var p = new ClearResultsPage(s, items, where);
+        var p = new ClearResultsPage(s, items, files, where);
         await nav.PushModalAsync(p);
         return await p._done.Task;
     }

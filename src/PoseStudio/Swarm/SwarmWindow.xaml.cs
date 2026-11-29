@@ -1047,28 +1047,62 @@ public partial class SwarmWindow : Window
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
     }
 
-    private void ClearResults_Click(object sender, RoutedEventArgs e)
+    private async void ClearResults_Click(object sender, RoutedEventArgs e)
     {
-        var done = _results.Where(r => r.Done).ToList();
-        if (done.Count == 0) return;
-        if (AskClearOptions(done.Count) is not var (days, starred)) return;
+        string folder = OutputFolder;
+        // Bilddateien im Ergebnisordner einmal erfassen (auch alte, die nicht mehr in der Liste stehen)
+        var files = await Task.Run(() => FolderInfos(folder));
+        int listed = _results.Count(r => r.Done);
+        if (listed == 0 && files.Count == 0) { StatusText.Text = "Liste und Ergebnisordner sind leer."; return; }
+        if (AskClearOptions(files) is not var (days, starred)) return;
         _s.ClearKeepDays = days; _s.ClearKeepStarred = starred;
-        int removed = PruneResults(days, starred, DateTime.Now);
-        StatusText.Text = $"{removed} Bild(er) aus der Liste entfernt, {_results.Count(r => r.Done)} bleiben. Die Dateien liegen weiter in {OutputFolder}.";
+        StatusText.Text = "Räume auf …";
+        var (removed, deleted) = await PruneResultsAsync(days, starred, DateTime.Now, recycle: true);
+        StatusText.Text = $"{removed} Bild(er) aus der Liste entfernt, {deleted} Datei(en) aus {folder} in den Papierkorb verschoben. "
+                        + $"{_results.Count(r => r.Done)} bleiben in der Liste. Die Bilder auf dem SwarmUI-Server sind unverändert.";
     }
 
-    /// <summary>Fertige Ergebnisse entfernen, die nicht behalten werden sollen (laufende bleiben). Gibt die Anzahl zurück.</summary>
-    internal int PruneResults(int keepDays, bool keepStarred, DateTime now)
+    /// <summary>Alle Ergebnisbilder im Ordner mit Datum und Stern (aus der Begleitdatei).</summary>
+    private static List<(string Path, DateTime Date, bool Starred)> FolderInfos(string folder)
+    {
+        var res = new List<(string, DateTime, bool)>();
+        if (!Directory.Exists(folder)) return res;
+        foreach (var f in Directory.EnumerateFiles(folder).Where(f => ResultPrune.IsResultImage(Path.GetFileName(f))))
+        {
+            string? side = null;
+            try { if (File.Exists(f + ".json")) side = File.ReadAllText(f + ".json"); } catch { }
+            var (d, st) = ResultPrune.InfoOf(side, File.GetLastWriteTime(f));
+            res.Add((f, d, st));
+        }
+        return res;
+    }
+
+    /// <summary>Aufräumen: fertige Ergebnisse aus der Liste nehmen und Bilddateien (mit Begleitdatei) im Ergebnisordner löschen,
+    /// die nicht behalten werden – auch alte, die nicht mehr in der Liste stehen. Laufende Aufträge bleiben.
+    /// recycle = in den Papierkorb (sonst endgültig, für Tests). Liefert (aus der Liste, Dateien gelöscht).</summary>
+    internal async Task<(int Removed, int Deleted)> PruneResultsAsync(int keepDays, bool keepStarred, DateTime now, bool recycle, bool sync = false)
     {
         var drop = _results.Where(r => r.Done && !ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, keepDays, keepStarred, now)).ToList();
         foreach (var r in drop) _results.Remove(r);
         if (!_resultsLoaded && keepDays <= 0 && !keepStarred) _clearedWhileLoading = true;
         SaveResultIndex();
-        return drop.Count;
+        string folder = OutputFolder;
+        var keepPaths = _results.Where(r => r.LocalPath != null).Select(r => r.LocalPath!).ToList();   // auch laufende/wartende
+        int Work()
+        {
+            var victims = ResultPrune.FilesToPrune(folder, keepDays, keepStarred, now, keepPaths);
+            var all = victims.Concat(victims.Select(v => v + ".json").Where(File.Exists)).ToList();
+            if (all.Count == 0) return 0;
+            if (recycle) RecycleBin.Delete(all);
+            else foreach (var f in all) try { File.Delete(f); } catch { }
+            return victims.Count(v => !File.Exists(v));
+        }
+        int deleted = sync ? Work() : await Task.Run(Work);
+        return (drop.Count, deleted);
     }
 
-    /// <summary>Kleines Fenster: was soll in der Liste bleiben? Null = abgebrochen.</summary>
-    private (int Days, bool Starred)? AskClearOptions(int count)
+    /// <summary>Kleines Fenster: was soll bleiben? Null = abgebrochen.</summary>
+    private (int Days, bool Starred)? AskClearOptions(List<(string Path, DateTime Date, bool Starred)> files)
     {
         var w = new Window
         {
@@ -1078,26 +1112,66 @@ public partial class SwarmWindow : Window
         w.SetResourceReference(BackgroundProperty, "WindowBg");
         var days = new TextBox { Text = _s.ClearKeepDays.ToString(CultureInfo.InvariantCulture), Width = 44, Margin = new Thickness(6, 0, 6, 0), HorizontalContentAlignment = HorizontalAlignment.Right };
         var star = new CheckBox { Content = "Bilder mit Stern immer behalten", IsChecked = _s.ClearKeepStarred, Margin = new Thickness(0, 8, 0, 0) };
-        var hint = new TextBlock { Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 360, FontSize = 11 };
+        var hint = new TextBlock { Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 380, FontSize = 11 };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
         int Days() => int.TryParse(days.Text.Trim(), out var d) ? Math.Clamp(d, 0, 3650) : 0;
+        var listedPaths = new HashSet<string>(_results.Where(r => r.LocalPath != null).Select(r => r.LocalPath!), StringComparer.OrdinalIgnoreCase);
+        var go = new Button { Content = "Aufräumen", IsDefault = true, Padding = new Thickness(14, 2, 14, 2), Margin = new Thickness(0, 0, 6, 0) };
         void Update()
         {
-            int keep = _results.Count(r => r.Done && ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, Days(), star.IsChecked == true, DateTime.Now));
-            hint.Text = $"{ResultPrune.Describe(Days(), star.IsChecked == true)} – {count - keep} von {count} werden entfernt. Die Bilder bleiben als Datei in {OutputFolder} und in der SwarmUI-Historie.";
+            var now = DateTime.Now; bool st = star.IsChecked == true; int d = Days();
+            var done = _results.Where(r => r.Done).ToList();
+            int dropList = done.Count(r => !ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, d, st, now));
+            var keptList = new HashSet<string>(_results.Where(r => r.LocalPath != null && (!r.Done || ResultPrune.Keep(ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred, d, st, now)))
+                                                       .Select(r => r.LocalPath!), StringComparer.OrdinalIgnoreCase);
+            int dropFiles = files.Count(f => !keptList.Contains(f.Path) && !ResultPrune.Keep(f.Date, f.Starred, d, st, now));
+            hint.Text = $"{ResultPrune.Describe(d, st)}.\n\nListe: {dropList} von {done.Count} Einträgen werden entfernt.\n"
+                      + $"Ordner {OutputFolder}: {dropFiles} von {files.Count} Bilddateien kommen in den Papierkorb (mit Begleitdateien, auch ältere, die nicht mehr in der Liste stehen).\n\n"
+                      + "Die Bilder auf dem SwarmUI-Server werden nicht angefasst.";
+            go.IsEnabled = dropList + dropFiles > 0;
         }
         days.TextChanged += (_, _) => Update(); star.Click += (_, _) => Update();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = "Bilder der letzten", VerticalAlignment = VerticalAlignment.Center }, days,
                                                                                       new TextBlock { Text = "Tage behalten (0 = keine)", VerticalAlignment = VerticalAlignment.Center } } };
         bool ok = false;
-        var go = new Button { Content = "Entfernen", IsDefault = true, Padding = new Thickness(14, 2, 14, 2), Margin = new Thickness(0, 0, 6, 0) };
         go.Click += (_, _) => { ok = true; w.Close(); };
         var cancel = new Button { Content = "Abbrechen", IsCancel = true, Padding = new Thickness(14, 2, 14, 2) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Children = { go, cancel } };
-        w.Content = new StackPanel { Margin = new Thickness(16), Children = { new TextBlock { Text = "Was soll in der Liste bleiben?", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) }, row, star, hint, buttons } };
+        w.Content = new StackPanel { Margin = new Thickness(16), Children = { new TextBlock { Text = "Was soll bleiben?", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) }, row, star, hint, buttons } };
         Update();
         w.Loaded += (_, _) => { days.Focus(); days.SelectAll(); };
         w.ShowDialog();
         return ok ? (Days(), star.IsChecked == true) : null;
+    }
+}
+
+/// <summary>Dateien in den Windows-Papierkorb verschieben (eine Shell-Operation für alle, ohne Rückfragen).</summary>
+internal static class RecycleBin
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct SHFILEOPSTRUCT
+    {
+        public IntPtr hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings; public string? lpszProgressTitle;
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
+
+    private const uint FO_DELETE = 3;
+    private const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400;
+
+    public static void Delete(IReadOnlyList<string> paths)
+    {
+        foreach (var chunk in paths.Chunk(500))
+        {
+            var op = new SHFILEOPSTRUCT
+            {
+                wFunc = FO_DELETE, pFrom = string.Join("\0", chunk.Select(Path.GetFullPath)) + "\0\0",
+                fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+            };
+            SHFileOperation(ref op);
+        }
     }
 }
