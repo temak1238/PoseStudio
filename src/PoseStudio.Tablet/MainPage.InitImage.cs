@@ -19,7 +19,7 @@ public sealed partial class MainPage
             if (_suppress) return;
             S.InitFromFile = _initSrc.SelectedIndex == 1;
             if (S.InitFromFile && !File.Exists(S.InitFile)) await PickInitImageAsync();
-            ShowInitFile(); SaveSoon();
+            ShowInitFile(); UpdateNoiseHint(); SaveSoon();
         };
         return new VerticalStackLayout { Spacing = 6, Children = { Row("Init-Bild", _initSrc), _initFileBox } };
     }
@@ -52,7 +52,7 @@ public sealed partial class MainPage
         if (await StoreImageAsync("init_bild", data, file.FileName) is not { } path) { if (!File.Exists(S.InitFile)) S.InitFromFile = false; ShowInitFile(); return; }
         S.InitFile = path; S.InitFromFile = true;
         _initImg.Source = null;
-        ShowInitFile(); SaveSoon();
+        ShowInitFile(); UpdateNoiseHint(); SaveSoon();
     }
 
     /// <summary>Eigenes Init-Bild auf w×h gebracht, oder null, wenn es nicht verwendet wird.</summary>
@@ -61,6 +61,11 @@ public sealed partial class MainPage
         if (!s.UseInitImage || !s.InitFromFile) return null;
         if (!File.Exists(s.InitFile)) throw new InvalidOperationException("Kein eigenes Bild für das Init Image gewählt.");
         byte[] data = await File.ReadAllBytesAsync(s.InitFile);
-        return await Task.Run(() => AndroidStore.FitTo(data, w, h));
+        var ns = s.InitFileNoiseSettings();
+        return await Task.Run(() =>
+        {
+            byte[] img = AndroidStore.FitTo(data, w, h);
+            return ns.Active ? AndroidStore.AddNoise(img, null, SwarmSettings.NoHorizon, ns) : img;   // gleichmäßig übers ganze Bild
+        });
     }
 }

@@ -40,6 +40,7 @@ public partial class SwarmWindow
         InitFilePanel.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         LookRow.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
         NoiseRows.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
+        OwnNoiseRows.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         InitFileButton.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         if (own)
         {
@@ -98,13 +99,27 @@ public partial class SwarmWindow
         return scaled;
     }
 
+    /// <summary>Gleichmäßiges Rauschen über ein Bild (eigenes Init-Bild).</summary>
+    private static BitmapSource WithNoise(BitmapSource src, NoiseSettings ns, int? seed = null)
+    {
+        if (!ns.Active) return src;
+        var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+        int w = bgra.PixelWidth, h = bgra.PixelHeight, stride = w * 4;
+        var px = new byte[stride * h];
+        bgra.CopyPixels(px, stride, 0);
+        NoiseMixer.Apply(px, w, h, null, SwarmSettings.NoHorizon, ns, seed);
+        var outBmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, stride);
+        outBmp.Freeze();
+        return outBmp;
+    }
+
     /// <summary>Für Bildschirmfotos: eigenes Init-Bild gewählt (nur im Speicher).</summary>
     internal void ShowInitForShot(string path)
     {
         _s.InitFile = path; _s.InitFromFile = true;
         _suppress = true; InitCheck.IsChecked = true; InitSourceCombo.SelectedIndex = 1; _suppress = false;
         ShowInitFile();
-        InitFilePanel.BringIntoView();
+        NoiseMonoCheck.BringIntoView();
     }
 
     /// <summary>Testmodus: Größe und Zuschnitt eines eigenen Init-Bildes, Parameter ohne Server.</summary>
@@ -123,7 +138,16 @@ public partial class SwarmWindow
             // Regel bei 16:9-Ausgabe: Bild 16:10 bzw. 17:10 (bis 10 %) → nur skaliert; Bild 2:3 hoch → oben/unten zugeschnitten
             var c1 = InitFit.Crop(1600, 1000, 1920, 1080); var c2 = InitFit.Crop(800, 1200, 1920, 1080); var c3 = InitFit.Crop(1700, 1000, 1920, 1080);
             bool ruleOk = c1 == (0, 0, 1600, 1000) && c3 == (0, 0, 1700, 1000) && c2.W == 800 && c2.H == 450 && c2.Y == 375;
-            bool ok = p.ContainsKey("initimage") && w == sw && h == sh && fit.PixelWidth == w && fit.PixelHeight == h && what.Contains(Path.GetFileName(imagePath)) && ruleOk;
+            var plain = FitImage(File.ReadAllBytes(imagePath), 64, 36);
+            var noisy = WithNoise(plain, new NoiseSettings(0.5, 4, 0, 1, false), 7);
+            byte[] a1 = new byte[64 * 36 * 4], a2 = new byte[64 * 36 * 4];
+            new FormatConvertedBitmap(plain, PixelFormats.Bgra32, null, 0).CopyPixels(a1, 64 * 4, 0);
+            new FormatConvertedBitmap(noisy, PixelFormats.Bgra32, null, 0).CopyPixels(a2, 64 * 4, 0);
+            int changedTop = 0, changedBottom = 0;
+            for (int i = 0; i < a1.Length; i += 4) if (Math.Abs(a1[i] - a2[i]) + Math.Abs(a1[i + 1] - a2[i + 1]) + Math.Abs(a1[i + 2] - a2[i + 2]) > 6) { if (i < a1.Length / 2) changedTop++; else changedBottom++; }
+            bool noiseOk = changedTop > 400 && changedBottom > 400;
+            what += $" | Rauschen oben/unten {changedTop}/{changedBottom} px";
+            bool ok = noiseOk && p.ContainsKey("initimage") && w == sw && h == sh && fit.PixelWidth == w && fit.PixelHeight == h && what.Contains(Path.GetFileName(imagePath)) && ruleOk;
             return $"Bild {a:0.00}:1 → Ausgabe {w}×{h} (Szene), Init {fit.PixelWidth}×{fit.PixelHeight}, {InitFit.Describe(800, 1200, 1920, 1080)}, „{what}“{(ok ? "" : " FEHLER")}";
         }
         catch (Exception ex) { return "FEHLER " + ex.Message; }

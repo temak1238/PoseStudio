@@ -208,9 +208,21 @@
                                 <TextBlock DockPanel.Dock="Right" Width="44" Text="{Binding Value, ElementName=NoiseFloorGrainSlider, StringFormat=0 px}" TextAlignment="Right" />
                                 <Slider x:Name="NoiseFloorGrainSlider" Minimum="1" Maximum="64" SmallChange="1" LargeChange="1" TickFrequency="1" IsSnapToTickEnabled="True" />
                             </DockPanel>
-                            <CheckBox x:Name="NoiseMonoCheck" Content="Schwarz-Weiß-Rauschen" Margin="0,1,0,2"
-                                      ToolTip="Aus: buntes Rauschen (mehr Farbvielfalt). An: nur Helligkeit, der Farbton von Hintergrund und Boden bleibt klarer erhalten." />
                             </StackPanel>
+                            <StackPanel x:Name="OwnNoiseRows" Visibility="Collapsed">
+                                <DockPanel Margin="0,1" ToolTip="Rauschen gleichmäßig über das ganze eigene Bild (auch über das Motiv – hier gibt es keine Trennung nach Hintergrund und Boden). 0 = aus. Oft wirkt eine höhere Creativity gezielter.">
+                                    <TextBlock Text="Rauschen" Style="{StaticResource Lbl}" />
+                                    <TextBlock DockPanel.Dock="Right" Width="36" Text="{Binding Value, ElementName=FileNoiseSlider, StringFormat=0.00}" TextAlignment="Right" />
+                                    <Slider x:Name="FileNoiseSlider" Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.05" TickFrequency="0.05" IsSnapToTickEnabled="True" />
+                                </DockPanel>
+                                <DockPanel Margin="0,1" ToolTip="Größe der Rauschflecken. Feines Pixelrauschen (1–4 px) liest das Modell gern als Muster; grobe Flecken (16–32 px) werden zu Dingen im Bild.">
+                                    <TextBlock Text="Körnung" Style="{StaticResource Lbl}" />
+                                    <TextBlock DockPanel.Dock="Right" Width="44" Text="{Binding Value, ElementName=FileNoiseGrainSlider, StringFormat=0 px}" TextAlignment="Right" />
+                                    <Slider x:Name="FileNoiseGrainSlider" Minimum="1" Maximum="64" SmallChange="1" LargeChange="1" TickFrequency="1" IsSnapToTickEnabled="True" />
+                                </DockPanel>
+                            </StackPanel>
+                            <CheckBox x:Name="NoiseMonoCheck" Content="Schwarz-Weiß-Rauschen" Margin="0,1,0,2"
+                                      ToolTip="Aus: buntes Rauschen (mehr Farbvielfalt). An: nur Helligkeit, der Farbton des Bildes bleibt klarer erhalten." />
                             </StackPanel>
                             <DockPanel Margin="0,1">
                                 <TextBlock Text="Seitenlänge" Style="{StaticResource Lbl}" />

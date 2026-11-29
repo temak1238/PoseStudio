@@ -242,6 +242,8 @@ public partial class SwarmWindow : Window
         CreativitySlider.Value = _s.Creativity;
         NoiseSlider.Value = _s.InitNoise;
         NoiseGrainSlider.Value = Math.Clamp(_s.InitNoiseGrain, 1, 64);
+        FileNoiseSlider.Value = _s.InitFileNoise;
+        FileNoiseGrainSlider.Value = Math.Clamp(_s.InitFileNoiseGrain, 1, 64);
         NoiseFloorSlider.Value = _s.FloorNoise;
         NoiseFloorGrainSlider.Value = Math.Clamp(_s.InitNoiseFloorGrain, 1, 64);
         NoiseMonoCheck.IsChecked = _s.InitNoiseMono;
@@ -286,6 +288,8 @@ public partial class SwarmWindow : Window
         _s.Creativity = CreativitySlider.Value;
         _s.InitNoise = NoiseSlider.Value;
         _s.InitNoiseGrain = (int)NoiseGrainSlider.Value;
+        _s.InitFileNoise = FileNoiseSlider.Value;
+        _s.InitFileNoiseGrain = (int)FileNoiseGrainSlider.Value;
         _s.InitNoiseFloor = NoiseFloorSlider.Value;
         _s.InitNoiseFloorGrain = (int)NoiseFloorGrainSlider.Value;
         _s.InitNoiseMono = NoiseMonoCheck.IsChecked == true;
@@ -688,7 +692,7 @@ public partial class SwarmWindow : Window
         double aspect = _scene.PreviewAspect;
         if (cnBytes != null && !_s.UseInitImage) aspect = ImageAspect(cnBytes) ?? aspect;
         var (w, h) = _s.SizeFor(aspect);
-        string init = initBytes != null ? ToDataUrl(FitImage(initBytes, w, h)) : _s.UseInitImage ? ToDataUrl(_scene.RenderInit(w, h, _s.Look, _s.InitNoiseSettings())) : "";
+        string init = initBytes != null ? ToDataUrl(WithNoise(FitImage(initBytes, w, h), _s.InitFileNoiseSettings())) : _s.UseInitImage ? ToDataUrl(_scene.RenderInit(w, h, _s.Look, _s.InitNoiseSettings())) : "";
         string? cn = null;
         var kind = SwarmSettings.ImageControlKinds[Math.Clamp(_s.ImageControlKind, 0, SwarmSettings.ImageControlKinds.Length - 1)];
         if (_s.UseControlNet)
@@ -698,7 +702,7 @@ public partial class SwarmWindow : Window
         {
             var p = _s.BuildParams(init, w, h, cn);
             string cnText = !_s.UseControlNet ? "" : cnBytes != null || cnScene ? $", {kind.Name.Split(' ')[0]} aus {(cnScene ? "Szene" : Path.GetFileName(cnPath))} {F(_s.ControlStrength)}" : $", ControlNet {F(_s.ControlStrength)}";
-            return (p, $"{w}×{h}, " + (ownInit ? $"Init {Path.GetFileName(_s.InitFile)}, Creativity {F(_s.Creativity)}"
+            return (p, $"{w}×{h}, " + (ownInit ? $"Init {Path.GetFileName(_s.InitFile)}, Creativity {F(_s.Creativity)}" + (_s.InitFileNoise > 0 ? $", Rauschen {F(_s.InitFileNoise)}" : "")
                                      : _s.UseInitImage ? $"Creativity {F(_s.Creativity)}" + (_s.InitNoiseSettings().Active ? $", Rauschen {F(_s.InitNoise)}/{F(_s.FloorNoise)}" : "") : "ohne Init Image") + cnText);
         }
         finally { _s.ControlPreprocessor = null; }

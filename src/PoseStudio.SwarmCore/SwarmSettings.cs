@@ -155,6 +155,13 @@ public sealed class SwarmSettings
     /// <summary>Boden-Deckkraft mit Übernahme der alten Einstellung (bis 0.22.35 gab es nur „auch über Boden“).</summary>
     public double FloorNoise => InitNoiseFloor >= 0 ? InitNoiseFloor : InitNoiseAll ? InitNoise : 0;
     public NoiseSettings InitNoiseSettings() => new(InitNoise, InitNoiseGrain, FloorNoise, InitNoiseFloorGrain, InitNoiseMono);
+    /// <summary>Rauschen über ein eigenes Init-Bild: gleichmäßig über das ganze Bild (keine Trennung Hintergrund/Boden, keine Figurmaske).</summary>
+    public double InitFileNoise { get; set; }
+    public int InitFileNoiseGrain { get; set; } = 16;
+    /// <summary>Einstellungen fürs eigene Init-Bild – mit Horizont weit unter dem Bild gilt überall die „Hintergrund“-Deckkraft.</summary>
+    public NoiseSettings InitFileNoiseSettings() => new(InitFileNoise, InitFileNoiseGrain, 0, 1, InitNoiseMono);
+    /// <summary>Horizont für InitFileNoiseSettings: so weit unten, dass das ganze Bild „Hintergrund“ ist.</summary>
+    public const double NoHorizon = 1e9;
     public int Count { get; set; } = 2;
     public long Seed { get; set; } = -1;
     public int Steps { get; set; }

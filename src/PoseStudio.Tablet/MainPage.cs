@@ -46,6 +46,8 @@ public sealed partial class MainPage : ContentPage
         _noiseFloor = new() { Minimum = 0, Maximum = 1 }, _noiseFloorGrain = new() { Minimum = 1, Maximum = 64 };
     private readonly Switch _noiseMono = new() { HorizontalOptions = LayoutOptions.Start };
     private readonly Label _noiseHint = new() { TextColor = Ui.Muted, FontSize = 12 };
+    private readonly Slider _fileNoiseSl = new() { Minimum = 0, Maximum = 1 }, _fileNoiseGrainSl = new() { Minimum = 1, Maximum = 64 };
+    private VerticalStackLayout? _sceneNoise, _fileNoise;
     private readonly Switch _useCn = new();
     private readonly Picker _cnKind = new() { ItemsSource = new[] { "3D-Pose (anima_3dpose)", "Regionen (anima_regional)" } };
     private readonly Picker _cnModel = new() { Title = "ControlNet-Modell" };
@@ -199,11 +201,16 @@ public sealed partial class MainPage : ContentPage
         string Op(double v) => Ui.F(Math.Round(v * 20) / 20);
         string Px(double v) => $"{Math.Round(v)} px";
         _noiseMono.Toggled += (_, _) => { if (!_suppress) { StoreNoise(); SaveSoon(); } };
+        // Szene/Vorlage: Rauschen getrennt nach Hintergrund und Boden; eigenes Init-Bild: ein Regler fürs ganze Bild
+        _sceneNoise = new VerticalStackLayout { Spacing = 8, Children = {
+            Row("Rauschen Hintergrund", Valued(_noiseBg, Op)), Row("Körnung Hintergrund", Valued(_noiseBgGrain, Px)),
+            Row("Rauschen Boden", Valued(_noiseFloor, Op)), Row("Körnung Boden", Valued(_noiseFloorGrain, Px)) } };
+        _fileNoise = new VerticalStackLayout { Spacing = 8, IsVisible = false, Children = {
+            Row("Rauschen", Valued(_fileNoiseSl, Op)), Row("Körnung", Valued(_fileNoiseGrainSl, Px)) } };
         var initDetails = new VerticalStackLayout { Spacing = 8, Children = {
             InitSourceView(),
             Row("Creativity", crea),
-            Row("Rauschen Hintergrund", Valued(_noiseBg, Op)), Row("Körnung Hintergrund", Valued(_noiseBgGrain, Px)),
-            Row("Rauschen Boden", Valued(_noiseFloor, Op)), Row("Körnung Boden", Valued(_noiseFloorGrain, Px)),
+            _sceneNoise, _fileNoise,
             Row("Schwarz-Weiß", _noiseMono), _noiseHint } };
         _initBox.Children.Add(initDetails);
         _cnBox.Children.Add(Row("ControlNet", _useCn));
@@ -351,6 +358,7 @@ public sealed partial class MainPage : ContentPage
         _creativity.Value = S.Creativity; _creativityText.Text = Ui.F(Math.Round(S.Creativity, 2));
         _noiseBg.Value = S.InitNoise; _noiseBgGrain.Value = Math.Clamp(S.InitNoiseGrain, 1, 64);
         _noiseFloor.Value = S.FloorNoise; _noiseFloorGrain.Value = Math.Clamp(S.InitNoiseFloorGrain, 1, 64);
+        _fileNoiseSl.Value = S.InitFileNoise; _fileNoiseGrainSl.Value = Math.Clamp(S.InitFileNoiseGrain, 1, 64);
         _noiseMono.IsToggled = S.InitNoiseMono;
         _cnShownFor = -1;   // ControlNet-Felder füllt UpdateSourceUi je nach Quelle
         _cnStrength.Text = Ui.F(S.ControlStrength); _cnStart.Text = Ui.F(S.ControlStart); _cnEnd.Text = Ui.F(S.ControlEnd);
@@ -718,12 +726,16 @@ public sealed partial class MainPage : ContentPage
         S.InitNoise = Math.Round(_noiseBg.Value * 20) / 20; S.InitNoiseGrain = (int)Math.Round(_noiseBgGrain.Value);
         S.InitNoiseFloor = Math.Round(_noiseFloor.Value * 20) / 20; S.InitNoiseFloorGrain = (int)Math.Round(_noiseFloorGrain.Value);
         S.InitNoiseMono = _noiseMono.IsToggled;
+        S.InitFileNoise = Math.Round(_fileNoiseSl.Value * 20) / 20; S.InitFileNoiseGrain = (int)Math.Round(_fileNoiseGrainSl.Value);
     }
 
     private void UpdateNoiseHint()
     {
         var t = CurrentTemplate();
-        _noiseHint.Text = _source.SelectedIndex != 1 ? "Rauschen gibt es nur bei Posen-Vorlagen (dort bleibt die Figur frei)."
+        if (_sceneNoise != null) _sceneNoise.IsVisible = !S.InitFromFile;
+        if (_fileNoise != null) _fileNoise.IsVisible = S.InitFromFile;
+        _noiseHint.Text = S.InitFromFile ? "Rauschen liegt gleichmäßig über dem ganzen eigenen Bild, auch über dem Motiv. Oft wirkt eine höhere Creativity gezielter."
+            : _source.SelectedIndex != 1 ? "Rauschen gibt es nur bei Posen-Vorlagen (dort bleibt die Figur frei)."
             : t != null && !t.Files.ContainsKey(TabletTemplate.MaskFile) ? "Diese Vorlage ist älter und hat keine Figurmaske – für Rauschen in Pose Studio neu mit „Tablet“ exportieren."
             : "Grobe Körnung (16–32 px) mit etwa 0.3 bringt mehr Hintergrund; feines Rauschen wird gern zum Muster.";
     }
@@ -944,9 +956,9 @@ public sealed partial class MainPage : ContentPage
                 s.UseInitImage = false; s.UseControlNet = false;
                 what = $"{w}×{h}";
             }
-            if (s.UseInitImage && s.InitFromFile && src != 0) what += ", eigenes Init-Bild";
+            if (s.UseInitImage && s.InitFromFile && src != 0) what += ", eigenes Init-Bild" + (s.InitFileNoise > 0 ? $" (Rauschen {Ui.F(s.InitFileNoise)})" : "");
             if (s.UseInitImage) what += $", Creativity {Ui.F(s.Creativity)}";
-            if (s.UseInitImage && src == 1 && s.InitNoiseSettings().Active && CurrentTemplate()?.Files.ContainsKey(TabletTemplate.MaskFile) == true)
+            if (s.UseInitImage && !s.InitFromFile && src == 1 && s.InitNoiseSettings().Active && CurrentTemplate()?.Files.ContainsKey(TabletTemplate.MaskFile) == true)
                 what += $", Rauschen {Ui.F(s.InitNoise)}/{Ui.F(s.FloorNoise)}";
             if (s.UseControlNet) what += s.ControlPreprocessor != null
                 ? $", {SwarmSettings.ImageControlKinds[Math.Clamp(src == 1 ? s.TemplateControlKind : s.ImageControlKind, 0, SwarmSettings.ImageControlKinds.Length - 1)].Name.Split(' ')[0]} {Ui.F(s.ControlStrength)}"
