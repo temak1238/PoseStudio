@@ -9,7 +9,7 @@ public sealed partial class MainPage
     private readonly Picker _initSrc = new() { ItemsSource = new[] { "Aus der Quelle", "Eigenes Bild" }, SelectedIndex = 0 };
     private readonly Image _initImg = new() { HeightRequest = 140, Aspect = Aspect.AspectFit, BackgroundColor = Ui.PanelLight };
     private readonly Label _initImgText = new() { TextColor = Ui.Muted, FontSize = 12 };
-    private VerticalStackLayout? _initFileBox;
+    private VerticalStackLayout? _initFileBox, _initSrcView;
 
     private View InitSourceView()
     {
@@ -21,7 +21,7 @@ public sealed partial class MainPage
             if (S.InitFromFile && !File.Exists(S.InitFile)) await PickInitImageAsync();
             ShowInitFile(); UpdateNoiseHint(); SaveSoon();
         };
-        return new VerticalStackLayout { Spacing = 6, Children = { Row("Init-Bild", _initSrc), _initFileBox } };
+        return _initSrcView = new VerticalStackLayout { Spacing = 6, Children = { Row("Init-Bild", _initSrc), _initFileBox } };
     }
 
     private void ShowInitFile()
@@ -55,7 +55,7 @@ public sealed partial class MainPage
         ShowInitFile(); UpdateNoiseHint(); SaveSoon();
     }
 
-    /// <summary>Eigenes Init-Bild auf w×h gebracht, oder null, wenn es nicht verwendet wird.</summary>
+    /// <summary>Eigenes Init-Bild (nur bei Posen-Vorlagen) auf w×h gebracht, oder null, wenn es nicht verwendet wird.</summary>
     private async Task<byte[]?> OwnInitAsync(SwarmSettings s, int w, int h)
     {
         if (!s.UseInitImage || !s.InitFromFile) return null;

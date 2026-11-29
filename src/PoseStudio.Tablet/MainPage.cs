@@ -732,9 +732,12 @@ public sealed partial class MainPage : ContentPage
     private void UpdateNoiseHint()
     {
         var t = CurrentTemplate();
-        if (_sceneNoise != null) _sceneNoise.IsVisible = !S.InitFromFile;
-        if (_fileNoise != null) _fileNoise.IsVisible = S.InitFromFile;
-        _noiseHint.Text = S.InitFromFile ? "Rauschen liegt gleichmäßig über dem ganzen eigenen Bild, auch über dem Motiv. Oft wirkt eine höhere Creativity gezielter."
+        int src = Math.Max(0, _source.SelectedIndex);
+        bool photo = src == 2 || src == 1 && S.InitFromFile;   // Init Image ist ein fremdes Bild (keine Szene/Vorlage)
+        if (_initSrcView != null) _initSrcView.IsVisible = src == 1;   // zweite Bildwahl nur bei Posen-Vorlagen
+        if (_sceneNoise != null) _sceneNoise.IsVisible = !photo;
+        if (_fileNoise != null) _fileNoise.IsVisible = photo;
+        _noiseHint.Text = photo ? "Rauschen liegt gleichmäßig über dem ganzen eigenen Bild, auch über dem Motiv. Oft wirkt eine höhere Creativity gezielter."
             : _source.SelectedIndex != 1 ? "Rauschen gibt es nur bei Posen-Vorlagen (dort bleibt die Figur frei)."
             : t != null && !t.Files.ContainsKey(TabletTemplate.MaskFile) ? "Diese Vorlage ist älter und hat keine Figurmaske – für Rauschen in Pose Studio neu mit „Tablet“ exportieren."
             : "Grobe Körnung (16–32 px) mit etwa 0.3 bringt mehr Hintergrund; feines Rauschen wird gern zum Muster.";
@@ -938,8 +941,13 @@ public sealed partial class MainPage : ContentPage
             {
                 if (_t.ImagePath == null || !File.Exists(_t.ImagePath)) throw new InvalidOperationException("Kein eigenes Bild gewählt.");
                 byte[] own = await File.ReadAllBytesAsync(_t.ImagePath);
-                if (await OwnInitAsync(s, w, h) is { } ownInit) init = Ui.DataUrl(ownInit);
-                else if (s.UseInitImage) init = Ui.DataUrl(own);
+                // Das eigene Bild ist hier selbst das Init Image (eine zweite Init-Bild-Auswahl gibt es nur bei Posen-Vorlagen);
+                // das Rauschen fürs eigene Bild gilt auch hier – gleichmäßig übers ganze Bild
+                if (s.UseInitImage)
+                {
+                    var ns = s.InitFileNoiseSettings();
+                    init = Ui.DataUrl(ns.Active ? await Task.Run(() => AndroidStore.AddNoise(own, null, SwarmSettings.NoHorizon, ns)) : own);
+                }
                 s.UseControlNet = s.ImageUseControlNet && s.ImageControlModel != "";
                 if (s.UseControlNet)
                 {
@@ -956,7 +964,8 @@ public sealed partial class MainPage : ContentPage
                 s.UseInitImage = false; s.UseControlNet = false;
                 what = $"{w}×{h}";
             }
-            if (s.UseInitImage && s.InitFromFile && src != 0) what += ", eigenes Init-Bild" + (s.InitFileNoise > 0 ? $" (Rauschen {Ui.F(s.InitFileNoise)})" : "");
+            if (s.UseInitImage && s.InitFromFile && src == 1) what += ", eigenes Init-Bild";
+            if (s.UseInitImage && (src == 2 || s.InitFromFile && src == 1) && s.InitFileNoise > 0) what += $", Rauschen {Ui.F(s.InitFileNoise)}";
             if (s.UseInitImage) what += $", Creativity {Ui.F(s.Creativity)}";
             if (s.UseInitImage && !s.InitFromFile && src == 1 && s.InitNoiseSettings().Active && CurrentTemplate()?.Files.ContainsKey(TabletTemplate.MaskFile) == true)
                 what += $", Rauschen {Ui.F(s.InitNoise)}/{Ui.F(s.FloorNoise)}";
