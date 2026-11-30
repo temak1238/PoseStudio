@@ -15,6 +15,7 @@ public partial class SwarmWindow
     private int _shownLimit = ResultPage;
 
     internal int ShownCount => _shown.Count;
+    internal void HideProgressForTest() => Progress.Visibility = Visibility.Collapsed;
     internal string ResultSentPrompt(int index) => _results[index].Sent?["prompt"]?.ToString() ?? "-";
 
     private void SyncShown(object? sender, NotifyCollectionChangedEventArgs e)
@@ -47,10 +48,11 @@ public partial class SwarmWindow
     /// <summary>Angezeigte Liste bis zur Grenze auffüllen (nach Entfernen oder „Weitere anzeigen“).</summary>
     private void FillShown()
     {
+        // Angezeigt wird immer der Anfang der Gesamtliste; passt das nicht mehr (Sonderfall), neu aufbauen
+        if (!_shown.SequenceEqual(_results.Take(_shown.Count))) _shown.Clear();
         while (_shown.Count < _shownLimit && _shown.Count < _results.Count)
         {
             var it = _results[_shown.Count];
-            if (_shown.Contains(it)) { _shown.Clear(); continue; }   // Reihenfolge stimmt nicht mehr: neu aufbauen
             _shown.Add(it);
             EnsureImage(it);
         }

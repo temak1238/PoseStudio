@@ -327,7 +327,7 @@ public partial class SwarmWindow : Window
         var probe = new SwarmSettings { SideLength = side };
         var (w, h) = probe.SizeFor(_scene.PreviewAspect);
         SizeText.Text = $"→ {w} × {h} px";
-        if (InitSourceCombo.SelectedIndex == 1) ShowInitFile();   // Hinweis „passt / wird zugeschnitten“ zur neuen Größe
+        UpdateInitHint();   // Hinweis „passt / wird zugeschnitten“ zur neuen Größe (ohne Dateizugriff)
     }
 
     private void Side_Changed(object sender, RoutedEventArgs e) { if (!_suppress) Dispatcher.BeginInvoke(UpdateSizeText); }

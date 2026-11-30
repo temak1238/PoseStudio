@@ -415,6 +415,7 @@ public partial class App : Application
         }
 
         NormalStart = e.Args.Length == 0;
+        if (NormalStart) HangLog.Start(Dispatcher);
         var w = new MainWindow();
         MainWindow = w;
         w.Show();
@@ -1737,5 +1738,37 @@ internal static class PowerThrottling
                 self.PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal;
         }
         catch { }
+    }
+}
+
+/// <summary>Protokolliert Hänger der Oberfläche: dauert eine Aufgabe auf dem UI-Thread länger als 0,5 s, kommt eine Zeile mit Uhrzeit,
+/// Dauer, Art der Aufgabe und aktivem Fenster in %APPDATA%\PoseStudio\haenger.log (höchstens 256 KB, dann neu).</summary>
+internal static class HangLog
+{
+    private static readonly Dictionary<System.Windows.Threading.DispatcherOperation, long> Started = new();
+    private static readonly System.Reflection.FieldInfo? MethodField =
+        typeof(System.Windows.Threading.DispatcherOperation).GetField("_method", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    public static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PoseStudio", "haenger.log");
+
+    public static void Start(System.Windows.Threading.Dispatcher d)
+    {
+        d.Hooks.OperationStarted += (_, e) => Started[e.Operation] = System.Diagnostics.Stopwatch.GetTimestamp();
+        d.Hooks.OperationAborted += (_, e) => Started.Remove(e.Operation);
+        d.Hooks.OperationCompleted += (_, e) =>
+        {
+            if (!Started.Remove(e.Operation, out long t)) return;
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (ms < 500) return;
+            try
+            {
+                string what = MethodField?.GetValue(e.Operation) is Delegate del ? del.Method.DeclaringType?.FullName + "." + del.Method.Name : "?";
+                string win = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)?.Title ?? "-";
+                string line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {ms,6:0} ms  {e.Operation.Priority,-12} {what}  [Fenster: {win}]{Environment.NewLine}";
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                if (File.Exists(FilePath) && new FileInfo(FilePath).Length > 256 * 1024) File.Delete(FilePath);
+                File.AppendAllText(FilePath, line);
+            }
+            catch { }
+        };
     }
 }

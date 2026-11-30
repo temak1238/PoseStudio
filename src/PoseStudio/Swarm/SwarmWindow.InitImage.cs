@@ -34,7 +34,13 @@ public partial class SwarmWindow
     }
 
     /// <summary>Vorschau und Hinweise; Darstellung und Rauschen gibt es nur für die Szene.</summary>
-    private void ShowInitFile()
+    // Vorschau und Größe des eigenen Init-Bildes: nur beim Wechsel der Datei lesen, im Hintergrund (die Datei kann auf einem
+    // Netzlaufwerk liegen – schon File.Exists kann dort Sekunden dauern; früher lief das bei jeder Aktivierung des Fensters)
+    private string? _initInfoFor;
+    private (int W, int H)? _initDims;
+    private bool _initMissing;
+
+    private async void ShowInitFile()
     {
         bool own = InitSourceCombo.SelectedIndex == 1;
         InitFilePanel.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
@@ -42,24 +48,39 @@ public partial class SwarmWindow
         NoiseRows.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
         OwnNoiseRows.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         InitFileButton.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
-        if (own)
+        if (!own) return;
+        string file = _s.InitFile;
+        if (_initInfoFor != file)
         {
+            _initInfoFor = file; _initDims = null; _initMissing = false;
             InitFileThumb.Source = null;
-            if (File.Exists(_s.InitFile))
+            InitFileText.Text = file == "" ? "" : "Lese Bild …";
+            var (thumb, dims, missing, error) = await Task.Run(() =>
             {
                 try
                 {
+                    if (file == "" || !File.Exists(file)) return ((ImageSource?)null, ((int, int)?)null, true, (string?)null);
                     var bi = new BitmapImage();
-                    bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 144; bi.UriSource = new Uri(_s.InitFile); bi.EndInit(); bi.Freeze();
-                    InitFileThumb.Source = bi;
-                    var (ow, oh) = OutputSize();
-                    var (iw, ih) = PixelSize(_s.InitFile);
-                    InitFileText.Text = $"{Path.GetFileName(_s.InitFile)} ({iw}×{ih}) – {InitFit.Describe(iw, ih, ow, oh)} Die Pose kommt über ControlNet aus der Szene, ControlNet sollte dafür an sein.";
+                    bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 144; bi.UriSource = new Uri(file); bi.EndInit(); bi.Freeze();
+                    return (bi, PixelSize(file), false, null);
                 }
-                catch (Exception ex) { InitFileText.Text = "Bild nicht lesbar: " + ex.Message; }
-            }
-            else InitFileText.Text = "Noch kein Bild gewählt – „Bild wählen …“.";
+                catch (Exception ex) { return (null, null, false, ex.Message); }
+            });
+            if (_initInfoFor != file) return;   // inzwischen anderes Bild gewählt
+            InitFileThumb.Source = thumb; _initDims = dims; _initMissing = missing;
+            if (error != null) { InitFileText.Text = "Bild nicht lesbar: " + error; return; }
         }
+        UpdateInitHint();
+    }
+
+    /// <summary>Hinweis „passt / wird zugeschnitten“ aus der gemerkten Bildgröße (ohne Dateizugriff).</summary>
+    private void UpdateInitHint()
+    {
+        if (InitSourceCombo.SelectedIndex != 1 || _initInfoFor != _s.InitFile) return;
+        if (_initMissing) { InitFileText.Text = "Noch kein Bild gewählt – „Bild wählen …“."; return; }
+        if (_initDims is not { } d) return;
+        var (ow, oh) = OutputSize();
+        InitFileText.Text = $"{Path.GetFileName(_s.InitFile)} ({d.W}×{d.H}) – {InitFit.Describe(d.W, d.H, ow, oh)} Die Pose kommt über ControlNet aus der Szene, ControlNet sollte dafür an sein.";
     }
 
     /// <summary>Ausgabegröße wie beim Senden (Format der Szene, eingestellte Seitenlänge).</summary>

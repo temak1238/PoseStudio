@@ -201,6 +201,14 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             }
         }) { IsBackground = true };
         hbThread.Start();
+        {   // Vergleich: Leerlauf nur mit Hauptfenster
+            int f0 = 0; EventHandler h0 = (_, _) => f0++;
+            System.Windows.Media.CompositionTarget.Rendering += h0;
+            var p0 = System.Diagnostics.Process.GetCurrentProcess(); var c0 = p0.TotalProcessorTime;
+            await Task.Delay(5000); p0.Refresh();
+            System.Windows.Media.CompositionTarget.Rendering -= h0;
+            PoseStudio.Swarm.SwarmWindow.Perf($"Nur Hauptfenster, Leerlauf 5 s: CPU {(p0.TotalProcessorTime - c0).TotalMilliseconds:0} ms, Bildaufbauten {f0}");
+        }
         PoseStudio.Swarm.SwarmWindow.Perf("Klick auf SwarmUI");
         OpenSwarm_Click(this, new RoutedEventArgs());
         if (_swarmWindow != null) { _swarmWindow.Left = -20000; _swarmWindow.ShowActivated = false; }
@@ -218,6 +226,51 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 PoseStudio.Swarm.SwarmWindow.Perf($"Layout nach Größenänderung: {sw.ElapsedMilliseconds} ms");
             }
         await Task.Delay(500);
+        if (Environment.GetEnvironmentVariable("PS_PERF_HIDE_PROGRESS") == "1" && _swarmWindow != null) _swarmWindow.HideProgressForTest();
+        // Leerlauf: CPU-Zeit und Bildaufbauten pro Sekunde mit offenem SwarmUI-Fenster (5 s), dann Fenster verschieben (wie Ziehen)
+        // Welche Aufgaben laufen im Leerlauf auf dem UI-Thread? (Name der Methode bzw. Priorität, Anzahl, Zeit)
+        var ops = new Dictionary<string, (int N, double Ms)>();
+        var opStart = new Dictionary<System.Windows.Threading.DispatcherOperation, long>();
+        System.Windows.Threading.DispatcherHookEventHandler started = (_, e) => opStart[e.Operation] = System.Diagnostics.Stopwatch.GetTimestamp();
+        System.Windows.Threading.DispatcherHookEventHandler completed = (_, e) =>
+        {
+            if (!opStart.Remove(e.Operation, out var t)) return;
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            string key = $"{e.Operation.Priority}";
+            try
+            {
+                var f = typeof(System.Windows.Threading.DispatcherOperation).GetField("_method", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (f?.GetValue(e.Operation) is Delegate d) key += " " + d.Method.DeclaringType?.Name + "." + d.Method.Name;
+            }
+            catch { }
+            ops[key] = ops.TryGetValue(key, out var v) ? (v.N + 1, v.Ms + ms) : (1, ms);
+        };
+        Dispatcher.Hooks.OperationStarted += started; Dispatcher.Hooks.OperationCompleted += completed;
+        int frames = 0; EventHandler onFrame = (_, _) => frames++;
+        System.Windows.Media.CompositionTarget.Rendering += onFrame;
+        var proc = System.Diagnostics.Process.GetCurrentProcess();
+        var cpu0 = proc.TotalProcessorTime; var t0 = System.Diagnostics.Stopwatch.StartNew();
+        await Task.Delay(5000);
+        proc.Refresh();
+        PoseStudio.Swarm.SwarmWindow.Perf($"Leerlauf 5 s: CPU {(proc.TotalProcessorTime - cpu0).TotalMilliseconds:0} ms, Bildaufbauten {frames}, GC gen2 {GC.CollectionCount(2)}");
+        Dispatcher.Hooks.OperationStarted -= started; Dispatcher.Hooks.OperationCompleted -= completed;
+        foreach (var kv in ops.OrderByDescending(k => k.Value.Ms).Take(12))
+            PoseStudio.Swarm.SwarmWindow.Perf($"   UI-Aufgabe {kv.Key}: {kv.Value.N}×, {kv.Value.Ms:0} ms");
+        if (_swarmWindow != null)
+        {
+            frames = 0; cpu0 = proc.TotalProcessorTime; long worst = 0;
+            for (int k = 0; k < 60; k++)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                _swarmWindow.Left += k % 2 == 0 ? 3 : -3;
+                await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Input);
+                worst = Math.Max(worst, sw.ElapsedMilliseconds);
+                await Task.Delay(16);
+            }
+            proc.Refresh();
+            PoseStudio.Swarm.SwarmWindow.Perf($"Verschieben 60×: CPU {(proc.TotalProcessorTime - cpu0).TotalMilliseconds:0} ms, Bildaufbauten {frames}, schlechteste Reaktion {worst} ms");
+        }
+        System.Windows.Media.CompositionTarget.Rendering -= onFrame;
         run = false;
         PoseStudio.Swarm.SwarmWindow.Perf($"Ende – längstes Hängen {maxGap} ms");
         return log.ToString();
