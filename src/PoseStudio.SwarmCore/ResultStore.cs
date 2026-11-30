@@ -33,6 +33,62 @@ public static class ResultStore
         catch { }
     }
 
+    /// <summary>Nur die kleinen Angaben einer Begleitdatei lesen – „sent“ (mit eingebetteten Bildern oft Megabytes) wird übersprungen.</summary>
+    public static (string? Caption, long Seed, string? Server, bool Starred) ReadMeta(byte[] json)
+    {
+        string? caption = null, server = null; long seed = -1; bool starred = false;
+        var r = new System.Text.Json.Utf8JsonReader(json);
+        if (!r.Read() || r.TokenType != System.Text.Json.JsonTokenType.StartObject) return (null, -1, null, false);
+        while (r.Read() && r.TokenType == System.Text.Json.JsonTokenType.PropertyName)
+        {
+            string name = r.GetString() ?? "";
+            if (!r.Read()) break;
+            switch (name)
+            {
+                case "caption" when r.TokenType == System.Text.Json.JsonTokenType.String: caption = r.GetString(); break;
+                case "server" when r.TokenType == System.Text.Json.JsonTokenType.String: server = r.GetString(); break;
+                case "seed" when r.TokenType == System.Text.Json.JsonTokenType.Number: seed = r.TryGetInt64(out var sd) ? sd : -1; break;
+                case "seed" when r.TokenType == System.Text.Json.JsonTokenType.String: seed = long.TryParse(r.GetString(), out var sd2) ? sd2 : -1; break;
+                case "starred": starred = r.TokenType == System.Text.Json.JsonTokenType.True || (r.TokenType == System.Text.Json.JsonTokenType.String && r.GetString() == "true"); break;
+                default: r.Skip(); break;
+            }
+        }
+        return (caption, seed, server, starred);
+    }
+
+    /// <summary>„sent“ einer Begleitdatei bei Bedarf lesen (z. B. fürs Nachbessern).</summary>
+    public static JsonObject? ReadSent(string imagePath)
+    {
+        try
+        {
+            if (File.Exists(imagePath + ".json") && JsonNode.Parse(File.ReadAllText(imagePath + ".json")) is JsonObject o && o["sent"] is JsonObject s)
+                return (JsonObject)s.DeepClone();
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>Liste laden ohne „sent“ (spart bei vielen Ergebnissen sehr viel Speicher; „sent“ dann per ReadSent).</summary>
+    public static List<StoredResult> LoadLight(string folder)
+    {
+        var list = new List<StoredResult>();
+        try
+        {
+            string index = System.IO.Path.Combine(folder, IndexName);
+            if (!File.Exists(index) || JsonNode.Parse(File.ReadAllText(index)) is not JsonArray arr) return list;
+            foreach (var n in arr)
+            {
+                string path = System.IO.Path.Combine(folder, n?.ToString() ?? "");
+                if (!File.Exists(path)) continue;
+                var meta = (Caption: (string?)null, Seed: -1L, Server: (string?)null, Starred: false);
+                try { if (File.Exists(path + ".json")) meta = ReadMeta(File.ReadAllBytes(path + ".json")); } catch { }
+                list.Add(new StoredResult(path, meta.Caption ?? System.IO.Path.GetFileName(path), meta.Seed, null, meta.Server, meta.Starred));
+            }
+        }
+        catch { }
+        return list;
+    }
+
     public static List<StoredResult> Load(string folder)
     {
         var list = new List<StoredResult>();

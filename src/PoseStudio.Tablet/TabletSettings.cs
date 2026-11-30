@@ -85,7 +85,10 @@ public sealed class ResultItem : INotifyPropertyChanged
     public bool Starred { get => _starred; set { _starred = value; Changed(nameof(Starred)); Changed(nameof(StarText)); } }
     public bool CanStar => Done && ServerPath != null;
     public string StarText => Starred ? "★" : "☆";
-    public JsonObject? Sent { get; set; }
+    private JsonObject? _sent;
+    /// <summary>Gesendete Parameter; bei geladenen Ergebnissen erst bei Bedarf aus der Begleitdatei gelesen (spart viel Speicher).</summary>
+    public JsonObject? Sent { get => _sent ?? (SentInFile && LocalPath != null ? PoseStudio.Swarm.ResultStore.ReadSent(LocalPath) : null); set => _sent = value; }
+    public bool SentInFile { get; set; }
     public long Seed { get; set; } = -1;
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Changed(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));

@@ -340,6 +340,7 @@
                 <TextBlock Text="Ergebnisse" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
             </DockPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto" Background="{DynamicResource ResultBg}">
+                <StackPanel>
                 <ItemsControl x:Name="ResultList" Margin="4">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
@@ -364,6 +365,9 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <Button x:Name="MoreResultsButton" Visibility="Collapsed" HorizontalAlignment="Left" Margin="8,4,8,12" Padding="12,3" Click="MoreResults_Click"
+                        ToolTip="Ältere Ergebnisse anzeigen (alle auf einmal zu zeigen macht das Fenster bei vielen Bildern langsam)" />
+                </StackPanel>
             </ScrollViewer>
         </DockPanel>
     </Grid>

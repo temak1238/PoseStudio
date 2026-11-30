@@ -204,8 +204,20 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         PoseStudio.Swarm.SwarmWindow.Perf("Klick auf SwarmUI");
         OpenSwarm_Click(this, new RoutedEventArgs());
         if (_swarmWindow != null) { _swarmWindow.Left = -20000; _swarmWindow.ShowActivated = false; }
-        for (int i = 0; i < 300 && !log.ToString().Contains("Connect: fertig") && !log.ToString().Contains("Keine Verbindung"); i++) await Task.Delay(100);
+        for (int i = 0; i < 300 && !(log.ToString().Contains("Connect: fertig") || log.ToString().Contains("Keine Verbindung")) || i < 300 && !log.ToString().Contains("Ergebnisse geladen"); i++) await Task.Delay(100);
         await Task.Delay(1500);
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        PoseStudio.Swarm.SwarmWindow.Perf($"Speicher: verwaltet {GC.GetTotalMemory(false) / 1048576} MB, Prozess {System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 / 1048576} MB");
+        // Klicks nachstellen: Ergebnisliste neu messen lassen (wie bei jedem Layoutwechsel) und die Zeit messen
+        if (_swarmWindow != null)
+            for (int k = 0; k < 3; k++)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                _swarmWindow.Width += k % 2 == 0 ? 40 : -40;
+                _swarmWindow.UpdateLayout();
+                PoseStudio.Swarm.SwarmWindow.Perf($"Layout nach Größenänderung: {sw.ElapsedMilliseconds} ms");
+            }
+        await Task.Delay(500);
         run = false;
         PoseStudio.Swarm.SwarmWindow.Perf($"Ende – längstes Hängen {maxGap} ms");
         return log.ToString();
@@ -1657,6 +1669,24 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 bool r2 = removed == 0 && w2.ResultCount == before && deleted == 1 && !File.Exists(oldF) && !File.Exists(oldF + ".json")
                           && File.Exists(oldStar) && File.Exists(fresh) && File.Exists(other) && File.Exists(img);
                 sb.AppendLine($"Liste leeren mit Auswahl: {PoseStudio.Swarm.ResultPrune.Describe(4, true)}, Datum aus Pfad {d1:yyyy-MM-dd}, Liste {w2.ResultCount}/{before}, Ordner: {deleted} gelöscht (alt), alt mit Stern/neu/Notiz bleiben{(r1 && r2 ? "" : " FEHLER")}");
+            }
+            {   // Viele Ergebnisse: nur die neuesten 48 als Kachel, „sent“ erst bei Bedarf aus der Begleitdatei
+                string many = Path.Combine(tdir, "viele"); Directory.CreateDirectory(many);
+                var names = new List<string>();
+                for (int i = 0; i < 60; i++)
+                {
+                    string f = Path.Combine(many, $"r{i:00}.png"); File.Copy(img, f, true); names.Add(f);
+                    PoseStudio.Swarm.ResultStore.Save(f, $"Bild {i}", i, new System.Text.Json.Nodes.JsonObject { ["prompt"] = "p" + i, ["initimage"] = new string('A', 20000) }, $"raw/2026-11-30/r{i}.png");
+                }
+                PoseStudio.Swarm.ResultStore.SaveIndex(many, names);
+                string keepOut = PoseStudio.Swarm.SwarmWindow.OutputOverride!;
+                PoseStudio.Swarm.SwarmWindow.OutputOverride = many;
+                var wm = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this);
+                wm.LoadResultsNow();
+                string sentPrompt = wm.ResultSentPrompt(59);
+                bool okM = wm.ResultCount == 60 && wm.ShownCount == 48 && sentPrompt == "p59";
+                sb.AppendLine($"Viele Ergebnisse: {wm.ResultCount} in der Liste, {wm.ShownCount} als Kachel, „sent“ bei Bedarf: {sentPrompt}{(okM ? "" : " FEHLER")}");
+                PoseStudio.Swarm.SwarmWindow.OutputOverride = keepOut;
             }
             {   // LoRAs überstehen Schließen und neu Öffnen (bis 0.22.54 leerte das Öffnen die Liste)
                 var ls = new PoseStudio.Swarm.SwarmSettings();

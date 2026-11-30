@@ -12,6 +12,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        PowerThrottling.OptOut();
         DispatcherUnhandledException += (_, args) =>
         {
             MessageBox.Show(args.Exception.Message, "Pose Studio – Fehler", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -308,6 +309,7 @@ public partial class App : Application
             Dispatcher.InvokeAsync(async () =>
             {
                 string r;
+                if (e.Args.Length >= 3) Swarm.SwarmWindow.OutputOverride = e.Args[2];   // optional: Ergebnisordner zum Messen
                 try { r = await mw.SwarmPerfAsync(); } catch (Exception ex) { r = "FEHLER " + ex; }
                 File.WriteAllText(e.Args[1], r);
                 Environment.Exit(0);
@@ -1704,5 +1706,36 @@ public partial class App : Application
         var sw2 = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < 10; i++) SelfShadow.Apply(m, new OrbitCamera(), new LightSettings());
         File.WriteAllText(Path.Combine(folder, "timing.txt"), $"12 Renderings: {sw.ElapsedMilliseconds} ms, Eigenschatten: {sw2.ElapsedMilliseconds / 10} ms je Berechnung");
+    }
+}
+
+/// <summary>Windows 11 drosselt Apps, die es für Hintergrundarbeit hält (Effizienzmodus/EcoQoS) und hält sie zeitweise sogar an –
+/// Klicks wirken dann wie eingefroren. Pose Studio ist eine Bedien-App und meldet deshalb ausdrücklich: nicht drosseln.</summary>
+internal static class PowerThrottling
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct PROCESS_POWER_THROTTLING_STATE { public uint Version, ControlMask, StateMask; }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetProcessInformation(IntPtr process, int infoClass, ref PROCESS_POWER_THROTTLING_STATE info, int size);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    private const int ProcessPowerThrottling = 4;
+    private const uint ExecutionSpeed = 0x1, IgnoreTimerResolution = 0x4;
+
+    public static void OptOut()
+    {
+        try
+        {
+            // ControlMask = diese Arten der Drosselung selbst steuern, StateMask = 0 → aus
+            var st = new PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = ExecutionSpeed | IgnoreTimerResolution, StateMask = 0 };
+            SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, ref st, System.Runtime.InteropServices.Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            if (self.PriorityClass is System.Diagnostics.ProcessPriorityClass.Idle or System.Diagnostics.ProcessPriorityClass.BelowNormal)
+                self.PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal;
+        }
+        catch { }
     }
 }

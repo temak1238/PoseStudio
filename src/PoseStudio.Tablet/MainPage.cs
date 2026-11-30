@@ -980,10 +980,11 @@ public sealed partial class MainPage : ContentPage
 
     private async Task RefineAsync(ResultItem item)
     {
-        if (item.Sent == null) { _status.Text = "Für dieses Bild sind keine Einstellungen gespeichert."; return; }
+        var sentNow = item.Sent;
+        if (sentNow == null) { _status.Text = "Für dieses Bild sind keine Einstellungen gespeichert."; return; }
         ReadUi();
         if (!await EnsureClientAsync()) return;
-        await RunAsync(S.BuildRefine(item.Sent, item.Seed), 1, $"Nachgebessert (Seed {item.Seed}, ×{Ui.F(S.RefinerUpscale)}, Refiner {Ui.F(S.RefinerControl * 100)} %)");
+        await RunAsync(S.BuildRefine(sentNow, item.Seed), 1, $"Nachgebessert (Seed {item.Seed}, ×{Ui.F(S.RefinerUpscale)}, Refiner {Ui.F(S.RefinerControl * 100)} %)");
     }
 
     // ------------------------------------------------------------------ Warteschlange
@@ -1366,8 +1367,8 @@ public sealed partial class MainPage : ContentPage
     private void LoadResults()
     {
         _results.Clear();
-        foreach (var r in ResultStore.Load(AndroidStore.ResultsFolder))
-            _results.Add(new ResultItem { LocalPath = r.Path, Caption = r.Caption, Seed = r.Seed, Sent = r.Sent, ServerPath = r.ServerPath, Starred = r.Starred, Done = true, Image = ImageSource.FromFile(r.Path) });
+        foreach (var r in ResultStore.LoadLight(AndroidStore.ResultsFolder))   // ohne „sent“ – das kommt bei Bedarf aus der Begleitdatei
+            _results.Add(new ResultItem { LocalPath = r.Path, Caption = r.Caption, Seed = r.Seed, SentInFile = true, ServerPath = r.ServerPath, Starred = r.Starred, Done = true, Image = ImageSource.FromFile(r.Path) });
     }
 
     private View BuildBackupBox()

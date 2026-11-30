@@ -1,0 +1,81 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.IO;
+using System.Windows;
+
+namespace PoseStudio.Swarm;
+
+/// <summary>Ergebnisliste seitenweise: angezeigt werden die neuesten Ergebnisse (anfangs 48), darunter „Weitere anzeigen“.
+/// Alle Kacheln auf einmal anzulegen (mit großen Vorschaubildern) ließ das Fenster bei Hunderten Bildern sekundenlang hängen.
+/// Vorschaubilder werden erst geladen, wenn eine Kachel gezeigt wird.</summary>
+public partial class SwarmWindow
+{
+    private const int ResultPage = 48;
+    private readonly ObservableCollection<SwarmResultItem> _shown = new();
+    private int _shownLimit = ResultPage;
+
+    internal int ShownCount => _shown.Count;
+    internal string ResultSentPrompt(int index) => _results[index].Sent?["prompt"]?.ToString() ?? "-";
+
+    private void SyncShown(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        switch (e.Action)
+        {
+            case NotifyCollectionChangedAction.Add when e.NewItems != null:
+                for (int k = 0; k < e.NewItems.Count; k++)
+                {
+                    int i = e.NewStartingIndex + k;
+                    if (i < 0 || i >= _shownLimit || i > _shown.Count) continue;
+                    var it = (SwarmResultItem)e.NewItems[k]!;
+                    _shown.Insert(i, it);
+                    EnsureImage(it);
+                    if (_shown.Count > _shownLimit) _shown.RemoveAt(_shown.Count - 1);
+                }
+                break;
+            case NotifyCollectionChangedAction.Remove when e.OldItems != null:
+                foreach (SwarmResultItem it in e.OldItems) _shown.Remove(it);
+                FillShown();
+                break;
+            default:
+                _shown.Clear();
+                FillShown();
+                break;
+        }
+        UpdateMoreButton();
+    }
+
+    /// <summary>Angezeigte Liste bis zur Grenze auffüllen (nach Entfernen oder „Weitere anzeigen“).</summary>
+    private void FillShown()
+    {
+        while (_shown.Count < _shownLimit && _shown.Count < _results.Count)
+        {
+            var it = _results[_shown.Count];
+            if (_shown.Contains(it)) { _shown.Clear(); continue; }   // Reihenfolge stimmt nicht mehr: neu aufbauen
+            _shown.Add(it);
+            EnsureImage(it);
+        }
+        UpdateMoreButton();
+    }
+
+    private void UpdateMoreButton()
+    {
+        int rest = _results.Count - _shown.Count;
+        MoreResultsButton.Visibility = rest > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MoreResultsButton.Content = $"Weitere {Math.Min(rest, ResultPage)} anzeigen ({rest} ältere)";
+    }
+
+    private void MoreResults_Click(object sender, RoutedEventArgs e)
+    {
+        _shownLimit += ResultPage;
+        FillShown();
+    }
+
+    /// <summary>Vorschaubild einer gezeigten Kachel im Hintergrund laden (falls noch keins da ist).</summary>
+    private static async void EnsureImage(SwarmResultItem it)
+    {
+        if (it.Image != null || it.LocalPath == null || !it.Done || it.ImageRequested) return;
+        it.ImageRequested = true;
+        string path = it.LocalPath;
+        try { it.Image = await Task.Run(() => ThumbCache.Decode(File.ReadAllBytes(path), 600)); } catch { }
+    }
+}

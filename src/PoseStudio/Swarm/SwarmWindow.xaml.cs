@@ -37,7 +37,13 @@ public sealed class SwarmResultItem : INotifyPropertyChanged
     public string Caption { get => _caption; set { _caption = value; Changed(nameof(Caption)); } }
     public bool Done { get => _done; set { _done = value; Changed(nameof(Done)); } }
     public string? LocalPath { get; set; }
-    public JsonObject? Sent { get; set; }
+    private JsonObject? _sent;
+    /// <summary>Gesendete Parameter. Bei geladenen Ergebnissen nicht im Speicher gehalten (mit eingebetteten Bildern oft Megabytes je Bild),
+    /// sondern bei Bedarf aus der Begleitdatei gelesen.</summary>
+    public JsonObject? Sent { get => _sent ?? (SentInFile && LocalPath != null ? ResultStore.ReadSent(LocalPath) : null); set => _sent = value; }
+    public bool SentInFile { get; set; }
+    /// <summary>Vorschaubild wird gerade geladen bzw. wurde schon angefordert.</summary>
+    public bool ImageRequested { get; set; }
     public long Seed { get; set; } = -1;
     private string? _serverPath; private bool _starred;
     /// <summary>Pfad in SwarmUI (für den Stern); fehlt bei Ergebnissen vor 0.22.11.</summary>
@@ -194,7 +200,8 @@ public partial class SwarmWindow : Window
         SideCombo.ItemsSource = new[] { "1024", "1152", "1280", "1408", "1536" };
         CnKindCombo.ItemsSource = new[] { "3D-Pose (anima_3dpose)", "Regionen (anima_regional)" }.Concat(SwarmSettings.ImageControlKinds.Select(k => "Bild: " + k.Name)).ToList();
         _selectedLoras.CollectionChanged += (_, _) => BuildLoraRows();
-        ResultList.ItemsSource = _results;
+        ResultList.ItemsSource = _shown;
+        _results.CollectionChanged += SyncShown;
         Perf("Fenster: Aufbau");
         _ = LoadResultsAsync();
         _s.TakeSegmentsFromPrompt();   // alte Prompts mit <segment:…> in Refiner-Zeilen umwandeln
@@ -908,18 +915,11 @@ public partial class SwarmWindow : Window
     private async Task LoadResultsCore(bool sync)
     {
         string folder = OutputFolder;
-        List<SwarmResultItem> Load() => ResultStore.Load(folder).Select(r =>
+        // ohne „sent“ (bei Bedarf aus der Begleitdatei) und ohne Vorschaubild (kommt erst, wenn die Kachel angezeigt wird)
+        List<SwarmResultItem> Load() => ResultStore.LoadLight(folder).Select(r => new SwarmResultItem
         {
-            try
-            {
-                return new SwarmResultItem
-                {
-                    LocalPath = r.Path, Caption = r.Caption, Seed = r.Seed, Sent = r.Sent, ServerPath = r.ServerPath, Starred = r.Starred, Done = true,
-                    Image = ThumbCache.Decode(File.ReadAllBytes(r.Path), 600),   // eingefroren, darf aus dem Hintergrund kommen
-                };
-            }
-            catch { return null; }
-        }).Where(x => x != null).Select(x => x!).ToList();
+            LocalPath = r.Path, Caption = r.Caption, Seed = r.Seed, SentInFile = true, ServerPath = r.ServerPath, Starred = r.Starred, Done = true,
+        }).ToList();
         List<SwarmResultItem> items;
         try { items = sync ? Load() : await Task.Run(Load); } catch { items = new(); }
         if (!_clearedWhileLoading)
