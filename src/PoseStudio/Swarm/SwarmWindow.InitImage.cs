@@ -10,28 +10,65 @@ namespace PoseStudio.Swarm;
 /// das der Szene (z. B. immer 16:9), das Bild wird angepasst (InitFit: kleine Abweichung strecken, große mittig zuschneiden).</summary>
 public partial class SwarmWindow
 {
+    /// <summary>Lokaler Speicher für das eigene Init-Bild: das gewählte Bild wird hierher kopiert, gearbeitet wird nur mit der Kopie
+    /// (ein Bild auf einem Netzlaufwerk ließ sonst Klicks, Aktivieren und Generieren hängen; der Pfad passt auch auf keinem anderen Rechner).</summary>
+    internal static string InitCacheDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PoseStudio", "InitBild");
+
+    /// <summary>Liegt die Datei auf einer lokalen Platte? (Ohne Zugriff aufs Netz: nur Pfad und Laufwerkstyp.)</summary>
+    internal static bool IsLocalPath(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || path.StartsWith(@"\\") || path.StartsWith("//") || !Path.IsPathRooted(path)) return false;
+            return new DriveInfo(Path.GetPathRoot(path)!).DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Ram;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Bild in den lokalen Speicher kopieren (im Hintergrund aufrufen). Liefert den Pfad der Kopie.</summary>
+    internal static string CopyToInitCache(string source)
+    {
+        Directory.CreateDirectory(InitCacheDir);
+        string target = Path.Combine(InitCacheDir, Path.GetFileName(source));
+        if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return target;
+        string tmp = target + ".tmp";
+        File.Copy(source, tmp, true);
+        foreach (var old in Directory.GetFiles(InitCacheDir)) if (!old.Equals(tmp, StringComparison.OrdinalIgnoreCase)) try { File.Delete(old); } catch { }
+        File.Move(tmp, target, true);
+        return target;
+    }
+
     private void InitSource_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppress || !IsLoaded) return;
         _s.InitFromFile = InitSourceCombo.SelectedIndex == 1;
-        if (_s.InitFromFile && !File.Exists(_s.InitFile)) InitFile_Click(sender, new RoutedEventArgs());
+        // nur lokale Pfade prüfen; ein Netzpfad wird von ShowInitFile im Hintergrund übernommen
+        if (_s.InitFromFile && (_s.InitFile == "" || IsLocalPath(_s.InitFile) && !File.Exists(_s.InitFile))) InitFile_Click(sender, new RoutedEventArgs());
         ShowInitFile();
     }
 
-    private void InitFile_Click(object sender, RoutedEventArgs e)
+    private async void InitFile_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
             Title = "Bild als Init Image wählen",
             Filter = "Bilder|*.png;*.jpg;*.jpeg;*.webp;*.bmp|Alle Dateien|*.*",
+            // nie im Ordner eines Netzlaufwerks starten (der Dialog hängt, solange es nicht antwortet) – dann im Bilder-Ordner
+            InitialDirectory = _initOriginalDir != null && IsLocalPath(_initOriginalDir) && Directory.Exists(_initOriginalDir) ? _initOriginalDir
+                             : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
         };
-        if (File.Exists(_s.InitFile)) dlg.InitialDirectory = Path.GetDirectoryName(_s.InitFile);
         if (dlg.ShowDialog(this) != true) return;
-        _s.InitFile = dlg.FileName;
+        string src = dlg.FileName;
+        _initOriginalDir = Path.GetDirectoryName(src);
+        InitFileText.Text = "Kopiere Bild …";
+        try { _s.InitFile = await Task.Run(() => CopyToInitCache(src)); }
+        catch (Exception ex) { InitFileText.Text = "Bild nicht lesbar: " + ex.Message; return; }
         _s.InitFromFile = true;
         _suppress = true; InitSourceCombo.SelectedIndex = 1; _suppress = false;
         ShowInitFile();
     }
+
+    private string? _initOriginalDir;
 
     /// <summary>Vorschau und Hinweise; Darstellung und Rauschen gibt es nur für die Szene.</summary>
     // Vorschau und Größe des eigenen Init-Bildes: nur beim Wechsel der Datei lesen, im Hintergrund (die Datei kann auf einem
@@ -55,18 +92,22 @@ public partial class SwarmWindow
             _initInfoFor = file; _initDims = null; _initMissing = false;
             InitFileThumb.Source = null;
             InitFileText.Text = file == "" ? "" : "Lese Bild …";
+            string useFile = file;
             var (thumb, dims, missing, error) = await Task.Run(() =>
             {
                 try
                 {
                     if (file == "" || !File.Exists(file)) return ((ImageSource?)null, ((int, int)?)null, true, (string?)null);
+                    if (!IsLocalPath(file)) useFile = CopyToInitCache(file);   // Netzpfad (alte Einstellung): ab jetzt nur die lokale Kopie
+                    file = useFile;
                     var bi = new BitmapImage();
                     bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 144; bi.UriSource = new Uri(file); bi.EndInit(); bi.Freeze();
                     return (bi, PixelSize(file), false, null);
                 }
                 catch (Exception ex) { return (null, null, false, ex.Message); }
             });
-            if (_initInfoFor != file) return;   // inzwischen anderes Bild gewählt
+            if (_initInfoFor != _s.InitFile) return;   // inzwischen anderes Bild gewählt
+            if (useFile != _s.InitFile) { _s.InitFile = useFile; _initInfoFor = useFile; }
             InitFileThumb.Source = thumb; _initDims = dims; _initMissing = missing;
             if (error != null) { InitFileText.Text = "Bild nicht lesbar: " + error; return; }
         }
