@@ -10,9 +10,15 @@ namespace PoseStudio.Swarm;
 /// das der Szene (z. B. immer 16:9), das Bild wird angepasst (InitFit: kleine Abweichung strecken, große mittig zuschneiden).</summary>
 public partial class SwarmWindow
 {
-    /// <summary>Lokaler Speicher für das eigene Init-Bild: das gewählte Bild wird hierher kopiert, gearbeitet wird nur mit der Kopie
-    /// (ein Bild auf einem Netzlaufwerk ließ sonst Klicks, Aktivieren und Generieren hängen; der Pfad passt auch auf keinem anderen Rechner).</summary>
-    internal static string InitCacheDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PoseStudio", "InitBild");
+    /// <summary>Speicher für das eigene Init-Bild: Unterordner „InitBild“ im SwarmCache neben dem Programm. Das gewählte Bild wird hierher
+    /// kopiert, gearbeitet wird nur mit der Kopie (ein Bild auf einem Netzlaufwerk ließ sonst Klicks, Aktivieren und Generieren hängen).
+    /// In den Einstellungen steht der Pfad relativ zum SwarmCache („InitBild\bild.png“) – so übersteht er auch den Sync auf andere Rechner.</summary>
+    internal const string InitCacheSub = "InitBild";
+    internal static string InitCacheDir => Path.Combine(ThumbCache.Folder, InitCacheSub);
+
+    /// <summary>Eingestellter Init-Bild-Pfad als echter Dateipfad (relative Angaben gelten zum SwarmCache).</summary>
+    internal static string ResolveInitFile(string f) => f == "" || Path.IsPathRooted(f) ? f : Path.Combine(ThumbCache.Folder, f);
+    private string InitPath => ResolveInitFile(_s.InitFile);
 
     /// <summary>Liegt die Datei auf einer lokalen Platte? (Ohne Zugriff aufs Netz: nur Pfad und Laufwerkstyp.)</summary>
     internal static bool IsLocalPath(string path)
@@ -25,17 +31,18 @@ public partial class SwarmWindow
         catch { return false; }
     }
 
-    /// <summary>Bild in den lokalen Speicher kopieren (im Hintergrund aufrufen). Liefert den Pfad der Kopie.</summary>
+    /// <summary>Bild in den Init-Bild-Speicher kopieren (im Hintergrund aufrufen). Liefert den Pfad für die Einstellungen (relativ zum SwarmCache).</summary>
     internal static string CopyToInitCache(string source)
     {
         Directory.CreateDirectory(InitCacheDir);
         string target = Path.Combine(InitCacheDir, Path.GetFileName(source));
-        if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return target;
+        string rel = Path.Combine(InitCacheSub, Path.GetFileName(source));
+        if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) return rel;
         string tmp = target + ".tmp";
         File.Copy(source, tmp, true);
         foreach (var old in Directory.GetFiles(InitCacheDir)) if (!old.Equals(tmp, StringComparison.OrdinalIgnoreCase)) try { File.Delete(old); } catch { }
         File.Move(tmp, target, true);
-        return target;
+        return rel;
     }
 
     private void InitSource_Changed(object sender, SelectionChangedEventArgs e)
@@ -43,7 +50,7 @@ public partial class SwarmWindow
         if (_suppress || !IsLoaded) return;
         _s.InitFromFile = InitSourceCombo.SelectedIndex == 1;
         // nur lokale Pfade prüfen; ein Netzpfad wird von ShowInitFile im Hintergrund übernommen
-        if (_s.InitFromFile && (_s.InitFile == "" || IsLocalPath(_s.InitFile) && !File.Exists(_s.InitFile))) InitFile_Click(sender, new RoutedEventArgs());
+        if (_s.InitFromFile && (_s.InitFile == "" || IsLocalPath(InitPath) && !File.Exists(InitPath))) InitFile_Click(sender, new RoutedEventArgs());
         ShowInitFile();
     }
 
@@ -86,20 +93,19 @@ public partial class SwarmWindow
         OwnNoiseRows.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         InitFileButton.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         if (!own) return;
-        string file = _s.InitFile;
-        if (_initInfoFor != file)
+        string setting = _s.InitFile, file = InitPath;
+        if (_initInfoFor != setting)
         {
-            _initInfoFor = file; _initDims = null; _initMissing = false;
+            _initInfoFor = setting; _initDims = null; _initMissing = false;
             InitFileThumb.Source = null;
             InitFileText.Text = file == "" ? "" : "Lese Bild …";
-            string useFile = file;
+            string useSetting = setting;
             var (thumb, dims, missing, error) = await Task.Run(() =>
             {
                 try
                 {
                     if (file == "" || !File.Exists(file)) return ((ImageSource?)null, ((int, int)?)null, true, (string?)null);
-                    if (!IsLocalPath(file)) useFile = CopyToInitCache(file);   // Netzpfad (alte Einstellung): ab jetzt nur die lokale Kopie
-                    file = useFile;
+                    if (!IsLocalPath(file)) { useSetting = CopyToInitCache(file); file = ResolveInitFile(useSetting); }   // Netzpfad (alte Einstellung): ab jetzt nur die lokale Kopie
                     var bi = new BitmapImage();
                     bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 144; bi.UriSource = new Uri(file); bi.EndInit(); bi.Freeze();
                     return (bi, PixelSize(file), false, null);
@@ -107,7 +113,7 @@ public partial class SwarmWindow
                 catch (Exception ex) { return (null, null, false, ex.Message); }
             });
             if (_initInfoFor != _s.InitFile) return;   // inzwischen anderes Bild gewählt
-            if (useFile != _s.InitFile) { _s.InitFile = useFile; _initInfoFor = useFile; }
+            if (useSetting != _s.InitFile) { _s.InitFile = useSetting; _initInfoFor = useSetting; }
             InitFileThumb.Source = thumb; _initDims = dims; _initMissing = missing;
             if (error != null) { InitFileText.Text = "Bild nicht lesbar: " + error; return; }
         }

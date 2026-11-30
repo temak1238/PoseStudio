@@ -712,9 +712,9 @@ public partial class SwarmWindow : Window
         byte[]? initBytes = null;
         if (ownInit)
         {
-            if (!IsLocalPath(_s.InitFile)) throw new InvalidOperationException("Das Init-Bild liegt noch auf einem Netzlaufwerk und wird gerade lokal übernommen – bitte gleich noch einmal senden.");
-            if (!File.Exists(_s.InitFile)) throw new InvalidOperationException("Kein eigenes Bild für das Init Image gewählt („Bild wählen …“).");
-            initBytes = File.ReadAllBytes(_s.InitFile);
+            if (!IsLocalPath(InitPath)) throw new InvalidOperationException("Das Init-Bild liegt noch auf einem Netzlaufwerk und wird gerade lokal übernommen – bitte gleich noch einmal senden.");
+            if (!File.Exists(InitPath)) throw new InvalidOperationException("Kein eigenes Bild für das Init Image gewählt („Bild wählen …“).");
+            initBytes = File.ReadAllBytes(InitPath);
         }
         double aspect = _scene.PreviewAspect;
         if (cnBytes != null && !_s.UseInitImage) aspect = ImageAspect(cnBytes) ?? aspect;

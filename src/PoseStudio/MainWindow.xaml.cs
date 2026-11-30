@@ -1760,7 +1760,9 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 SceneFactory.SavePng(SceneFactory.Render(_figures, _cam, new SceneOptions(), 600, 400), initImg);
                 sb.AppendLine("Eigenes Init-Bild: " + w2.TestInitFile(initImg));
                 bool locOk = PoseStudio.Swarm.SwarmWindow.IsLocalPath(initImg) && !PoseStudio.Swarm.SwarmWindow.IsLocalPath(@"\\nas\bilder\a.png")
-                             && !PoseStudio.Swarm.SwarmWindow.IsLocalPath("bild.png") && !PoseStudio.Swarm.SwarmWindow.IsLocalPath("");
+                             && !PoseStudio.Swarm.SwarmWindow.IsLocalPath("bild.png") && !PoseStudio.Swarm.SwarmWindow.IsLocalPath("")
+                             && PoseStudio.Swarm.SwarmWindow.ResolveInitFile(System.IO.Path.Combine("InitBild", "a.png")) == System.IO.Path.Combine(PoseStudio.Swarm.ThumbCache.Folder, "InitBild", "a.png")
+                             && PoseStudio.Swarm.SwarmWindow.ResolveInitFile(initImg) == initImg;
                 sb.AppendLine($"Init-Bild Netzpfad erkannt: lokal {PoseStudio.Swarm.SwarmWindow.IsLocalPath(initImg)}, UNC {PoseStudio.Swarm.SwarmWindow.IsLocalPath(@"\\nas\bilder\a.png")}{(locOk ? "" : " FEHLER")}");
             }
             sb.AppendLine("Refiner: " + w2.TestSegments());
