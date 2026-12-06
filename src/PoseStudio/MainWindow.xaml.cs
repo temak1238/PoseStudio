@@ -1741,6 +1741,19 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 sb.AppendLine($"Viele Ergebnisse: {wm.ResultCount} in der Liste, {wm.ShownCount} als Kachel, „sent“ bei Bedarf: {sentPrompt}{(okM ? "" : " FEHLER")}");
                 PoseStudio.Swarm.SwarmWindow.OutputOverride = keepOut;
             }
+            {   // Nachbessern mit anderem Modell: refinermodel, bei anderer Familie deren VAE
+                string? Fam(string id) => id.StartsWith("Anima") ? "anima" : "stable-diffusion-xl-v1";
+                var rs = new PoseStudio.Swarm.SwarmSettings { RefinerModel = "Illustrious/wai" };
+                rs.VaeByFamily["stable-diffusion-xl-v1"] = "sdxl_vae";
+                var sentR = new System.Text.Json.Nodes.JsonObject { ["model"] = "Anima/anima-preview", ["vae"] = "qwen_image_vae", ["prompt"] = "x" };
+                var r1 = rs.BuildRefine(sentR, 5, Fam);
+                rs.RefinerModel = "Anima/other"; var r2 = rs.BuildRefine(sentR, 5, Fam);
+                rs.RefinerModel = ""; var r3 = rs.BuildRefine(sentR, 5, Fam);
+                bool rmOk = r1["refinermodel"]?.ToString() == "Illustrious/wai" && r1["refinervae"]?.ToString() == "sdxl_vae"
+                            && r2["refinermodel"]?.ToString() == "Anima/other" && !r2.ContainsKey("refinervae")
+                            && !r3.ContainsKey("refinermodel") && !r3.ContainsKey("refinervae") && r1["vae"]?.ToString() == "qwen_image_vae";
+                sb.AppendLine($"Nachbessern mit Modell: {r1["refinermodel"]} + VAE {r1["refinervae"]}, gleiche Familie ohne eigene VAE, leer = wie das Bild{(rmOk ? "" : " FEHLER")}");
+            }
             {   // LoRAs überstehen Schließen und neu Öffnen (bis 0.22.54 leerte das Öffnen die Liste)
                 var ls = new PoseStudio.Swarm.SwarmSettings();
                 ls.Loras.Add(new PoseStudio.Swarm.SwarmLora { Name = "Test/a", Weight = 0.7, Trigger = true });

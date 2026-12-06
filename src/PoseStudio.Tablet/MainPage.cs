@@ -68,7 +68,7 @@ public sealed partial class MainPage : ContentPage
     private readonly Entry _seed = Num(), _steps = Num(), _cfg = Num();
     private readonly Picker _sampler = new(), _scheduler = new(), _vae = new();
     private readonly Entry _refControl = Num(), _refUpscale = Num(), _refSteps = Num(), _refCfg = Num();
-    private readonly Picker _refUpMethod = new(), _refMethod = new();
+    private readonly Picker _refUpMethod = new(), _refMethod = new(), _refModel = new();
     private readonly Label _baseText = new() { TextColor = Ui.Muted, FontSize = 12 };
     private readonly Button _generate = new() { Text = "Generieren", FontSize = 18, FontAttributes = FontAttributes.Bold, BackgroundColor = Ui.Accent, TextColor = Colors.White, HeightRequest = 56 };
     private readonly Button _cancel = new() { Text = "Abbrechen", IsEnabled = false, BackgroundColor = Ui.PanelLight, TextColor = Colors.White, HeightRequest = 56 };
@@ -245,7 +245,7 @@ public sealed partial class MainPage : ContentPage
                     Row("Seitenlänge", _side, _sizeText), Row("Anzahl", countRow), Row("Seed (-1 = zufällig)", _seed, dice),
                     Row("Steps / CFG (0 = Standard)", Cols(_steps, _cfg)), Row("Sampler", _sampler), Row("Scheduler", _scheduler), Row("VAE", _vae)),
                 Section("Nachbessern (Refiner)",
-                    Row("Refiner-Anteil / Faktor", Cols(_refControl, _refUpscale)), Row("Hochskalieren mit", _refUpMethod), Row("Methode", _refMethod),
+                    Row("Refiner-Anteil / Faktor", Cols(_refControl, _refUpscale)), Row("Hochskalieren mit", _refUpMethod), Row("Methode", _refMethod), Row("Modell", _refModel),
                     Row("Steps / CFG (0 = wie oben)", Cols(_refSteps, _refCfg))),
                 Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()),
                 Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
@@ -377,6 +377,7 @@ public sealed partial class MainPage : ContentPage
         _refControl.Text = Ui.F(S.RefinerControl); _refUpscale.Text = Ui.F(S.RefinerUpscale);
         SetItems(_refUpMethod, _refUpMethod.ItemsSource?.Cast<string>().Skip(1), S.RefinerUpscaleMethod);
         SetItems(_refMethod, _refMethod.ItemsSource?.Cast<string>().Skip(1), S.RefinerMethod);
+        SetItems(_refModel, _refModel.ItemsSource?.Cast<string>().Skip(1), S.RefinerModel, "(wie das Bild)");
         _refSteps.Text = S.RefinerSteps.ToString(); _refCfg.Text = Ui.F(S.RefinerCfg);
         _baseText.Text = S.Base is { Count: > 0 } b ? $"Weitere übernommene Einstellungen: {b.Count} ({string.Join(", ", b.Select(x => x.Key).Take(6))}{(b.Count > 6 ? " …" : "")})" : "";
         _suppress = false;
@@ -409,7 +410,7 @@ public sealed partial class MainPage : ContentPage
         S.Steps = Math.Max(0, (int)Ui.PD(_steps.Text, 0)); S.Cfg = Math.Max(0, Ui.PD(_cfg.Text, 0));
         S.Sampler = GetItem(_sampler); S.Scheduler = GetItem(_scheduler); S.Vae = GetItem(_vae);
         S.RefinerControl = Ui.PD(_refControl.Text, 0.1); S.RefinerUpscale = Ui.PD(_refUpscale.Text, 2);
-        S.RefinerUpscaleMethod = GetItem(_refUpMethod); S.RefinerMethod = GetItem(_refMethod);
+        S.RefinerUpscaleMethod = GetItem(_refUpMethod); S.RefinerMethod = GetItem(_refMethod); S.RefinerModel = GetItem(_refModel);
         S.RefinerSteps = Math.Max(0, (int)Ui.PD(_refSteps.Text, 0)); S.RefinerCfg = Math.Max(0, Ui.PD(_refCfg.Text, 0));
     }
 
@@ -612,6 +613,7 @@ public sealed partial class MainPage : ContentPage
             SetItems(_scheduler, values.GetValueOrDefault("scheduler"), S.Scheduler);
             SetItems(_refUpMethod, values.GetValueOrDefault("refinerupscalemethod"), S.RefinerUpscaleMethod);
             SetItems(_refMethod, values.GetValueOrDefault("refinermethod"), S.RefinerMethod);
+            SetItems(_refModel, _models.Select(m => m.Id).OrderBy(x => x, StringComparer.OrdinalIgnoreCase), S.RefinerModel, "(wie das Bild)");
             SetItems(_vae, SwarmClient.VaeChoices(values.GetValueOrDefault("vae"), vaes), S.Vae);
             _cns = cns;
             if (S.ControlModel == "" && _cnIds.FirstOrDefault(c => c.Contains("3dpose", StringComparison.OrdinalIgnoreCase)) is { } pose) S.ControlModel = pose;
@@ -984,7 +986,9 @@ public sealed partial class MainPage : ContentPage
         if (sentNow == null) { _status.Text = "Für dieses Bild sind keine Einstellungen gespeichert."; return; }
         ReadUi();
         if (!await EnsureClientAsync()) return;
-        await RunAsync(S.BuildRefine(sentNow, item.Seed), 1, $"Nachgebessert (Seed {item.Seed}, ×{Ui.F(S.RefinerUpscale)}, Refiner {Ui.F(S.RefinerControl * 100)} %)");
+        string? Fam(string id) => _models.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase) || m.Name.Equals(id, StringComparison.OrdinalIgnoreCase))?.Family;
+        await RunAsync(S.BuildRefine(sentNow, item.Seed, Fam), 1, $"Nachgebessert (Seed {item.Seed}, ×{Ui.F(S.RefinerUpscale)}, Refiner {Ui.F(S.RefinerControl * 100)} %"
+                                                                  + (S.RefinerModel != "" ? $", Modell {Path.GetFileName(S.RefinerModel)}" : "") + ")");
     }
 
     // ------------------------------------------------------------------ Warteschlange

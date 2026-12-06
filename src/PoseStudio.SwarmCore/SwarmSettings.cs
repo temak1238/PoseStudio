@@ -239,6 +239,8 @@ public sealed class SwarmSettings
     public double RefinerUpscale { get; set; } = 2.0;
     public string RefinerUpscaleMethod { get; set; } = "";
     public string RefinerMethod { get; set; } = "PostApply";
+    /// <summary>Modell fürs Nachbessern (SwarmUI „refinermodel“, Modell-Id wie bei Model); leer = dasselbe Modell wie das Bild.</summary>
+    public string RefinerModel { get; set; } = "";
     public int RefinerSteps { get; set; }
     public double RefinerCfg { get; set; }
     public Dictionary<string, SwarmSettings> Profiles { get; set; } = new();
@@ -403,7 +405,9 @@ public sealed class SwarmSettings
     }
 
     /// <summary>Nachbessern: dieselben Parameter (mit dem tatsächlichen Seed des Bildes) plus Refiner-Durchgang.</summary>
-    public JsonObject BuildRefine(JsonObject sent, long seed)
+    /// <param name="familyOf">Modellfamilie zu einer Modell-Id (aus der Modellliste des Servers), für die passende VAE
+    /// des Nachbesser-Modells, wenn es zu einer anderen Familie gehört als das Bild (z. B. Anima-Bild mit Illustrious nachbessern).</param>
+    public JsonObject BuildRefine(JsonObject sent, long seed, Func<string, string?>? familyOf = null)
     {
         var p = (JsonObject)sent.DeepClone();
         p["images"] = 1;
@@ -414,6 +418,14 @@ public sealed class SwarmSettings
         if (!string.IsNullOrWhiteSpace(RefinerUpscaleMethod)) p["refinerupscalemethod"] = RefinerUpscaleMethod;
         if (RefinerSteps > 0) p["refinersteps"] = RefinerSteps;
         if (RefinerCfg > 0) p["refinercfgscale"] = RefinerCfg;
+        if (!string.IsNullOrWhiteSpace(RefinerModel))
+        {
+            p["refinermodel"] = RefinerModel;
+            string? baseFam = p["model"]?.ToString() is { } bm && familyOf != null ? familyOf(bm) : null;
+            string? refFam = familyOf?.Invoke(RefinerModel);
+            // andere Familie: deren zuletzt genutzte VAE (sonst die im Modell enthaltene) – die VAE des Bildes passt dann nicht
+            if (refFam != null && refFam != "" && refFam != baseFam) p["refinervae"] = VaeByFamily.GetValueOrDefault(refFam) ?? AutoVae;
+        }
         return p;
     }
 }

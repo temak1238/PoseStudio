@@ -270,6 +270,7 @@ public partial class SwarmWindow : Window
         CnStrengthBox.Text = F(_s.ControlStrength); CnStartBox.Text = F(_s.ControlStart); CnEndBox.Text = F(_s.ControlEnd);
         RefControlBox.Text = F(_s.RefinerControl); RefUpscaleBox.Text = F(_s.RefinerUpscale);
         RefUpscaleMethodCombo.Text = _s.RefinerUpscaleMethod; RefMethodCombo.Text = _s.RefinerMethod;
+        FillRefModelCombo();
         RefStepsBox.Text = _s.RefinerSteps.ToString(CultureInfo.InvariantCulture); RefCfgBox.Text = F(_s.RefinerCfg);
         var loras = _s.Loras.Select(l => l.Clone()).ToList();   // erst kopieren: Clear() löst BuildLoraRows aus
         _selectedLoras.Clear();
@@ -317,6 +318,7 @@ public partial class SwarmWindow : Window
         _s.ControlStrength = PD(CnStrengthBox.Text, 1); _s.ControlStart = PD(CnStartBox.Text, 0); _s.ControlEnd = PD(CnEndBox.Text, 1);
         _s.RefinerControl = PD(RefControlBox.Text, 0.1); _s.RefinerUpscale = PD(RefUpscaleBox.Text, 2);
         _s.RefinerUpscaleMethod = RefUpscaleMethodCombo.Text.Trim(); _s.RefinerMethod = RefMethodCombo.Text.Trim();
+        _s.RefinerModel = RefModelCombo.SelectedIndex > 0 && RefModelCombo.SelectedItem is string rm ? rm : "";
         _s.RefinerSteps = Math.Max(0, (int)PD(RefStepsBox.Text, 0)); _s.RefinerCfg = Math.Max(0, PD(RefCfgBox.Text, 0));
         _s.Loras = _selectedLoras.Select(l => l.Clone()).ToList();
     }
@@ -424,6 +426,7 @@ public partial class SwarmWindow : Window
             KeepText(SchedulerCombo, values.GetValueOrDefault("scheduler"));
             KeepText(RefUpscaleMethodCombo, values.GetValueOrDefault("refinerupscalemethod"));
             KeepText(RefMethodCombo, values.GetValueOrDefault("refinermethod"));
+            FillRefModelCombo();
             KeepText(VaeCombo, SwarmClient.VaeChoices(values.GetValueOrDefault("vae"), vaes));
             ModelFolderCombo.ItemsSource = new[] { "Alle Ordner" }.Concat(_models.Select(m => m.Folder).Where(f => f != "").Distinct().OrderBy(f => f)).ToList();
             ModelFolderCombo.SelectedIndex = 0;
@@ -817,7 +820,8 @@ public partial class SwarmWindow : Window
         ReadUi();
         if (_client == null) await ConnectAsync();
         if (_client == null) return;
-        Enqueue(_s.BuildRefine(sent, item.Seed), 1, $"Nachgebessert (Seed {item.Seed}, ×{F(_s.RefinerUpscale)}, Refiner {F(_s.RefinerControl * 100)} %)");
+        Enqueue(_s.BuildRefine(sent, item.Seed, FamilyOf), 1, $"Nachgebessert (Seed {item.Seed}, ×{F(_s.RefinerUpscale)}, Refiner {F(_s.RefinerControl * 100)} %"
+                                                                + (_s.RefinerModel != "" ? $", Modell {Path.GetFileName(_s.RefinerModel)}" : "") + ")");
     }
 
     private async Task RunAsync(JsonObject p, int count, string what)

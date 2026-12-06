@@ -321,6 +321,11 @@
                                 <ComboBox x:Name="RefMethodCombo" IsEditable="True" />
                             </DockPanel>
                             <DockPanel Margin="0,1">
+                                <TextBlock Text="Modell" Style="{StaticResource Lbl}" />
+                                <ComboBox x:Name="RefModelCombo"
+                                          ToolTip="Modell fürs Nachbessern – z. B. ein Bild aus Anima mit einem Illustrious-Modell verfeinern. „wie das Bild“ = dasselbe Modell. Gehört das Modell zu einer anderen Familie, nimmt Pose Studio deren VAE. Die LoRAs des Bildes gelten auch beim Nachbessern; LoRAs einer anderen Familie passen dann meist nicht." />
+                            </DockPanel>
+                            <DockPanel Margin="0,1">
                                 <TextBlock Text="Steps / CFG" Style="{StaticResource Lbl}" />
                                 <TextBox x:Name="RefStepsBox" Width="50" />
                                 <TextBox x:Name="RefCfgBox" Width="50" Margin="6,0,0,0" HorizontalAlignment="Left" />

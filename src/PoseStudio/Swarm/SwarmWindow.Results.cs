@@ -15,6 +15,23 @@ public partial class SwarmWindow
     private int _shownLimit = ResultPage;
 
     internal int ShownCount => _shown.Count;
+
+    private const string SameModel = "(wie das Bild)";
+
+    /// <summary>Auswahl „Modell“ beim Nachbessern: „wie das Bild“ + alle Modelle des Servers; ein gespeichertes Modell bleibt wählbar,
+    /// auch wenn der Server (noch) nicht verbunden ist.</summary>
+    private void FillRefModelCombo()
+    {
+        string cur = RefModelCombo.SelectedIndex > 0 && RefModelCombo.SelectedItem is string s ? s : _s.RefinerModel;
+        var items = new List<string> { SameModel };
+        items.AddRange(_models.Select(m => m.Id).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+        if (cur != "" && !items.Contains(cur)) items.Add(cur);
+        RefModelCombo.ItemsSource = items;
+        RefModelCombo.SelectedIndex = cur == "" ? 0 : items.IndexOf(cur);
+    }
+
+    /// <summary>Modellfamilie zu einer Modell-Id (null, wenn der Server das Modell nicht kennt).</summary>
+    private string? FamilyOf(string id) => _models.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase) || m.Name.Equals(id, StringComparison.OrdinalIgnoreCase))?.Family;
     internal void HideProgressForTest() => Progress.Visibility = Visibility.Collapsed;
     internal string ResultSentPrompt(int index) => _results[index].Sent?["prompt"]?.ToString() ?? "-";
 
