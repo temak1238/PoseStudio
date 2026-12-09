@@ -398,7 +398,7 @@ internal static class MhPoses
 internal sealed class MhCloth
 {
     public const string Resource = "PoseStudio.Data.makehuman-clothes.bin.gz";
-    public static readonly (string Id, string Name)[] Slots = { ("top", "Oberteil"), ("bottom", "Unterteil"), ("legs", "Beine"), ("shoes", "Schuhe"), ("hat", "Kopf") };
+    public static readonly (string Id, string Name)[] Slots = { ("top", "Oberteil"), ("bottom", "Unterteil"), ("legs", "Beine"), ("shoes", "Schuhe"), ("hat", "Kopf"), ("hair", "Frisur") };
 
     public required string Id { get; init; }
     public required string Name { get; init; }
@@ -515,6 +515,30 @@ internal sealed class MhCloth
         ["marco_105_stocking02"] = "Halterlose Strümpfe 2",
         ["joepal_crude_high_socks"] = "Kniestrümpfe",
         ["joepal_crude_low_socks"] = "Socken",
+        ["cortu_shaggy_green_hair"] = "Zottelig, lang",
+        ["cortu_short_messy_hair"] = "Kurz, zerzaust",
+        ["cortu_straight_bangs"] = "Glatt mit Pony",
+        ["cortu_strawberry_cloud_hair"] = "Lockig, schulterlang",
+        ["culturalibre_hair_01"] = "Lang, glatt",
+        ["culturalibre_hair_02"] = "Kurz (Herren)",
+        ["culturalibre_hair_05"] = "Kurz, Seitenscheitel",
+        ["culturalibre_hair_06"] = "Kurz, gestuft",
+        ["elvs_double_mh_braid"] = "Doppelter Flechtzopf",
+        ["elvs_french_braid_variation"] = "Französischer Zopf",
+        ["elvs_reverse_french_braid_bun"] = "Zopf-Dutt",
+        ["elvs_unkempt_french_braid"] = "Flechtzopf, locker",
+        ["faydaen_hair_1"] = "Pferdeschwanz, strähnig",
+        ["learning_anime_hair"] = "Anime-Frisur",
+        ["littleright_bobcut_hair"] = "Bob, gestuft",
+        ["rehmanpolanski_hair_bun_brown"] = "Dutt, tief",
+        ["sonntag78_blond_with_headband"] = "Mit Haarband",
+        ["sonntag78_junglebook_hair"] = "Lang, gestuft",
+        ["toigo_blunt_bob"] = "Bob, gerade",
+        ["toigo_blunt_bob_with_bangs"] = "Bob, gerade, mit Pony",
+        ["toigo_curled_under_bob"] = "Bob, nach innen",
+        ["toigo_curled_under_bob_with_bangs"] = "Bob, nach innen, mit Pony",
+        ["toigo_inverted_bob"] = "Bob, vorne länger",
+        ["toigo_inverted_bob_with_bangs"] = "Bob, vorne länger, mit Pony",
         ["toigo_lace_frill_socks"] = "Rüschensöckchen",
         ["toigo_leg_warmer_socks"] = "Stulpen",
     };
@@ -532,6 +556,7 @@ internal sealed class MhCloth
         "pants01" or "skirts01" or "dress01" => "bottom",
         "shoes01" => "shoes",
         "hats01" => "hat",
+        "hair01" => "hair",
         _ when id.Contains("top") => "top",
         _ when id.Contains("panties") || id.Contains("thong") => "bottom",
         _ when id.Contains("stocking") || id.Contains("sock") || id.Contains("pantyhose") || id.Contains("warmer") => "legs",

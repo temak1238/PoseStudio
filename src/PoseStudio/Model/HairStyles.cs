@@ -23,6 +23,9 @@ public sealed class HairSettings
     public double Messiness { get; set; } = 35;
     /// <summary>Zufallsvariante der Strähnen.</summary>
     public int Seed { get; set; } = 1;
+    /// <summary>Realistische Figur: Frisur aus dem MakeHuman-Pack Hair 01 (Id), "auto" = nach Figur, "none" = eigene Zöpfe
+    /// (Pferdeschwanz, Twintails, Dutt aus <see cref="Style"/> auf einer Haarkappe).</summary>
+    public string MhHair { get; set; } = "auto";
 
     public HairSettings Clone() => (HairSettings)MemberwiseClone();
 

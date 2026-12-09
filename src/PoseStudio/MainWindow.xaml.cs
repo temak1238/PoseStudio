@@ -302,6 +302,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             LegsCombo.SelectedIndex = Ix("legs", "joepal_crude_high_socks"); ShoeCombo.SelectedIndex = Ix("shoes", "cortu_t-bar");
             await Task.Delay(1500);
             SaveWindowShot(this, Path.Combine(dir, tag + "-real.png"));
+            OpenHairLibrary_Click(this, new RoutedEventArgs());
+            if (_hairLibrary != null)
+            {
+                _hairLibrary.Left = -20000; await Task.Delay(9000);
+                SaveWindowShot(_hairLibrary, Path.Combine(dir, tag + "-frisuren.png"));
+                _hairLibrary.Close();
+            }
             ShowFigure(fd);
         }
         PoseStudio.Swarm.SwarmWindow.OutputOverride = Path.Combine(Path.GetTempPath(), "PoseStudioThemeShot");
@@ -874,7 +881,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private void InitHair()
     {
-        HairStyleCombo.ItemsSource = new[] { "Standard (nach Figur)" }.Concat(HairStyleDef.All.Select(s => s.Name)).ToList();
+        _hairChoices = HairChoice.For(FigureStyle.Mannequin);
+        HairStyleCombo.ItemsSource = _hairChoices.Select(c => c.Name).ToList();
         BangsCombo.ItemsSource = BangsDef.All.Select(b => b.Name).ToList();
         HairItems.ItemsSource = _hairAxes;
         void Add(string label, double min, double max, Func<double> get, Action<double> set) =>
@@ -893,10 +901,55 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _hair = h?.Clone() ?? new HairSettings();
         _hair.Clamp();
         _suppressHair = true;
-        HairStyleCombo.SelectedIndex = _hair.Style == "auto" ? 0 : 1 + HairStyleDef.All.ToList().FindIndex(s => s.Id == _hair.Style);
+        HairStyleCombo.SelectedIndex = HairChoice.IndexOf(_hairChoices, _hair, CurrentStyle);
         BangsCombo.SelectedIndex = Math.Max(0, BangsDef.All.ToList().FindIndex(b => b.Id == _hair.Bangs));
         _suppressHair = false;
         foreach (var a in _hairAxes) a.Refresh();
+    }
+
+    /// <summary>Frisuren passend zum Figurenstil (Liste im Bedienfeld und im Frisuren-Fenster).</summary>
+    private List<HairChoice> _hairChoices = new();
+    private bool _hairReal = true;
+
+    private void SetHairLists(bool real)
+    {
+        if (_hairReal == real && _hairChoices.Count > 0) return;
+        _hairReal = real;
+        _hairChoices = HairChoice.For(real ? FigureStyle.RealFemale : FigureStyle.Female);
+        _suppressHair = true;
+        HairStyleCombo.ItemsSource = _hairChoices.Select(c => c.Name).ToList();
+        HairStyleCombo.SelectedIndex = HairChoice.IndexOf(_hairChoices, _hair, CurrentStyle);
+        BangsCombo.IsEnabled = !real; // realistisch: Pony nur über die MakeHuman-Frisuren
+        _suppressHair = false;
+        _hairLibrary?.Reload();
+    }
+
+    private void ApplyHairChoice(HairChoice c, bool updateCombo)
+    {
+        _hair.Style = c.Style;
+        _hair.MhHair = c.MhHair;
+        if (updateCombo)
+        {
+            _suppressHair = true;
+            HairStyleCombo.SelectedIndex = HairChoice.IndexOf(_hairChoices, _hair, CurrentStyle);
+            _suppressHair = false;
+        }
+        if (HairCheck.IsChecked != true) HairCheck.IsChecked = true; // Frisur gewählt → Haare an
+        HairChanged();
+    }
+
+    private HairLibraryWindow? _hairLibrary;
+
+    private void OpenHairLibrary_Click(object sender, RoutedEventArgs e)
+    {
+        if (_hairLibrary is { IsVisible: true }) { _hairLibrary.Activate(); return; }
+        _hairLibrary = new HairLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor, () => _figure.HairColor, c => ApplyHairChoice(c, true), GetVersion()) { Owner = this };
+        var tl = WindowState == WindowState.Maximized ? new Point(0, 0) : new Point(Left, Top);
+        var area = SystemParameters.WorkArea;
+        _hairLibrary.Left = Math.Max(area.Left, tl.X + 8);
+        _hairLibrary.Top = Math.Max(area.Top, tl.Y + 60);
+        _hairLibrary.Height = Math.Min(Math.Max(400, ActualHeight - 100), area.Height - 20);
+        _hairLibrary.Show();
     }
 
     private void HairChanged()
@@ -910,7 +963,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         if (_suppressHair) return;
         int i = HairStyleCombo.SelectedIndex;
-        _hair.Style = i <= 0 ? "auto" : HairStyleDef.All[i - 1].Id;
+        if (i >= 0 && i < _hairChoices.Count) ApplyHairChoice(_hairChoices[i], false);
         if (BangsCombo.SelectedIndex >= 0) _hair.Bangs = BangsDef.All[BangsCombo.SelectedIndex].Id;
         HairChanged();
     }
@@ -1239,6 +1292,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         HairExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin; // Wind gilt auch für Röcke und Kleider
         ClothesExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
         SetClothLists(CurrentStyle.IsReal());
+        SetHairLists(CurrentStyle.IsReal());
         FaceRow.Visibility = CurrentStyle.IsReal() ? Visibility.Visible : Visibility.Collapsed;
         PoseChanged();
         if (_ready) RefreshFigureList();
@@ -1738,6 +1792,15 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         sb.AppendLine($"Kleidung realistisch: Listen {TopCombo.Items.Count}/{BottomCombo.Items.Count}/{ShoeCombo.Items.Count}/{LegsCombo.Items.Count}/{HatCombo.Items.Count}, gewählt {cl.RealTop}/{cl.RealBottom}/{cl.RealShoes}/{cl.RealLegs}/{cl.RealHat}, Teile {parts0} → {_figure.WorldMeshes().Count()}"
             + (cl.RealTop != "none" && cl.RealHat != "none" && _figure.WorldMeshes().Count() > parts0 && LegsRow.Visibility == Visibility.Visible ? "" : " FEHLER"));
         Outfit_Click(new Button { Tag = "none,none,none" }, new RoutedEventArgs());
+        // Frisuren der realistischen Figur: MakeHuman-Frisur und bewegliche Zöpfe
+        HairCheck.IsChecked = true;
+        int mhIdx = _hairChoices.FindIndex(c => c.MhHair == "toigo_blunt_bob");
+        HairStyleCombo.SelectedIndex = mhIdx;
+        bool mhOk = _figure.HairStyle.MhHair == "toigo_blunt_bob" && _figure.RealMhHair()?.Id == "toigo_blunt_bob";
+        ApplyHairChoice(_hairChoices.First(c => c.Style == "zoepfe" && c.MhHair == "none"), true);
+        bool tieOk = _figure.HairStyle.MhHair == "none" && _figure.HairStyle.Style == "zoepfe" && _figure.RealMhHair() == null;
+        sb.AppendLine($"Frisuren realistisch: {_hairChoices.Count} Einträge, Bob {(mhOk ? "ok" : "FEHLER")}, Twintails {(tieOk ? "ok" : "FEHLER")} (Auswahl „{HairStyleCombo.SelectedItem}“), Pony aktiv {BangsCombo.IsEnabled}");
+        ApplyHairChoice(_hairChoices[0], true);
         sb.AppendLine($"Ohne: {_figure.Clothing.RealTop}/{_figure.Clothing.RealBottom}, Teile {_figure.WorldMeshes().Count()}" + (_figure.Clothing.RealTop == "none" ? "" : " FEHLER"));
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealMale);
         sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Höhe {_figure.ComputeMaxY() - _figure.ComputeMinY():F2} m");

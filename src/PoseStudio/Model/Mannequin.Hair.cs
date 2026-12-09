@@ -33,13 +33,27 @@ public sealed partial class Mannequin
         var n = h.Clone(); n.Clamp();
         bool rebuild = n.Style != HairStyle.Style || n.Bangs != HairStyle.Bangs || n.Seed != HairStyle.Seed
                        || Math.Abs(n.Length - HairStyle.Length) > 1e-9 || Math.Abs(n.Volume - HairStyle.Volume) > 1e-9
-                       || Math.Abs(n.Messiness - HairStyle.Messiness) > 1e-9;
+                       || Math.Abs(n.Messiness - HairStyle.Messiness) > 1e-9 || n.MhHair != HairStyle.MhHair;
         HairStyle = n;
         if (rebuild) BuildParts();
         RecomputeDynamics(); // neue Frisur/Wind immer ausrechnen, auch eingefroren
     }
 
-    private bool HasStrandHair => Hair && Style != FigureStyle.Mannequin;
+    private bool HasStrandHair => Hair && Style != FigureStyle.Mannequin && (!Style.IsReal() || RealMhHair() == null);
+
+    /// <summary>Zöpfe, die es bei der realistischen Figur als eigene Strähnen auf einer Haarkappe gibt.</summary>
+    internal static readonly string[] TiedStyles = { "zopf", "zoepfe", "dutt" };
+
+    /// <summary>Realistische Figur: gewählte MakeHuman-Frisur (null = eigene Zöpfe auf der Haarkappe).
+    /// "auto" bzw. eine eigene Frisur ohne Zopf → passende MakeHuman-Frisur (Frau lang, Mann kurz).</summary>
+    internal MhCloth? RealMhHair()
+    {
+        if (!Hair || !Style.IsReal()) return null;
+        var id = HairStyle.MhHair;
+        if (id == "none" && TiedStyles.Contains(HairStyle.Style)) return null;
+        if (id is "auto" or "none") id = Style.IsFemale() ? "culturalibre_hair_01" : "culturalibre_hair_02";
+        return MhCloth.Find(id);
+    }
 
     /// <summary>Haarkappe, Dutt/Haargummis und die Strähnen anlegen (nach dem Körper).</summary>
     private void BuildHair()
@@ -53,16 +67,23 @@ public sealed partial class Mannequin
         var bangs = BangsDef.Find(HairStyle.Bangs) ?? BangsDef.All[0];
         var (C, R) = ScalpOf();
         double vol = HairStyle.Volume / 100;
-        double kR = R.Y / 0.1; // Kopfgröße relativ zum Menschenkopf (Längen und Breiten skalieren mit)
+        bool real = Style.IsReal();
+        // Kopfgröße relativ zum Menschenkopf (Längen und Breiten skalieren mit); MakeHuman-Kopf hat echte Größe
+        double kR = real ? 1.0 : R.Y / 0.1;
 
-        // ---- Kappe: liegt als Grundschicht auf der Kopfhaut (Haaransatz vorne je nach Pony)
-        double front = bangs.CapFront * Math.PI / 180, back = def.CapBack * Math.PI / 180;
-        double grow = 0.004 + 0.004 * (vol - 1);
-        AddPart("head", MeshFactory.Ellipsoid(C, R.X + grow, R.Y + grow, R.Z + grow, 44, 26,
-            th => back + (front - back) * (1 + Math.Cos(th)) / 2), MaterialKind.Hair, true);
+        // ---- Kappe: liegt als Grundschicht auf der Kopfhaut (Haaransatz vorne je nach Pony).
+        // Realistische Figur: Kappe aus der echten Kopfoberfläche, nur Zöpfe/Dutt als Strähnen, kein Pony.
+        if (real && _mhHairCap != null) AddPart("head", _mhHairCap, MaterialKind.Hair, true);
+        else
+        {
+            double front = bangs.CapFront * Math.PI / 180, back = def.CapBack * Math.PI / 180;
+            double grow = 0.004 + 0.004 * (vol - 1);
+            AddPart("head", MeshFactory.Ellipsoid(C, R.X + grow, R.Y + grow, R.Z + grow, 44, 26,
+                th => back + (front - back) * (1 + Math.Cos(th)) / 2), MaterialKind.Hair, true);
+        }
         if (def.Bun is { } bun)
         {
-            var (p, nrm) = ScalpPoint(C, R, bun.Phi, bun.Theta);
+            var (p, nrm) = OnHead(ScalpPoint(C, R, bun.Phi, bun.Theta));
             double r = bun.Radius * kR * Math.Sqrt(vol);
             AddPart("head", MeshFactory.Ellipsoid(p + nrm * r * 0.55, r, r * 0.92, r), MaterialKind.Hair, true);
         }
@@ -70,8 +91,8 @@ public sealed partial class Mannequin
         var rnd = new Random(HairStyle.Seed * 7919 + def.Id.Length * 31 + bangs.Id.Length);
         double mess = HairStyle.Messiness / 100;
         double lenK = HairStyle.Length / 100;
-        var groups = def.Groups.Concat(bangs.Groups).ToList();
-        if (def.SideLocks > 0)
+        var groups = real ? def.Groups.Where(g => g.Tie != null).ToList() : def.Groups.Concat(bangs.Groups).ToList();
+        if (def.SideLocks > 0 && !real)
             foreach (var s in new[] { 1, -1 })
                 groups.Add(new StrandGroup
                 {
@@ -84,17 +105,20 @@ public sealed partial class Mannequin
             if (g.Tie is { } tie)
             {
                 // Zopf: alle Strähnen kommen aus dem Haargummi
-                var (tp, tn) = ScalpPoint(C, R, tie.Phi, tie.Theta);
+                var (tp, tn) = OnHead(ScalpPoint(C, R, tie.Phi, tie.Theta));
                 var tdir = g.TieDirection; tdir.Normalize();
                 var tieCenter = tp + tn * 0.012 * kR;
                 AddPart("head", MeshFactory.Ellipsoid(tieCenter, 0.017 * kR, 0.017 * kR, 0.017 * kR), MaterialKind.Hair, true);
                 var (u, v) = Perp(tdir);
-                for (int i = 0; i < g.Cols; i++)
+                // realistische Figur: dichter (mehr, breitere Strähnen), damit der Zopf geschlossen wirkt
+                int cols = real ? (int)Math.Round(g.Cols * 1.8) : g.Cols;
+                var gg = real ? g with { Width = g.Width * 1.35 } : g;
+                for (int i = 0; i < cols; i++)
                 {
-                    double a = 2 * Math.PI * i / g.Cols + rnd.NextDouble() * 0.5, rr = 0.008 * kR * (0.4 + rnd.NextDouble() * 0.6);
+                    double a = 2 * Math.PI * i / cols + rnd.NextDouble() * 0.5, rr = 0.008 * kR * (0.4 + rnd.NextDouble() * 0.6);
                     var d = tdir + (u * Math.Cos(a) + v * Math.Sin(a)) * (0.25 + 0.2 * vol);
                     d.Normalize();
-                    AddStrand(tieCenter + (u * Math.Cos(a) + v * Math.Sin(a)) * rr, d, d, g, g.Length * lenK, rnd, mess, kR, vol);
+                    AddStrand(tieCenter + (u * Math.Cos(a) + v * Math.Sin(a)) * rr, d, d, gg, g.Length * lenK, rnd, mess, kR, vol);
                 }
                 continue;
             }
@@ -144,6 +168,28 @@ public sealed partial class Mannequin
         if (total == 0) return;
         AddPart("head", mesh, MaterialKind.Hair, true, dynamic: true);
         _hairPart = Joints.First(j => j.Id == "head").Parts[^1];
+    }
+
+    /// <summary>Realistische Figur: Punkt der Kopfhaut-Ellipse auf die echte Haarkappe legen (Strahl zum Kopfinneren).</summary>
+    private (Point3D P, Vector3D N) OnHead((Point3D P, Vector3D N) s)
+    {
+        if (!Style.IsReal() || _mhHairCap == null) return s;
+        var o = s.P + s.N * 0.08; var d = -s.N;
+        var pos = _mhHairCap.Positions; var tri = _mhHairCap.TriangleIndices;
+        double best = double.MaxValue;
+        for (int i = 0; i + 2 < tri.Count; i += 3)
+        {
+            var a = pos[tri[i]]; var e1 = pos[tri[i + 1]] - a; var e2 = pos[tri[i + 2]] - a;
+            var h = Vector3D.CrossProduct(d, e2); double det = Vector3D.DotProduct(e1, h);
+            if (Math.Abs(det) < 1e-12) continue;
+            double f = 1 / det; var sv = o - a; double u = f * Vector3D.DotProduct(sv, h);
+            if (u < 0 || u > 1) continue;
+            var q = Vector3D.CrossProduct(sv, e1); double v = f * Vector3D.DotProduct(d, q);
+            if (v < 0 || u + v > 1) continue;
+            double t = f * Vector3D.DotProduct(e2, q);
+            if (t > 0 && t < best) best = t;
+        }
+        return best < double.MaxValue ? (o + d * best, s.N) : s;
     }
 
     private void AddStrand(Point3D root, Vector3D dir, Vector3D normal, StrandGroup g, double len, Random rnd, double mess, double kR, double vol, double hug = 0)

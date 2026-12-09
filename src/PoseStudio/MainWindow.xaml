@@ -110,6 +110,7 @@
                             <Expander x:Name="HairExpander" Header="Frisur und Wind" Margin="0,4,0,0" IsExpanded="True">
                                 <StackPanel>
                                     <DockPanel Margin="0,2">
+                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Margin="4,0,0,0" Click="OpenHairLibrary_Click" ToolTip="Frisuren mit Vorschaubild auswählen" />
                                         <TextBlock Text="Frisur" Width="50" VerticalAlignment="Center" />
                                         <ComboBox x:Name="HairStyleCombo" SelectionChanged="HairStyle_Changed" />
                                     </DockPanel>

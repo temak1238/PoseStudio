@@ -249,6 +249,15 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--real-hair")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { RealHairTest(e.Args[1]); }
+            catch (Exception ex) { Directory.CreateDirectory(e.Args[1]); File.WriteAllText(Path.Combine(e.Args[1], "fehler.txt"), ex.ToString()); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--real-shape")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -974,6 +983,62 @@ public partial class App : Application
         var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * 12, (W + 18) * 3, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
         rtb.Render(dv);
         SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"mh-posen-{start:D3}.jpg"), 88);
+    }
+
+    /// <summary>Testmodus --real-hair: alle Frisuren aus Hair 01 an der realistischen Figur (vorne, schräg, hinten; Kopf groß).</summary>
+    private static void RealHairTest(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var hairs = MhCloth.All.Where(c => c.Slot == "hair").ToList();
+        var strand = new[] { "zopf", "zoepfe", "dutt", "auto" };
+        if (folder.EndsWith("-straehnen")) hairs = hairs.Take(0).ToList();
+        const int W = 220, cols = 4;
+        var log = new System.Text.StringBuilder();
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            for (int i = 0; i < hairs.Count; i++)
+            {
+                var m = new Mannequin(); m.SetFigure(FigureStyle.RealFemale, true, new Proportions { HeightCm = 168 });
+                m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                m.HairColor = System.Windows.Media.Color.FromRgb(0x5A, 0x3A, 0x2A);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                m.SetHair(new HairSettings { MhHair = hairs[i].Id });
+                log.AppendLine($"{hairs[i].Id}: {hairs[i].Count} Punkte, Aufbau {sw.ElapsedMilliseconds} ms");
+                m.SetPose(new PoseData()); m.GroundToFloor();
+                var t = m.NoseWorld + new V3(0, -0.02, -0.09);
+                int col = i % cols, row = i / cols;
+                var yaws = new[] { 0.0, 40, 160 };
+                for (int k = 0; k < 3; k++)
+                    dc.DrawImage(SceneFactory.Render(m, new OrbitCamera { Yaw = yaws[k], Pitch = 4, Distance = 1.15, Target = t }, new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W),
+                        new Rect((col * 3 + k) * W, row * (W + 16) + 16, W, W));
+                dc.DrawText(new System.Windows.Media.FormattedText(hairs[i].Name, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                    new System.Windows.Media.Typeface("Segoe UI"), 13, System.Windows.Media.Brushes.Black, 1.0), new Point(col * 3 * W + 4, row * (W + 16)));
+            }
+        if (folder.EndsWith("-straehnen"))
+            using (var dc = dv.RenderOpen())
+                for (int i = 0; i < strand.Length; i++)
+                {
+                    var m = new Mannequin(); m.SetFigure(FigureStyle.RealFemale, true, new Proportions { HeightCm = 168 });
+                    m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                    m.HairColor = System.Windows.Media.Color.FromRgb(0x5A, 0x3A, 0x2A);
+                    m.SetHair(new HairSettings { Style = strand[i], MhHair = strand[i] == "auto" ? "auto" : "none", Wind = 0 });
+                    m.SetPose(new PoseData()); m.GroundToFloor(); m.Update();
+                    var t = m.NoseWorld + new V3(0, -0.04, -0.09);
+                    int col = i % cols, row = i / cols;
+                    var yaws = new[] { 0.0, 50, 160 };
+                    for (int k = 0; k < 3; k++)
+                        dc.DrawImage(SceneFactory.Render(m, new OrbitCamera { Yaw = yaws[k], Pitch = 4, Distance = 1.3, Target = t }, new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W),
+                            new Rect((col * 3 + k) * W, row * (W + 16) + 16, W, W));
+                    dc.DrawText(new System.Windows.Media.FormattedText(strand[i], System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                        new System.Windows.Media.Typeface("Segoe UI"), 13, System.Windows.Media.Brushes.Black, 1.0), new Point(col * 3 * W + 4, row * (W + 16)));
+                }
+        int rows = Math.Max((hairs.Count + cols - 1) / cols, folder.EndsWith("-straehnen") ? 2 : 0);
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * 3 * cols, rows * (W + 16), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        var bg = new System.Windows.Media.DrawingVisual();
+        using (var dc = bg.RenderOpen()) dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(0, 0, W * 3 * cols, rows * (W + 16)));
+        rtb.Render(bg); rtb.Render(dv);
+        SceneFactory.SaveJpeg(rtb, Path.Combine(folder, "real-frisuren.jpg"), 88);
+        File.WriteAllText(Path.Combine(folder, "real-frisuren.txt"), log.ToString());
     }
 
     /// <summary>Testmodus --real-shape: Körperform-Regler an der realistischen Figur (je Regler Minimum, Standard, Maximum; w und m).</summary>

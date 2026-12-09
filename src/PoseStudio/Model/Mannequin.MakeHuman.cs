@@ -25,6 +25,8 @@ public sealed partial class Mannequin
     private (Point3D C, Vector3D R)? _mhScalp;
     /// <summary>Ruhe-Ausrichtung (Bind) je Gelenk der MakeHuman-Figur, für das Umrechnen von MakeHuman-Posen.</summary>
     private Dictionary<string, Matrix3D>? _mhBind;
+    /// <summary>Haarkappe aus der Kopfoberfläche (Kopf-System) für eigene Zöpfe an der realistischen Figur.</summary>
+    private MeshGeometry3D? _mhHairCap;
     private Point3D _mhNose;
 
     /// <summary>Gesicht der realistischen Figur (FaceKinds).</summary>
@@ -323,6 +325,7 @@ public sealed partial class Mannequin
             AddPart("head", iris.Ellipse(ec.X, ec.Y, r * 0.52, r * 0.52, 0, 0.0004), MaterialKind.Iris, true);
         }
         if (Face == FaceKinds.Anime) BuildAnimeFace(headMesh, eyeC, female);
+        _mhHairCap = HairCap(a, headTris, pos, nrm, H, hb, eyeC);
         _mhNose = headMesh.Positions.Count > 0 ? headMesh.Positions.Where(p => Math.Abs(p.X) < 0.01).MaxBy(p => p.Z) : new Point3D(0, 0.08, 0.1);
 
         // Kopfhaut: Ellipsoid über dem Schädel (oberhalb der Augen)
@@ -416,6 +419,48 @@ public sealed partial class Mannequin
         static double Mask(double w) { double t = Math.Clamp((w - 0.3) / 0.65, 0, 1); return t * t * (3 - 2 * t); }
     }
 
+    /// <summary>Haarkappe: Kopfflächen oberhalb des Haaransatzes (vorne Stirn, seitlich über den Ohren, hinten Nacken),
+    /// 5 mm nach außen versetzt – liegt glatt am Kopf wie zurückgekämmtes Haar.</summary>
+    private static MeshGeometry3D? HairCap(MhAsset a, List<int> headTris, Point3D[] pos, Vector3D[] nrm, Func<Point3D, Point3D> H, Matrix3D hb, Dictionary<int, Point3D> eyeC)
+    {
+        if (headTris.Count == 0) return null;
+        double eyeY = (eyeC[1].Y + eyeC[-1].Y) / 2, eyeZ = (eyeC[1].Z + eyeC[-1].Z) / 2, cz = eyeZ - 0.085;
+        bool In(Point3D p)
+        {
+            double th = Math.Abs(Math.Atan2(p.X, p.Z - cz)) * 180 / Math.PI; // 0 vorne, 180 hinten
+            double line = th < 90 ? eyeY + 0.036 - 0.022 * Math.Pow(th / 90, 1.5) : eyeY + 0.014 - 0.08 * Math.Pow((th - 90) / 90, 1.3);
+            return p.Y > line;
+        }
+        // ganze Vierecke über ihren Mittelpunkt wählen (glatterer Haaransatz als einzelne Dreiecke)
+        var head = new HashSet<int>(headTris);
+        var faces = new List<int[]>(); var outside = new HashSet<int>();
+        for (int f = 0; f < a.Body.Length; f += 4)
+        {
+            var q = a.Body[f + 3] >= 0 ? new[] { a.Body[f], a.Body[f + 1], a.Body[f + 2], a.Body[f + 3] } : new[] { a.Body[f], a.Body[f + 1], a.Body[f + 2] };
+            if (!q.All(head.Contains)) continue;
+            var c = new Vector3D(); foreach (var v in q) c += (Vector3D)H(pos[v]);
+            if (In((Point3D)(c / q.Length))) faces.Add(q); else foreach (var v in q) outside.Add(v);
+        }
+        var map = new Dictionary<int, int>(); var mesh = new MeshGeometry3D();
+        int Vtx(int v)
+        {
+            if (map.TryGetValue(v, out var nv)) return nv;
+            var n = hb.Transform(nrm[v]); n.Normalize();
+            map[v] = nv = mesh.Positions.Count;
+            mesh.Positions.Add(H(pos[v]) + n * (outside.Contains(v) ? 0.0015 : 0.006)); // am Rand flach auslaufen
+            mesh.Normals.Add(n);
+            return nv;
+        }
+        foreach (var q in faces)
+        {
+            int i0 = Vtx(q[0]), i1 = Vtx(q[1]), i2 = Vtx(q[2]);
+            mesh.TriangleIndices.Add(i0); mesh.TriangleIndices.Add(i1); mesh.TriangleIndices.Add(i2);
+            if (q.Length == 4) { int i3 = Vtx(q[3]); mesh.TriangleIndices.Add(i0); mesh.TriangleIndices.Add(i2); mesh.TriangleIndices.Add(i3); }
+        }
+        mesh.Freeze();
+        return mesh.Positions.Count > 0 ? mesh : null;
+    }
+
     /// <summary>Gezeichnete Anime-Augen, Brauen und Mund auf dem geglätteten Gesicht (Kopf-System).</summary>
     private void BuildAnimeFace(MeshGeometry3D headMesh, Dictionary<int, Point3D> eyeC, bool female)
     {
@@ -442,6 +487,7 @@ public sealed partial class Mannequin
         foreach (var (id, kind) in new[] { (Clothing.RealBottom, MaterialKind.ClothBottom), (Clothing.RealLegs, MaterialKind.ClothLegs), (Clothing.RealShoes, MaterialKind.Shoes),
                      (Clothing.RealTop, MaterialKind.ClothTop), (Clothing.RealHat, MaterialKind.ClothHat) })
             if (MhCloth.Find(id) is { } c) yield return (c, kind);
+        if (RealMhHair() is { } hair) yield return (hair, MaterialKind.Hair);
     }
 
     /// <summary>Nur die Drehung einer Matrix (ohne Verschiebung und Skalierung).</summary>
