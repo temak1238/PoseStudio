@@ -230,26 +230,40 @@ internal sealed class BodyBuilder
     private static MeshGeometry3D LoftOf(IEnumerable<Sec> s, double cap = 0.8) =>
         MeshFactory.LoftY(1.0, cap, s.Select(q => (q.Y, q.Rx, q.Rz, q.Cz)).ToArray());
 
-    public void BuildHuman(bool female, bool hair, bool anime = false, bool gripL = false, bool gripR = false)
+    public void BuildHuman(bool female, bool hair, bool anime = false, bool gripL = false, bool gripR = false, bool smooth = false)
     {
         double w = LimbW(female, anime);
 
         // ---- Rumpf als eine durchgehende Form von Schritt bis Hals (im Becken-System).
         // Sie wird über die Kette Becken → Bauch → Brust → Hals → Kopf weich gebogen (Skinning in Mannequin).
-        _add("pelvis", LoftOf(TorsoSections(female, anime, _shape), 0.35), MaterialKind.Body);
+        var torsoSec = TorsoSections(female, anime, _shape);
+        // Glatt: Hals kräftiger und weich in die Schultern (nur oberhalb des Kragens, Kleidung bleibt passend)
+        if (smooth) torsoSec = torsoSec.Select(q => { double g = 1 + 0.2 * Math.Clamp((q.Y - 0.575) / 0.03, 0, 1) - 0.04 * Math.Clamp((q.Y - 0.65) / 0.05, 0, 1); return q with { Rx = q.Rx * g, Rz = q.Rz * g }; }).ToArray();
+        var torsoMesh = LoftOf(torsoSec, 0.35);
+        _add("pelvis", torsoMesh, MaterialKind.Body);
         if (female)
             foreach (var s in new[] { 1, -1 })
                 _add("chest", BreastMesh(s, TorsoSections(female, anime, _shape), _shape), MaterialKind.Body);
         if (anime) BuildAnimeHead(female, hair);
+        else if (smooth) BuildSmoothHead(female);
         else BuildHead(female, hair);
+        if (smooth) _add("pelvis", new Decals(torsoMesh).Vertical(0, 0.02, female ? 0.57 : 0.565, 0.0024, 0.0011), MaterialKind.Seam);
 
         foreach (var s in new[] { 1, -1 })
         {
             string sfx = s > 0 ? "_l" : "_r";
             // ---- Oberarm mit Schulter; Ober- und Unterarm als eine Form (Schulter → Ellbogen → Handgelenk)
             double ua = 1 + (_shape.UpperArms / 100 - 1) * 0.8; // Schulterrundung wächst mit den Oberarmen
-            _add("shoulder" + sfx, MeshFactory.Ellipsoid(P(s * 0.002, -0.05, 0), 0.05 * w * ua, 0.065, 0.054 * w * ua), MaterialKind.Body);
-            _add("shoulder" + sfx, LoftOf(ArmSections(w, _shape)), MaterialKind.Body);
+            if (smooth)
+            {
+                _add("shoulder" + sfx, ShoulderBridge(s, w * ua), MaterialKind.Body);
+                _add("shoulder" + sfx, LoftOf(SmoothArm(w, ua, ArmSections(w, _shape)), 0.45), MaterialKind.Body);
+            }
+            else
+            {
+                _add("shoulder" + sfx, MeshFactory.Ellipsoid(P(s * 0.002, -0.05, 0), 0.05 * w * ua, 0.065, 0.054 * w * ua), MaterialKind.Body);
+                _add("shoulder" + sfx, LoftOf(ArmSections(w, _shape)), MaterialKind.Body);
+            }
             BuildHand("wrist" + sfx, s, HandK(female, anime, _shape));
             // ---- Bein als eine Form (Hüfte → Knie → Knöchel)
             _add("hip" + sfx, LoftOf(LegSections(female, w, _shape)), MaterialKind.Body);
@@ -374,14 +388,86 @@ internal sealed class BodyBuilder
 
     }
 
+    // ================================================================= Glatter Kopf (ohne Gesicht)
+
+    /// <summary>Eiförmiger Kopf ohne Gesicht wie unter einer Stoffhaube: Schädel, schmaler werdender Kiefer, rundes Kinn,
+    /// keine Ohren und keine Nase. Eine Naht in der Mitte (Kinn → Scheitel → Hinterkopf) zeigt die Blickrichtung.</summary>
+    /// <summary>Wie weit der glatte Kopf unter den Kopf-Drehpunkt gesetzt ist: Kiefer und Hinterkopf überdecken den Hals.</summary>
+    public const double SmoothHeadDrop = 0.018;
+
+    private void BuildSmoothHead(bool female)
+    {
+        const string H = "head";
+        double k = female ? 0.95 : 1.0, jaw = female ? 0.93 : 1.0;
+        // Schädel: Ellipsoid (Mitte 0,13, Halbachsen 0,082 × 0,098 × 0,101); unterhalb der Mitte schmaler werdender Kiefer
+        // bis zum runden Kinn, das Gesicht wandert dabei nach vorne.
+        var secs = new List<(double y, double rx, double rz, double cz)>();
+        (double rx, double rz, double cz) Lower(double y)
+        {
+            double t = Math.Clamp((0.13 - y) / 0.106, 0, 1), sm = t * t * (3 - 2 * t); // 0 an der Schädelmitte, 1 am Kinn
+            return (0.082 * (1 - (1 - 0.5 * jaw) * Math.Pow(sm, 1.6)), 0.097 * (1 - 0.48 * Math.Pow(sm, 1.3)), 0.006 + 0.026 * sm);
+        }
+        // Kinn: unter y = 0,024 rund zulaufen (sonst setzt die Kappe eine Halbkugel an)
+        var chin = Lower(0.024);
+        foreach (var psi in new[] { 82.0, 65.0, 45.0, 22.0 })
+        {
+            double a = psi * Math.PI / 180, c = Math.Cos(a);
+            double sn = Math.Sin(a), rz = chin.rz * (0.35 + 0.65 * c);
+            secs.Add((0.024 - 0.014 * sn, chin.rx * (0.3 + 0.7 * c), rz, chin.cz - 0.035 * sn));
+        }
+        for (double y = 0.024; y < 0.13; y += 0.011) { var l = Lower(y); secs.Add((y, l.rx, l.rz, l.cz)); }
+        for (double phi = 0; phi <= 84; phi += 7)
+        {
+            double a = phi * Math.PI / 180, c = Math.Cos(a);
+            secs.Add((0.13 + 0.098 * Math.Sin(a), 0.082 * c, 0.097 * c, 0.006));
+        }
+        var head = MeshFactory.LoftY(k, 0.5, secs.Select(q => (q.y - SmoothHeadDrop, q.rx, q.rz, q.cz)).ToArray());
+        _add(H, head, MaterialKind.Body, true);
+        var d = new Decals(head);
+        _add(H, d.Profile(new Point3D(0, (0.12 - SmoothHeadDrop) * k, 0), -70, 235, 0.0022 * k, 0.0008), MaterialKind.Seam, true);
+    }
+
+    /// <summary>Arm des glatten Stils: voller Deltamuskel oben, darunter der normale Arm.</summary>
+    private static Sec[] SmoothArm(double w, double ua, Sec[] arm)
+    {
+        var top = new Sec[]
+        {
+            new(-0.03, 0.052 * w * ua, 0.051 * w * ua, 0.001),
+            new(-0.045, 0.057 * w * ua, 0.055 * w * ua, 0.002),
+            new(-0.075, 0.053 * w * ua, 0.051 * w * ua, 0.004),
+        };
+        return top.Concat(arm.Where(q => q.Y < -0.12)).ToArray();
+    }
+
+    /// <summary>Schulterwölbung des glatten Stils: waagerechte Form vom Rumpf (Trapez/Schlüsselbein) über das Schultergelenk
+    /// in den Oberarm. Sie liegt am Schultergelenk und wird zwischen Brust und Oberarm überblendet, so dass die Schulter
+    /// ohne aufgesetzte Kugel rund in den Arm übergeht.</summary>
+    private static MeshGeometry3D ShoulderBridge(int s, double k)
+    {
+        var rings = new (double x, double y, double z, double ry, double rz)[]
+        {
+            (-0.09, -0.024, -0.006, 0.026, 0.040),
+            (-0.06, -0.022, -0.004, 0.038, 0.050),
+            (-0.03, -0.027, -0.001, 0.046, 0.055),
+            (0.000, -0.040, 0.001, 0.050, 0.056),
+            (0.016, -0.058, 0.002, 0.042, 0.050),
+        };
+        return MeshFactory.Loft(rings.Select(r => new Ring(new Point3D(s * r.x, r.y, r.z), new Vector3D(0, r.ry * k, 0), new Vector3D(0, 0, r.rz * k))).ToList(), 28, 0.9);
+    }
+
     // ================================================================= Anime-Kopf
 
     /// <summary>Wie weit der Anime-Kopf unter den Kopf-Drehpunkt gesetzt ist (unskaliert).</summary>
     public const double AnimeHeadDrop = 0.05;
 
     /// <summary>Kopfhaut als Ellipsoid im Kopf-System (vor der Kopfskalierung): Ansatz der Haare und Kollision.</summary>
-    public static (Point3D C, Vector3D R) Scalp(bool female, bool anime)
+    public static (Point3D C, Vector3D R) Scalp(bool female, bool anime, bool smooth = false)
     {
+        if (smooth)
+        {
+            double ks = female ? 0.95 : 1.0;
+            return (new Point3D(0, (0.13 - SmoothHeadDrop) * ks, 0.006 * ks), new Vector3D(0.082 * ks, 0.098 * ks, 0.097 * ks));
+        }
         if (anime)
         {
             double k = female ? 0.96 : 1.0;
@@ -488,6 +574,50 @@ internal sealed class BodyBuilder
                 if (t > 0 && t < best) best = t;
             }
             return best < double.MaxValue ? o + dir * best : null;
+        }
+
+        /// <summary>Schmaler Streifen auf der Oberfläche in der Mittelebene (x = 0): Strahlen vom Mittelpunkt c nach außen,
+        /// Winkel a0..a1 in Grad (0 = vorne/+Z, 90 = oben/+Y, 180 = hinten).</summary>
+        public MeshGeometry3D Profile(Point3D c, double a0, double a1, double width, double lift)
+        {
+            var mesh = new MeshGeometry3D();
+            int seg = (int)Math.Ceiling(Math.Abs(a1 - a0) / 2.5);
+            for (int i = 0; i <= seg; i++)
+            {
+                double a = (a0 + (a1 - a0) * i / seg) * Math.PI / 180;
+                var dir = new Vector3D(0, Math.Sin(a), Math.Cos(a));
+                var hit = Cast(c + dir * 0.5, -dir) ?? c + dir * 0.1;
+                var q = hit + dir * lift;
+                mesh.Positions.Add(new Point3D(-width / 2, q.Y, q.Z)); mesh.Positions.Add(new Point3D(width / 2, q.Y, q.Z));
+                mesh.Normals.Add(dir); mesh.Normals.Add(dir);
+            }
+            for (int i = 0; i + 3 < mesh.Positions.Count; i += 2)
+            {
+                var fn = Vector3D.CrossProduct(mesh.Positions[i + 1] - mesh.Positions[i], mesh.Positions[i + 2] - mesh.Positions[i]);
+                bool flip = Vector3D.DotProduct(fn, mesh.Normals[i]) < 0;
+                foreach (var t in flip ? new[] { i, i + 2, i + 1, i + 2, i + 3, i + 1 } : new[] { i, i + 1, i + 2, i + 2, i + 1, i + 3 })
+                    mesh.TriangleIndices.Add(t);
+            }
+            mesh.Freeze();
+            return mesh;
+        }
+
+        /// <summary>Senkrechter Streifen bei x von y0 bis y1, von vorne (+Z) auf die Oberfläche projiziert.</summary>
+        public MeshGeometry3D Vertical(double x, double y0, double y1, double width, double lift)
+        {
+            var mesh = new MeshGeometry3D();
+            for (double y = y0; y <= y1 + 1e-9; y += 0.004)
+            {
+                if (Hit(x, y) is not { } h) continue;
+                var q = h.P + h.N * lift;
+                var side = Vector3D.CrossProduct(new Vector3D(0, 1, 0), h.N); side.Normalize();
+                mesh.Positions.Add(q - side * width / 2); mesh.Positions.Add(q + side * width / 2);
+                mesh.Normals.Add(h.N); mesh.Normals.Add(h.N);
+            }
+            for (int i = 0; i + 3 < mesh.Positions.Count; i += 2)
+                foreach (var t in new[] { i, i + 1, i + 2, i + 2, i + 1, i + 3 }) mesh.TriangleIndices.Add(t);
+            mesh.Freeze();
+            return mesh;
         }
 
         /// <summary>Gefüllte Ellipse um (x, y), Halbachsen rx/ry, gedreht um rot Grad; lift = Abstand über der Haut.</summary>

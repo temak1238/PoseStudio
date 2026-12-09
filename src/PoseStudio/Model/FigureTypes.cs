@@ -6,13 +6,17 @@ public enum FigureStyle
     Male,
     Female,
     AnimeFemale,
-    AnimeMale
+    AnimeMale,
+    /// <summary>Glatte Figur ohne Gesicht wie in einem Ganzkörperanzug (Körper wie Mensch, eiförmiger Kopf, Nähte).</summary>
+    SmoothFemale,
+    SmoothMale
 }
 
 public static class FigureStyleExtensions
 {
-    public static bool IsFemale(this FigureStyle s) => s is FigureStyle.Female or FigureStyle.AnimeFemale;
+    public static bool IsFemale(this FigureStyle s) => s is FigureStyle.Female or FigureStyle.AnimeFemale or FigureStyle.SmoothFemale;
     public static bool IsAnime(this FigureStyle s) => s is FigureStyle.AnimeFemale or FigureStyle.AnimeMale;
+    public static bool IsSmooth(this FigureStyle s) => s is FigureStyle.SmoothFemale or FigureStyle.SmoothMale;
 }
 
 public enum MaterialKind
@@ -38,7 +42,9 @@ public enum MaterialKind
     /// <summary>Schuhe, Stiefel, Strümpfe.</summary>
     Shoes,
     /// <summary>Sitzblock.</summary>
-    Seat
+    Seat,
+    /// <summary>Nähte des glatten Stils (etwas dunkler als die Körperfarbe).</summary>
+    Seam
 }
 
 /// <summary>Körperproportionen. Prozentwerte: 100 = Standard.</summary>

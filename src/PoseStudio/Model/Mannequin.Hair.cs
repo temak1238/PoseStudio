@@ -51,7 +51,7 @@ public sealed partial class Mannequin
         bool female = Style.IsFemale(), anime = Style.IsAnime();
         var def = HairStyle.Resolve(female);
         var bangs = BangsDef.Find(HairStyle.Bangs) ?? BangsDef.All[0];
-        var (C, R) = BodyBuilder.Scalp(female, anime);
+        var (C, R) = BodyBuilder.Scalp(female, anime, Style.IsSmooth());
         double vol = HairStyle.Volume / 100;
         double kR = R.Y / 0.1; // Kopfgröße relativ zum Menschenkopf (Längen und Breiten skalieren mit)
 
@@ -202,7 +202,7 @@ public sealed partial class Mannequin
         }
         var head = this["head"];
         double us = head.UniformScale;
-        var (C, R) = BodyBuilder.Scalp(Style.IsFemale(), Style.IsAnime());
+        var (C, R) = BodyBuilder.Scalp(Style.IsFemale(), Style.IsAnime(), Style.IsSmooth());
         Add(head, new Vector3D(us, us, us), C, 0, 0, R.X * 1.02, R.Y * 1.02, R.Z * 1.02);
         var neck = this["neck"];
         Add(neck, neck.SegScale, new Point3D(0, 0.03, 0.005), -0.05, 0.05, 0.05, 0.05, 0.05);
@@ -258,7 +258,7 @@ public sealed partial class Mannequin
         var windDir = -fwd * Math.Cos(wa) + left * Math.Sin(wa);
         double wind = HairStyle.Wind / 100 * 1.6, lift = HairStyle.Lift / 100 * 0.75;
         var up = new Vector3D(0, 1, 0);
-        var (sC, sR) = BodyBuilder.Scalp(Style.IsFemale(), Style.IsAnime());
+        var (sC, sR) = BodyBuilder.Scalp(Style.IsFemale(), Style.IsAnime(), Style.IsSmooth());
         var headCenter = hm.Transform(sC);
         var hmInv = hm; hmInv.Invert();
         double lie = 1.02 + 0.03 * (vol - 1); // Abstand der anliegenden Haare von der Kopfhaut (relativ)

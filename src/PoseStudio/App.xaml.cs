@@ -213,6 +213,14 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--smooth")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            SmoothTest(e.Args[1]);
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--anime")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -865,6 +873,43 @@ public partial class App : Application
             var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * cols.Length, W * poses.Length, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
             rtb.Render(dv);
             SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"anime-{style}.jpg"), 90);
+        }
+    }
+
+    /// <summary>Testmodus --smooth: glatter Stil (w/m) in mehreren Posen, Ansichten und mit Kopf-Nahaufnahme, dazu Mensch w zum Vergleich.</summary>
+    private static void SmoothTest(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var poses = new[] { "Neutral stehen (A-Pose)", "Gehen", "Sitzen (Stuhl)", "Hände hinter dem Kopf" };
+        const int W = 300;
+        var suit = System.Windows.Media.Color.FromRgb(0xE4, 0xE3, 0xE9);
+        foreach (var (style, hair) in new[] { (FigureStyle.SmoothFemale, false), (FigureStyle.SmoothMale, false), (FigureStyle.SmoothFemale, true), (FigureStyle.Female, false), (FigureStyle.Male, false) })
+        {
+            var cols = new (double yaw, double pitch, bool face)[] { (0, 5, false), (35, 5, false), (90, 5, false), (200, 5, false), (25, 3, true), (90, 3, true) };
+            var dv = new System.Windows.Media.DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    var preset = Presets.All.FirstOrDefault(p => p.Name == poses[i]) ?? Presets.All[i];
+                    var m = new Mannequin(); m.SetFigure(style, hair, new Proportions { HeightCm = style.IsFemale() ? 168 : 180 });
+                    m.BodyColor = style.IsSmooth() ? suit : System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                    if (i == poses.Length - 1) m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "hose", Shoes = "none" });
+                    m.SetPose(preset.ToPose()); m.GroundToFloor();
+                    double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
+                    var head = m.NoseWorld + new V3(0, 0.02, -0.06);
+                    for (int v = 0; v < cols.Length; v++)
+                    {
+                        var c = cols[v];
+                        var cam = c.face
+                            ? new OrbitCamera { Yaw = c.yaw, Pitch = c.pitch, Distance = 1.1, Target = head + new V3(0, -0.12, 0) }
+                            : new OrbitCamera { Yaw = c.yaw, Pitch = c.pitch, Distance = 3.7, Target = new P3(m.PelvisWorld.X, (top + bottom) / 2, m.PelvisWorld.Z) };
+                        dc.DrawImage(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = !c.face, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W),
+                            new Rect(v * W, i * W, W, W));
+                    }
+                }
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * cols.Length, W * poses.Length, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"smooth-{style}{(hair ? "-haare" : "")}.jpg"), 90);
         }
     }
 

@@ -75,6 +75,7 @@ public sealed partial class Mannequin
     private readonly Dictionary<MaterialKind, Material> _mats = new();
     private readonly ShadeBrush _bodyBrush = new(Color.FromRgb(0xC9, 0xB2, 0x92));
     private readonly ShadeBrush _jointBrush = new(Colors.Gray);
+    private readonly ShadeBrush _seamBrush = new(Colors.Gray);
     private readonly ShadeBrush _lipsBrush = new(Colors.Gray);
     private readonly ShadeBrush _hairBrush = new(Color.FromRgb(0x3A, 0x2A, 0x20));
 
@@ -105,6 +106,7 @@ public sealed partial class Mannequin
         void Def(MaterialKind kind, ShadeBrush b, byte spec) { _shades[kind] = (b, spec); _mats[kind] = MakeMaterial(b.Brush, spec, false); }
         Def(MaterialKind.Body, _bodyBrush, 0x40);
         Def(MaterialKind.Joint, _jointBrush, 0x40);
+        Def(MaterialKind.Seam, _seamBrush, 0x10);
         Def(MaterialKind.Lips, _lipsBrush, 0x30);
         Def(MaterialKind.EyeWhite, new ShadeBrush(Color.FromRgb(0xF4, 0xF1, 0xEC)), 0x70);
         Def(MaterialKind.Iris, new ShadeBrush(Color.FromRgb(0x3B, 0x2C, 0x22)), 0x90);
@@ -187,7 +189,7 @@ public sealed partial class Mannequin
         Toon = on; _toonShadow = shadow; _lineart = lineart;
         foreach (var (kind, (brush, spec)) in _shades)
         {
-            brush.SetToon(on, shadow, on && lineart && kind is not (MaterialKind.Line or MaterialKind.Iris or MaterialKind.Mouth or MaterialKind.EyeWhite));
+            brush.SetToon(on, shadow, on && lineart && kind is not (MaterialKind.Line or MaterialKind.Seam or MaterialKind.Iris or MaterialKind.Mouth or MaterialKind.EyeWhite));
             if (switchMat) _mats[kind] = MakeMaterial(brush.Brush, spec, on);
         }
         if (!switchMat) return;
@@ -208,7 +210,7 @@ public sealed partial class Mannequin
 
     /// <summary>Teile mit Kontur im Cel-Shading: keine Gesichtsdetails und keine sehr kleinen Teile.</summary>
     public IEnumerable<(MeshGeometry3D Mesh, Matrix3D Transform)> OutlineMeshes() =>
-        _parts.Values.Where(p => p.Kind is not (MaterialKind.EyeWhite or MaterialKind.Iris or MaterialKind.Line or MaterialKind.Mouth or MaterialKind.Lips) && !p.Small)
+        _parts.Values.Where(p => p.Kind is not (MaterialKind.EyeWhite or MaterialKind.Iris or MaterialKind.Line or MaterialKind.Seam or MaterialKind.Mouth or MaterialKind.Lips) && !p.Small)
             .Select(p => ((MeshGeometry3D)p.Model.Geometry, ((MatrixTransform3D)p.Model.Transform).Matrix));
 
     public Color BodyColor
@@ -219,6 +221,7 @@ public sealed partial class Mannequin
             _bodyBrush.Color = value;
             // Gelenkkugeln etwas dunkler, damit die Gliederung erkennbar bleibt; Lippen rötlicher.
             _jointBrush.Color = Color.FromRgb((byte)(value.R * 0.82), (byte)(value.G * 0.82), (byte)(value.B * 0.82));
+            _seamBrush.Color = Color.FromRgb((byte)(value.R * 0.62), (byte)(value.G * 0.62), (byte)(value.B * 0.64));
             _lipsBrush.Color = Color.FromRgb((byte)Math.Min(255, value.R * 0.85 + 20), (byte)(value.G * 0.62), (byte)(value.B * 0.62));
         }
     }
@@ -388,7 +391,7 @@ public sealed partial class Mannequin
         bool gripR = _prop.Active && (_prop.TwoHanded || _prop.MainSide < 0);
         var builder = new BodyBuilder((id, m, k, u) => AddPart(id, m, k, u), Proportions);
         if (Style == FigureStyle.Mannequin) builder.BuildMannequin();
-        else builder.BuildHuman(Style.IsFemale(), Hair, Style.IsAnime(), gripL, gripR);
+        else builder.BuildHuman(Style.IsFemale(), Hair, Style.IsAnime(), gripL, gripR, Style.IsSmooth());
         BuildClothes(builder);
         BuildHair();
         BuildSeat();
@@ -1464,6 +1467,7 @@ public sealed partial class Mannequin
     /// <summary>Nasenspitze in Weltkoordinaten (Anime-Kopf ist größer und sitzt tiefer auf dem Drehpunkt).</summary>
     public Point3D NoseWorld => Style.IsAnime()
         ? this["head"].World.Transform(new Point3D(0, (0.088 - BodyBuilder.AnimeHeadDrop) * this["head"].UniformScale, 0.09 * this["head"].UniformScale))
+        : Style.IsSmooth() ? this["head"].World.Transform(new Point3D(0, 0.085 - BodyBuilder.SmoothHeadDrop, 0.1))
         : this["head"].World.Transform(new Point3D(0, 0.085, 0.1));
 
     // ------------------------------------------------------------------ Auswahl

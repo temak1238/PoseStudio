@@ -53,6 +53,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         (FigureStyle.Female, "Mensch – weiblich"),
         (FigureStyle.AnimeFemale, "Anime – weiblich"),
         (FigureStyle.AnimeMale, "Anime – männlich"),
+        (FigureStyle.SmoothFemale, "Glatt – weiblich"),
+        (FigureStyle.SmoothMale, "Glatt – männlich"),
     };
     private static readonly (Stretch Mode, string Name)[] StretchModes =
     {
@@ -63,6 +65,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private static readonly Color MannequinColor = Color.FromRgb(0xC9, 0xB2, 0x92);
     private static readonly Color SkinColor = Color.FromRgb(0xE3, 0xBE, 0xA2);
     private static readonly Color AnimeSkinColor = Color.FromRgb(0xF8, 0xE2, 0xD4);
+    /// <summary>Glatter Stil: helles, leicht kühles Grau-Weiß wie ein Ganzkörperanzug.</summary>
+    private static readonly Color SuitColor = Color.FromRgb(0xE4, 0xE3, 0xE9);
     private static readonly string[] HairPresets = { "#3A2A20", "#151515", "#7A4A25", "#D9B866", "#A33A1E", "#9C9C9C" };
 
     // Maus
@@ -453,7 +457,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _suppressFigureList = true;
         FigureList.ItemsSource = _figures.Select((fg, i) =>
         {
-            string style = fg.Style switch { FigureStyle.Male => "Mann", FigureStyle.Female => "Frau", FigureStyle.AnimeFemale => "Anime w", FigureStyle.AnimeMale => "Anime m", _ => "Gliederpuppe" };
+            string style = fg.Style switch { FigureStyle.Male => "Mann", FigureStyle.Female => "Frau", FigureStyle.AnimeFemale => "Anime w", FigureStyle.AnimeMale => "Anime m", FigureStyle.SmoothFemale => "Glatt w", FigureStyle.SmoothMale => "Glatt m", _ => "Gliederpuppe" };
             string prop = fg.Prop.Active ? " + Objekt" : "";
             return new FigureItem($"Figur {i + 1} – {style}{prop}", new SolidColorBrush(SceneFactory.FigurePalette[i % SceneFactory.FigurePalette.Length]));
         }).ToList();
@@ -1178,8 +1182,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         if (style.IsFemale() && Math.Abs(_props.HeightCm - 180) < 0.5) _props.HeightCm = 168;
         if (!style.IsFemale() && Math.Abs(_props.HeightCm - 168) < 0.5) _props.HeightCm = 180;
         // Standardfarben je Stil (Holz, Haut, helle Anime-Haut), nur wenn die Farbe nicht selbst gewählt wurde
-        var std = style == FigureStyle.Mannequin ? MannequinColor : style.IsAnime() ? AnimeSkinColor : SkinColor;
-        if (_figure.BodyColor == MannequinColor || _figure.BodyColor == SkinColor || _figure.BodyColor == AnimeSkinColor) SetBodyColor(std);
+        var std = style == FigureStyle.Mannequin ? MannequinColor : style.IsAnime() ? AnimeSkinColor : style.IsSmooth() ? SuitColor : SkinColor;
+        if (_figure.BodyColor == MannequinColor || _figure.BodyColor == SkinColor || _figure.BodyColor == AnimeSkinColor || _figure.BodyColor == SuitColor) SetBodyColor(std);
         foreach (var a in _proportionAxes.Concat(_shapeAxes)) a.Refresh();
         ApplyFigure();
     }
@@ -1624,6 +1628,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     internal string SelfTestHair()
     {
         var sb = new System.Text.StringBuilder();
+        // Glatter Stil: Wechsel hin und zurück, Standardfarbe, Bedienfelder
+        foreach (var st in new[] { FigureStyle.SmoothFemale, FigureStyle.SmoothMale })
+        {
+            FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == st);
+            sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
+                + (_figure.Style == st && _figure.BodyColor == SuitColor ? "" : " FEHLER"));
+        }
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.AnimeFemale);
         sb.AppendLine($"Stil: {_figure.Style}, Haare an: {_figure.Hair}, Bedienfeld aktiv: {HairExpander.IsEnabled}, Frisur: {_figure.HairStyle.Style}");
         double TopY() => _figure.WorldMeshes().Max(m => m.Mesh.Positions.Count == 0 ? double.MinValue : m.Mesh.Positions.Max(p => m.Transform.Transform(p).Y));
