@@ -4,7 +4,9 @@ github.com/makehumancommunity/makehuman):
 - Grundkörper hm08 (data/3dobjs/base.obj)
 - Skelett und Gewichte (data/rigs/default.mhskel, default_weights.mhw)
 - Formvorgaben (data/targets/macrodetails/*-young.target,
-  data/targets/breast/female-young-averagemuscle-averageweight-*cup-averagefirmness.target)
+  data/targets/breast/female-young-averagemuscle-averageweight-*cup-averagefirmness.target,
+  data/targets/measure/measure-{waist,hips,thigh,calf,upperarm,bust}-circ-{incr,decr}.target,
+  data/targets/buttocks/buttocks-volume-*.target, data/targets/stomach/stomach-pregnant-*.target)
 
 Diese Daten wurden im September 2020 von den Rechteinhabern ausdrücklich unter
 CC0 1.0 (Public Domain Dedication) freigegeben:

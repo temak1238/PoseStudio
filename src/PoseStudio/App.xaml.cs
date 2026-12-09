@@ -249,6 +249,15 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--real-shape")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { RealShapeTest(e.Args[1]); }
+            catch (Exception ex) { Directory.CreateDirectory(e.Args[1]); File.WriteAllText(Path.Combine(e.Args[1], "fehler.txt"), ex.ToString()); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--real-clothes")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -965,6 +974,40 @@ public partial class App : Application
         var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * 12, (W + 18) * 3, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
         rtb.Render(dv);
         SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"mh-posen-{start:D3}.jpg"), 88);
+    }
+
+    /// <summary>Testmodus --real-shape: Körperform-Regler an der realistischen Figur (je Regler Minimum, Standard, Maximum; w und m).</summary>
+    private static void RealShapeTest(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var cases = new (string Name, Action<Proportions, double> Set, double Min, double Max)[]
+        {
+            ("Brust", (p, v) => p.Bust = v, 30, 220), ("Taille", (p, v) => p.Waist = v, 70, 140), ("Hüfte", (p, v) => p.Hips = v, 75, 150),
+            ("Gesäß", (p, v) => p.Glutes = v, 60, 170), ("Bauch", (p, v) => p.Belly = v, 70, 180), ("Oberschenkel", (p, v) => p.Thighs = v, 70, 160),
+            ("Waden", (p, v) => p.Calves = v, 70, 160), ("Oberarme", (p, v) => p.UpperArms = v, 70, 170),
+        };
+        const int W = 200;
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            for (int g = 0; g < 2; g++)
+                for (int c = 0; c < cases.Length; c++)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var props = new Proportions { HeightCm = g == 0 ? 168 : 180 };
+                        cases[c].Set(props, k == 0 ? cases[c].Min : k == 1 ? 100 : cases[c].Max);
+                        var m = new Mannequin(); m.SetFigure(g == 0 ? FigureStyle.RealFemale : FigureStyle.RealMale, false, props);
+                        m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                        m.SetPose(Presets.All[0].ToPose()); m.GroundToFloor();
+                        double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
+                        var cam = new OrbitCamera { Yaw = 50, Pitch = 4, Distance = 3.4, Target = new P3(m.PelvisWorld.X, (top + bottom) / 2, m.PelvisWorld.Z) };
+                        double x = (c * 3 + k) * W, y = g * (W * 3 / 2 + 16);
+                        dc.DrawImage(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W * 3 / 2), new Rect(x, y + 16, W, W * 3 / 2));
+                        if (k == 0) dc.DrawText(new System.Windows.Media.FormattedText(cases[c].Name + " (min / 100 / max)", System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                            new System.Windows.Media.Typeface("Segoe UI"), 12, System.Windows.Media.Brushes.Black, 1.0), new Point(x + 4, y));
+                    }
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * 3 * cases.Length, 2 * (W * 3 / 2 + 16), 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        SceneFactory.SaveJpeg(rtb, Path.Combine(folder, "real-koerperform.jpg"), 88);
     }
 
     /// <summary>Testmodus --real-clothes: Outfits aus den MakeHuman-Packs an der realistischen Figur (Posen, Ansichten).</summary>

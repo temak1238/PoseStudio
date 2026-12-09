@@ -193,7 +193,8 @@ internal sealed class MhAsset
             ("male", ReadTarget("caucasian-male-young.target", "african-male-young.target", "asian-male-young.target")),
             ("bust-max", ReadTarget("female-young-averagemuscle-averageweight-maxcup-averagefirmness.target")),
             ("bust-min", ReadTarget("female-young-averagemuscle-averageweight-mincup-averagefirmness.target")),
-        };
+        }.Concat(new[] { "measure-waist-circ", "measure-hips-circ", "measure-thigh-circ", "measure-calf-circ", "measure-upperarm-circ", "measure-bust-circ", "buttocks-volume", "stomach-pregnant" }
+            .SelectMany(n => new[] { "incr", "decr" }.Select(d => (n + "-" + d, ReadTarget(n + "-" + d + ".target"))))).ToArray();
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outFile))!);
         using (var fs = File.Create(outFile))

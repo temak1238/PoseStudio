@@ -81,12 +81,26 @@ public sealed partial class Mannequin
                 pos[t.Idx[k]] += new Vector3D(t.D[k * 3], t.D[k * 3 + 1], t.D[k * 3 + 2]) * w;
         }
         Target(female ? "female" : "male", 1);
+        // Körperform-Regler (100 = Standard) → MakeHuman-Formvorgaben, am Ende des Reglerbereichs voll
+        var sh = Proportions;
+        void Slider(string name, double v, double min, double max, double gain = 1)
+        {
+            if (v > 100) Target(name + "-incr", gain * Math.Min(1, (v - 100) / (max - 100)));
+            else if (v < 100) Target(name + "-decr", gain * Math.Min(1, (100 - v) / (100 - min)));
+        }
         if (female)
         {
-            double b = Proportions.Bust / 100;
-            Target("bust-max", Math.Clamp((b - 1) / 0.7, 0, 1));
-            Target("bust-min", Math.Clamp((1 - b) / 0.5, 0, 1));
+            Target("bust-max", Math.Clamp((sh.Bust - 100) / 120, 0, 1));
+            Target("bust-min", Math.Clamp((100 - sh.Bust) / 70, 0, 1));
         }
+        else Slider("measure-bust-circ", sh.Bust, 30, 220);
+        Slider("measure-waist-circ", sh.Waist, 70, 140);
+        Slider("measure-hips-circ", sh.Hips, 75, 150);
+        Slider("buttocks-volume", sh.Glutes, 60, 170);
+        Slider("stomach-pregnant", sh.Belly, 70, 180, 0.7);
+        Slider("measure-thigh-circ", sh.Thighs, 70, 160);
+        Slider("measure-calf-circ", sh.Calves, 70, 160);
+        Slider("measure-upperarm-circ", sh.UpperArms, 70, 170);
         for (int i = 0; i < n; i++) pos[i] = new Point3D(pos[i].X * 0.1, pos[i].Y * 0.1, pos[i].Z * 0.1);
 
         // Gelenkpunkte und Richtungen
