@@ -95,7 +95,7 @@
                             <DockPanel x:Name="FaceRow" Margin="0,4,0,0" Visibility="Collapsed">
                                 <TextBlock Text="Gesicht" Width="80" VerticalAlignment="Center" />
                                 <ComboBox x:Name="FaceCombo" SelectionChanged="Face_Changed"
-                                          ToolTip="Echtes Gesicht, glatter Kopf ohne Gesicht (wie eine Schaufensterpuppe) oder Anime-Gesicht mit gezeichneten Augen" />
+                                          ToolTip="Echtes Gesicht oder Anime-Gesicht (geglättet, mit gezeichneten Augen)" />
                             </DockPanel>
                             <DockPanel Margin="0,4,0,0">
                                 <Button x:Name="RecomputeButton" DockPanel.Dock="Right" Content="Neu berechnen" Margin="4,0,0,0" Click="RecomputeDynamics_Click"

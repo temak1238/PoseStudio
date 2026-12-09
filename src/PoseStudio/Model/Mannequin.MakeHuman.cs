@@ -14,8 +14,8 @@ internal sealed class GenSkin
 /// <summary>Gesichtsform der realistischen Figur.</summary>
 public static class FaceKinds
 {
-    public const string Real = "real", None = "none", Anime = "anime";
-    public static readonly (string Id, string Name)[] All = { (Real, "Echtes Gesicht"), (None, "Ohne Gesicht (glatt)"), (Anime, "Anime-Gesicht") };
+    public const string Real = "real", Anime = "anime";
+    public static readonly (string Id, string Name)[] All = { (Real, "Echtes Gesicht"), (Anime, "Anime-Gesicht") };
 }
 
 public sealed partial class Mannequin
@@ -104,7 +104,7 @@ public sealed partial class Mannequin
         int headJ = jIdx["head"];
         double HeadW(int i) => weights[i].Where(w => w.J == headJ).Sum(w => w.W);
         var region = new HashSet<int>(); var faceC = new Point3D();
-        if (Face != FaceKinds.Real) (region, faceC) = ShapeFace(a, pos, HeadW, Face == FaceKinds.Anime);
+        if (Face != FaceKinds.Real) (region, faceC) = ShapeFace(a, pos, HeadW);
 
         // Ruhe-Systeme (Bind) top-down: Eltern-Bind × Ruhe-Ausrichtung, dann kleinste Drehung auf die MakeHuman-Knochenrichtung
         var rot = new Dictionary<string, Matrix3D>();
@@ -240,11 +240,11 @@ public sealed partial class Mannequin
         }
     }
 
-    /// <summary>Gesicht glätten: Die Kopfoberfläche wird um einen Punkt im Kopf als Abstand je Richtung beschrieben und
+    /// <summary>Anime-Gesicht vorbereiten – Gesicht glätten: Die Kopfoberfläche wird um einen Punkt im Kopf als Abstand je Richtung beschrieben und
     /// dieser Abstand über benachbarte Richtungen gemittelt (Gauß, Breite sigma). Schmale Formen wie Nase, Lippen,
     /// Augenhöhlen und Ohren verschwinden, die große Eiform von Schädel, Wangen und Kinn bleibt.
     /// Anime: schmalere Mittelung (weiche Reste von Kinn und Wangen) und etwas schmaleres Kinn.</summary>
-    private static (HashSet<int> Region, Point3D Center) ShapeFace(MhAsset a, Point3D[] pos, Func<int, double> headW, bool anime)
+    private static (HashSet<int> Region, Point3D Center) ShapeFace(MhAsset a, Point3D[] pos, Func<int, double> headW)
     {
         int n = pos.Length;
         var used = new bool[n];
@@ -256,7 +256,7 @@ public sealed partial class Mannequin
         var idx = Enumerable.Range(0, n).Where(i => used[i] && headW(i) > 0.3).ToArray();
         var dir = new Vector3D[idx.Length]; var r = new double[idx.Length];
         for (int k = 0; k < idx.Length; k++) { var d = pos[idx[k]] - c0; r[k] = d.Length; d.Normalize(); dir[k] = d; }
-        double sigma = anime ? 0.22 : 0.3, inv = 1 / (sigma * sigma);
+        double sigma = 0.22, inv = 1 / (sigma * sigma);
         // geglätteter Abstand je Richtung (Gauß über die ursprünglichen Abstände)
         double Field(Vector3D d)
         {
@@ -269,7 +269,7 @@ public sealed partial class Mannequin
                 sw += g; sr += g * r[q];
             }
             double rr = sr / sw;
-            if (anime) // Kinn und Unterkiefer etwas zurück und schmaler, weich nach hinten und oben auslaufend
+            // Kinn und Unterkiefer etwas zurück und schmaler, weich nach hinten und oben auslaufend
             {
                 double down = Math.Clamp((-d.Y - 0.05) / 0.5, 0, 1), front = Math.Clamp((d.Z + 0.2) / 0.6, 0, 1);
                 rr *= 1 - 0.07 * down * down * (3 - 2 * down) * front * front * (3 - 2 * front);

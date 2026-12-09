@@ -903,7 +903,7 @@ public partial class App : Application
         var suit = System.Windows.Media.Color.FromRgb(0xE4, 0xE3, 0xE9);
         var log = new System.Text.StringBuilder();
         foreach (var (style, face, hair) in new[] { (FigureStyle.RealFemale, FaceKinds.Real, false), (FigureStyle.RealMale, FaceKinds.Real, false),
-                     (FigureStyle.RealFemale, FaceKinds.None, false), (FigureStyle.RealFemale, FaceKinds.Anime, true) })
+                     (FigureStyle.RealFemale, FaceKinds.Anime, false), (FigureStyle.RealFemale, FaceKinds.Anime, true) })
         {
             var cols = new (double yaw, double pitch, bool face)[] { (0, 5, false), (35, 5, false), (90, 5, false), (200, 5, false), (25, 3, true), (90, 3, true) };
             var dv = new System.Windows.Media.DrawingVisual();
@@ -949,7 +949,7 @@ public partial class App : Application
                         dc.DrawImage(SceneFactory.Render(m, new OrbitCamera { Yaw = yaws[y], Pitch = 2, Distance = 0.75, Target = t }, new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, FW, FW),
                             new Rect((f * 3 + y) * FW, g * FW, FW, FW));
                 }
-        var frtb = new System.Windows.Media.Imaging.RenderTargetBitmap(FW * 9, FW * 2, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        var frtb = new System.Windows.Media.Imaging.RenderTargetBitmap(FW * 3 * FaceKinds.All.Length, FW * 2, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
         frtb.Render(fdv);
         SceneFactory.SaveJpeg(frtb, Path.Combine(folder, "real-gesichter.jpg"), 90);
         File.WriteAllText(Path.Combine(folder, "real.txt"), log.ToString());

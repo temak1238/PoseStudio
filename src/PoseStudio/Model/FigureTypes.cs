@@ -112,6 +112,6 @@ public sealed class FigureData
     public ClothingSettings? Clothing { get; set; }
     /// <summary>Sitzblock automatisch unter sitzenden Figuren (ab 0.18).</summary>
     public bool SeatBlock { get; set; } = true;
-    /// <summary>Gesicht der realistischen Figur (ab 0.23): real, none, anime.</summary>
+    /// <summary>Gesicht der realistischen Figur (ab 0.23): real, anime.</summary>
     public string? Face { get; set; }
 }
