@@ -13,6 +13,8 @@ public sealed partial class Mannequin
     private readonly ShadeBrush _topBrush = new(Color.FromRgb(0xF4, 0xF1, 0xEA));
     private readonly ShadeBrush _bottomBrush = new(Color.FromRgb(0x3E, 0x4C, 0x6E));
     private readonly ShadeBrush _shoeBrush = new(Color.FromRgb(0x4A, 0x3A, 0x32));
+    private readonly ShadeBrush _legsBrush = new(Color.FromRgb(0x2B, 0x2B, 0x2E));
+    private readonly ShadeBrush _hatBrush = new(Color.FromRgb(0x5A, 0x4A, 0x3E));
 
     public ClothingSettings Clothing { get; private set; } = new();
 
@@ -28,6 +30,8 @@ public sealed partial class Mannequin
         def(MaterialKind.ClothBottom, _bottomBrush, 0x18);
         def(MaterialKind.Shoes, _shoeBrush, 0x40);
         def(MaterialKind.Seat, _seatBrush, 0x10);
+        def(MaterialKind.ClothLegs, _legsBrush, 0x20);
+        def(MaterialKind.ClothHat, _hatBrush, 0x18);
     }
 
     /// <summary>Kleidung übernehmen. Andere Teile oder Weite bauen neu auf, Farben wirken sofort.</summary>
@@ -36,10 +40,15 @@ public sealed partial class Mannequin
         var n = c.Clone(); n.Clamp();
         bool rebuild = n.Top != Clothing.Top || n.Bottom != Clothing.Bottom || n.Shoes != Clothing.Shoes
                        || Math.Abs(n.Fullness - Clothing.Fullness) > 1e-9;
+        if (Style.IsReal())
+            rebuild = n.RealTop != Clothing.RealTop || n.RealBottom != Clothing.RealBottom || n.RealLegs != Clothing.RealLegs
+                      || n.RealShoes != Clothing.RealShoes || n.RealHat != Clothing.RealHat;
         Clothing = n;
         _topBrush.Color = Parse(n.TopColor, _topBrush.Color);
         _bottomBrush.Color = Parse(n.BottomColor, _bottomBrush.Color);
         _shoeBrush.Color = Parse(n.ShoeColor, _shoeBrush.Color);
+        _legsBrush.Color = Parse(n.LegsColor, _legsBrush.Color);
+        _hatBrush.Color = Parse(n.HatColor, _hatBrush.Color);
         if (rebuild) BuildParts();
         RecomputeDynamics(); // neue Kleidung immer ausrechnen, auch eingefroren
 
@@ -49,7 +58,7 @@ public sealed partial class Mannequin
         }
     }
 
-    private static bool IsCloth(MaterialKind k) => k is MaterialKind.ClothTop or MaterialKind.ClothBottom or MaterialKind.Shoes;
+    private static bool IsCloth(MaterialKind k) => k is MaterialKind.ClothTop or MaterialKind.ClothBottom or MaterialKind.Shoes or MaterialKind.ClothLegs or MaterialKind.ClothHat;
 
     /// <summary>Anliegende Kleidung und den Rock-Ring anlegen (nach dem Körper).</summary>
     private void BuildClothes(BodyBuilder builder)

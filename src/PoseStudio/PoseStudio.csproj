@@ -20,6 +20,9 @@
   <ItemGroup Condition="Exists('Data\makehuman.bin.gz')">
     <EmbeddedResource Include="Data\makehuman.bin.gz" LogicalName="PoseStudio.Data.makehuman.bin.gz" WithCulture="false" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('Data\makehuman-clothes.bin.gz')">
+    <EmbeddedResource Include="Data\makehuman-clothes.bin.gz" LogicalName="PoseStudio.Data.makehuman-clothes.bin.gz" WithCulture="false" />
+  </ItemGroup>
   <ItemGroup Condition="Exists('Data\makehuman-poses.json')">
     <EmbeddedResource Include="Data\makehuman-poses.json" LogicalName="PoseStudio.Data.makehuman-poses.json" WithCulture="false" />
   </ItemGroup>

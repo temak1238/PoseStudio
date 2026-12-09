@@ -222,6 +222,15 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 3 && e.Args[0] == "--mh-clothes")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { File.WriteAllText(e.Args[2] + ".log", MhCloth.Build(e.Args[1], e.Args[2])); }
+            catch (Exception ex) { File.WriteAllText(e.Args[2] + ".log", "FEHLER: " + ex); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--mh-poses")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -236,6 +245,15 @@ public partial class App : Application
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             try { MhPoseTest(e.Args[1], e.Args[2], int.Parse(e.Args[3])); }
             catch (Exception ex) { Directory.CreateDirectory(e.Args[2]); File.WriteAllText(Path.Combine(e.Args[2], "fehler.txt"), ex.ToString()); }
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--real-clothes")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { RealClothesTest(e.Args[1]); }
+            catch (Exception ex) { Directory.CreateDirectory(e.Args[1]); File.WriteAllText(Path.Combine(e.Args[1], "fehler.txt"), ex.ToString()); }
             Shutdown();
             return;
         }
@@ -947,6 +965,51 @@ public partial class App : Application
         var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * 12, (W + 18) * 3, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
         rtb.Render(dv);
         SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"mh-posen-{start:D3}.jpg"), 88);
+    }
+
+    /// <summary>Testmodus --real-clothes: Outfits aus den MakeHuman-Packs an der realistischen Figur (Posen, Ansichten).</summary>
+    private static void RealClothesTest(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var outfits = new (FigureStyle st, string top, string bottom, string legs, string shoes, string hat)[]
+        {
+            (FigureStyle.RealFemale, "toigo_basic_tucked_t-shirt", "toigo_wool_pants", "none", "toigo_ankle_boots_female", "none"),
+            (FigureStyle.RealFemale, "none", "toigo_halter_dress_knee_length", "none", "toigo_ballet_flats", "none"),
+            (FigureStyle.RealFemale, "toigo_camisole_top", "toigo_tiered_mini_skirt", "joepal_crude_high_socks", "cortu_t-bar", "aethelraed_unraed_cloche_hat"),
+            (FigureStyle.RealFemale, "wolgade_female_top_01", "wolgade_female_panties_01", "marco_105_stocking01", "none", "none"),
+            (FigureStyle.RealMale, "namuhekam_male_polo_shirt", "toigo_wool_pants", "none", "toigo_ankle_boots_male", "jujube_newsboy_cap"),
+            (FigureStyle.RealMale, "toigo_fisherman_sweater", "cortu_jeans_shorts", "joepal_crude_low_socks", "toigo_mj_cloth_shoes", "none"),
+        };
+        var poses = new[] { "Neutral stehen (A-Pose)", "Gehen", "Sitzen (Stuhl)" };
+        const int W = 300;
+        var log = new System.Text.StringBuilder();
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            for (int o = 0; o < outfits.Length; o++)
+            {
+                var of = outfits[o];
+                var m = new Mannequin(); m.SetFigure(of.st, false, new Proportions { HeightCm = of.st.IsFemale() ? 168 : 180 });
+                m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                m.SetClothing(new ClothingSettings { RealTop = of.top, RealBottom = of.bottom, RealLegs = of.legs, RealShoes = of.shoes, RealHat = of.hat, TopColor = "#C8D4E8", BottomColor = "#3E4C6E" });
+                long build = sw.ElapsedMilliseconds;
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    m.SetPose(Presets.All.First(p => p.Name == poses[i]).ToPose()); m.GroundToFloor();
+                    if (i == 0) { sw.Restart(); for (int r = 0; r < 5; r++) m.Update(); log.AppendLine($"{of.st} {of.top}/{of.bottom}/{of.legs}/{of.shoes}/{of.hat}: Aufbau {build} ms, Update {sw.ElapsedMilliseconds / 5} ms, Teile {m.WorldMeshes().Count()}"); }
+                    double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
+                    var cam = new OrbitCamera { Yaw = i == 2 ? 35 : 20, Pitch = 6, Distance = 3.6, Target = new P3(m.PelvisWorld.X, (top + bottom) / 2, m.PelvisWorld.Z) };
+                    dc.DrawImage(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = true, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W),
+                        new Rect(i * W, o * W, W, W));
+                }
+                var c2 = new OrbitCamera { Yaw = 0, Pitch = 3, Distance = 1.5, Target = m.PelvisWorld + new V3(0, 0.25, 0) };
+                m.SetPose(Presets.All.First(p => p.Name == poses[0]).ToPose()); m.GroundToFloor();
+                dc.DrawImage(SceneFactory.Render(m, c2, new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W), new Rect(3 * W, o * W, W, W));
+            }
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * 4, W * outfits.Length, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        SceneFactory.SaveJpeg(rtb, Path.Combine(folder, "real-kleidung.jpg"), 88);
+        File.WriteAllText(Path.Combine(folder, "real-kleidung.txt"), log.ToString());
     }
 
     /// <summary>Testmodus --real: realistische Figur (MakeHuman) w/m mit allen Gesichtern, mehrere Posen und Ansichten.</summary>

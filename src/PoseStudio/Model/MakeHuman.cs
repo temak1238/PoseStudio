@@ -28,6 +28,8 @@ internal sealed class MhAsset
     public required byte[] WJ { get; init; }
     public required float[] WW { get; init; }
     public required Dictionary<string, (int[] Idx, float[] D)> Targets { get; init; }
+    /// <summary>Je Punkt der nächste Hautpunkt (Hilfsgeometrie wie „helper-tights“ → Körper; Körperpunkte → sich selbst).</summary>
+    public int[]? Nearest { get; init; }
 
     public int Count => Pos.Length / 3;
 
@@ -38,7 +40,8 @@ internal sealed class MhAsset
         using var s = typeof(MhAsset).Assembly.GetManifestResourceStream(Resource) ?? throw new InvalidOperationException("MakeHuman-Daten fehlen");
         using var gz = new GZipStream(s, CompressionMode.Decompress);
         using var r = new BinaryReader(gz);
-        if (r.ReadString() != "MHPS1") throw new InvalidDataException("MakeHuman-Daten: falsches Format");
+        string magic = r.ReadString();
+        if (magic is not ("MHPS1" or "MHPS2")) throw new InvalidDataException("MakeHuman-Daten: falsches Format");
         float[] F(int n) { var a = new float[n]; for (int i = 0; i < n; i++) a[i] = r.ReadSingle(); return a; }
         int[] I(int n) { var a = new int[n]; for (int i = 0; i < n; i++) a[i] = r.ReadInt32(); return a; }
         int nv = r.ReadInt32(); var pos = F(nv * 3);
@@ -63,7 +66,8 @@ internal sealed class MhAsset
             for (int i = 0; i < n; i++) { idx[i] = r.ReadInt32(); d[i * 3] = r.ReadSingle(); d[i * 3 + 1] = r.ReadSingle(); d[i * 3 + 2] = r.ReadSingle(); }
             targets[name] = (idx, d);
         }
-        return _cache = new MhAsset { Pos = pos, Body = body, EyeL = el, EyeR = er, Joints = joints, Head = head, Tail = tail, WStart = ws, WJ = wj.ToArray(), WW = ww.ToArray(), Targets = targets };
+        int[]? nearest = magic == "MHPS2" ? I(r.ReadInt32()) : null;
+        return _cache = new MhAsset { Pos = pos, Body = body, EyeL = el, EyeR = er, Joints = joints, Head = head, Tail = tail, WStart = ws, WJ = wj.ToArray(), WW = ww.ToArray(), Targets = targets, Nearest = nearest };
     }
 
     // ================================================================= Konverter
@@ -196,7 +200,7 @@ internal sealed class MhAsset
         using (var gz = new GZipStream(fs, CompressionLevel.SmallestSize))
         using (var bw = new BinaryWriter(gz))
         {
-            bw.Write("MHPS1");
+            bw.Write("MHPS2");
             bw.Write(nv); foreach (var p in pos) bw.Write(p);
             foreach (var g in new[] { "body", "helper-l-eye", "helper-r-eye" }) { bw.Write(groups[g].Count); foreach (var i in groups[g]) bw.Write(i); }
             bw.Write(map.Count);
@@ -222,6 +226,22 @@ internal sealed class MhAsset
                 foreach (var (i, d) in t) { bw.Write(i); bw.Write(d.Item1); bw.Write(d.Item2); bw.Write(d.Item3); }
                 log.AppendLine($"Target {name}: {t.Count} Punkte");
             }
+            // nächster Hautpunkt je Punkt (für Kleidung, die an Hilfsgeometrie hängt)
+            var bodySet = groups["body"].Where(v => v >= 0).Distinct().ToArray();
+            var isBody = new bool[nv]; foreach (var v in bodySet) isBody[v] = true;
+            var near = new int[nv];
+            System.Threading.Tasks.Parallel.For(0, nv, i =>
+            {
+                if (isBody[i]) { near[i] = i; return; }
+                double best = double.MaxValue; int bi = i;
+                foreach (var v in bodySet)
+                {
+                    double dx = pos[v * 3] - pos[i * 3], dy = pos[v * 3 + 1] - pos[i * 3 + 1], dz = pos[v * 3 + 2] - pos[i * 3 + 2], d = dx * dx + dy * dy + dz * dz;
+                    if (d < best) { best = d; bi = v; }
+                }
+                near[i] = bi;
+            });
+            bw.Write(nv); foreach (var v in near) bw.Write(v);
         }
         log.AppendLine($"Gelenke {map.Count}, Punkte ohne Gewicht {noWeight} (Hilfsgeometrie), Datei {new FileInfo(outFile).Length / 1024} KB");
         return log.ToString();
@@ -367,6 +387,255 @@ internal static class MhPoses
         File.WriteAllText(outFile, JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = false }));
         log.AppendLine($"Posen {list.Count}, davon CC-BY {list.Count(e => e.License == "CC-BY")}; Datei {new FileInfo(outFile).Length / 1024} KB");
         foreach (var g in list.GroupBy(e => e.Category)) log.AppendLine($"{g.Key}: {g.Count()}");
+        return log.ToString();
+    }
+}
+
+/// <summary>Kleidung aus den MakeHuman-Asset-Packs (.mhclo): jeder Punkt hängt an 1 oder 3 Punkten des Grundkörpers
+/// (Gewichte + Versatz, der mit den Körpermaßen skaliert wird). Daraus folgt sie Geschlecht, Brust und Pose automatisch;
+/// verdeckte Körperpunkte (delete_verts) werden ausgeblendet. Datei Data\makehuman-clothes.bin.gz (Testmodus --mh-clothes).</summary>
+internal sealed class MhCloth
+{
+    public const string Resource = "PoseStudio.Data.makehuman-clothes.bin.gz";
+    public static readonly (string Id, string Name)[] Slots = { ("top", "Oberteil"), ("bottom", "Unterteil"), ("legs", "Beine"), ("shoes", "Schuhe"), ("hat", "Kopf") };
+
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public required string Slot { get; init; }
+    public required string Author { get; init; }
+    public int ZDepth { get; init; }
+    /// <summary>Je Punkt 3 Körperpunkte (bei nur einem: alle gleich), 3 Gewichte, 3 Versatz (Dezimeter, vor Skalierung).</summary>
+    public required int[] Ref { get; init; }
+    public required float[] W { get; init; }
+    public required float[] Off { get; init; }
+    /// <summary>Skalierung je Achse: zwei Körperpunkte und ihr Abstand im Grundkörper.</summary>
+    public required (int A, int B, float D)[] Scale { get; init; }
+    public required int[] Faces { get; init; }   // je 4, Dreieck mit -1
+    public required int[] Delete { get; init; }
+    public int Count => Ref.Length / 3;
+
+    private static List<MhCloth>? _all;
+    public static IReadOnlyList<MhCloth> All
+    {
+        get
+        {
+            if (_all != null) return _all;
+            var list = new List<MhCloth>();
+            using var s = typeof(MhCloth).Assembly.GetManifestResourceStream(Resource);
+            if (s != null)
+            {
+                using var gz = new GZipStream(s, CompressionMode.Decompress);
+                using var r = new BinaryReader(gz);
+                if (r.ReadString() != "MHCL1") throw new InvalidDataException("Kleidungsdaten: falsches Format");
+                int n = r.ReadInt32();
+                for (int k = 0; k < n; k++)
+                {
+                    string id = r.ReadString(), name = r.ReadString(), slot = r.ReadString(), author = r.ReadString(); int z = r.ReadInt32();
+                    int nv = r.ReadInt32();
+                    var refs = new int[nv * 3]; var w = new float[nv * 3]; var off = new float[nv * 3];
+                    for (int i = 0; i < nv * 3; i++) refs[i] = r.ReadInt32();
+                    for (int i = 0; i < nv * 3; i++) w[i] = r.ReadSingle();
+                    for (int i = 0; i < nv * 3; i++) off[i] = r.ReadSingle();
+                    var sc = new (int, int, float)[3];
+                    for (int i = 0; i < 3; i++) sc[i] = (r.ReadInt32(), r.ReadInt32(), r.ReadSingle());
+                    var faces = new int[r.ReadInt32()]; for (int i = 0; i < faces.Length; i++) faces[i] = r.ReadInt32();
+                    var del = new int[r.ReadInt32()]; for (int i = 0; i < del.Length; i++) del[i] = r.ReadInt32();
+                    list.Add(new MhCloth { Id = id, Name = name, Slot = slot, Author = author, ZDepth = z, Ref = refs, W = w, Off = off, Scale = sc, Faces = faces, Delete = del });
+                }
+            }
+            return _all = list;
+        }
+    }
+
+    public static MhCloth? Find(string? id) => id == null ? null : All.FirstOrDefault(c => c.Id == id);
+
+    // ================================================================= Konverter
+
+    /// <summary>Deutsche Namen (sonst aus der Kennung abgeleitet).</summary>
+    private static readonly Dictionary<string, string> Names = new()
+    {
+        ["aethelraed_flapper_dress"] = "Charleston-Kleid",
+        ["mindfront_kimono"] = "Kimono",
+        ["toigo_bodice_dress_with_lace_ruffle_skirt"] = "Kleid mit Spitzenrüschen",
+        ["toigo_camisole_dress_with_full_skirt"] = "Trägerkleid, weiter Rock",
+        ["toigo_cut_out_dress"] = "Cut-out-Kleid",
+        ["toigo_dress_with_tiered_skirt"] = "Kleid mit Stufenrock",
+        ["toigo_halter_dress_knee_length"] = "Neckholder-Kleid, knielang",
+        ["toigo_halter_dress_midi"] = "Neckholder-Kleid, midi",
+        ["toigo_halter_dress_with_fluted_skirt"] = "Neckholder-Kleid, Glockenrock",
+        ["toigo_keyhole_neck_dress"] = "Kleid mit Schlüssellochausschnitt",
+        ["toigo_shift_dress"] = "Etuikleid",
+        ["toigo_strapless_ruffle_top_dress"] = "Trägerloses Rüschenkleid",
+        ["wdg_mycenaean_tunic"] = "Tunika (antik)",
+        ["cortu_jeans_shorts"] = "Jeans-Shorts",
+        ["toigo_harem_pants"] = "Haremshose",
+        ["toigo_wool_pants"] = "Stoffhose",
+        ["frankyaye_mini_skirt_01"] = "Minirock 1",
+        ["frankyaye_mini_skirt_02"] = "Minirock 2",
+        ["toigo_long_full_skirt"] = "Langer weiter Rock",
+        ["toigo_skirt_with_lace_ruffle"] = "Rock mit Spitzenrüsche",
+        ["toigo_tiered_mini_skirt"] = "Stufen-Minirock",
+        ["toigo_tiered_skirt"] = "Stufenrock",
+        ["wolgade_female_panties_01"] = "Slip",
+        ["aethelraed_unraed_cloche_hat"] = "Glockenhut",
+        ["grinsegold_uncle_joshis_hat"] = "Filzhut",
+        ["joepal_xmas_cap"] = "Weihnachtsmütze",
+        ["jujube_newsboy_cap"] = "Schiebermütze",
+        ["elvs_crude_t-shirt_male"] = "T-Shirt (Mann)",
+        ["joepal_crude_t-shirt_female"] = "T-Shirt (Frau)",
+        ["namuhekam_male_polo_shirt"] = "Poloshirt",
+        ["skalldyrssuppe_tube_top_funky_colors"] = "Bandeau-Top",
+        ["toigo_basic_tucked_t-shirt"] = "T-Shirt, eingesteckt",
+        ["toigo_bodice-style_top"] = "Mieder-Top",
+        ["toigo_camisole_top"] = "Trägertop",
+        ["toigo_fisherman_sweater"] = "Strickpullover",
+        ["toigo_keyhole_tank_top"] = "Tanktop mit Schlüsselloch",
+        ["toigo_turtleneck_halter_top"] = "Rollkragen-Neckholder",
+        ["wolgade_female_top_01"] = "Bustier",
+        ["cortu_floppy_overknee_shoes"] = "Overknee-Stiefel, weich",
+        ["cortu_t-bar"] = "Riemchenschuhe",
+        ["culturalibre_hero_boots_1"] = "Heldenstiefel 1",
+        ["culturalibre_hero_boots_2"] = "Heldenstiefel 2",
+        ["culturalibre_hero_boots_3"] = "Heldenstiefel 3",
+        ["culturalibre_hero_boots_4"] = "Heldenstiefel 4",
+        ["culturalibre_hero_boots_5"] = "Heldenstiefel 5",
+        ["culturalibre_heroine_boots_1"] = "Heldinnenstiefel 1",
+        ["culturalibre_heroine_boots_2"] = "Heldinnenstiefel 2",
+        ["culturalibre_heroine_boots_3"] = "Heldinnenstiefel 3",
+        ["scailman_gogo_platform_boots"] = "Plateau-Gogo-Stiefel",
+        ["toigo_ankle_boots_female"] = "Stiefeletten (Frau)",
+        ["toigo_ankle_boots_male"] = "Stiefeletten (Mann)",
+        ["toigo_ballet_flats_with_bows"] = "Ballerinas mit Schleife",
+        ["toigo_ballet_flats_with_flowers"] = "Ballerinas mit Blüte",
+        ["toigo_ballet_flats"] = "Ballerinas",
+        ["toigo_mj_cloth_shoes"] = "Stoffschuhe (Spangen)",
+        ["kwnet_at_pantyhose01"] = "Strumpfhose",
+        ["marco_105_stocking01"] = "Halterlose Strümpfe 1",
+        ["marco_105_stocking02"] = "Halterlose Strümpfe 2",
+        ["joepal_crude_high_socks"] = "Kniestrümpfe",
+        ["joepal_crude_low_socks"] = "Socken",
+        ["toigo_lace_frill_socks"] = "Rüschensöckchen",
+        ["toigo_leg_warmer_socks"] = "Stulpen",
+    };
+
+    private static readonly HashSet<string> Skip = new()
+    {
+        "jujube_bag_on_head", "toigo_maga_hat", "culturalibre_heroine_boots_4",          // unpassend bzw. CC-BY
+        "grinsegold_female_pirate_boots", "toigo_flats", "toigo_stiletto_booties", "culturalibre_male_boots", // sehr viele Punkte
+        "scailman_semitransparent_water_boots", "cortu_cargo_pants", // durchsichtig bzw. mit Textur-Löchern
+    };
+
+    private static string SlotOf(string pack, string id) => pack switch
+    {
+        "shirts01" => "top",
+        "pants01" or "skirts01" or "dress01" => "bottom",
+        "shoes01" => "shoes",
+        "hats01" => "hat",
+        _ when id.Contains("top") => "top",
+        _ when id.Contains("panties") || id.Contains("thong") => "bottom",
+        _ when id.Contains("stocking") || id.Contains("sock") || id.Contains("pantyhose") || id.Contains("warmer") => "legs",
+        _ => ""
+    };
+
+    /// <summary>Testmodus --mh-clothes packs-ordner ziel.</summary>
+    public static string Build(string packs, string outFile)
+    {
+        var log = new System.Text.StringBuilder();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var items = new List<(string id, string name, string slot, string author, int z, List<int> refs, List<float> w, List<float> off, (int, int, float)[] sc, List<int> faces, List<int> del)>();
+        var packLic = new Dictionary<string, string>();
+        foreach (var json in Directory.GetFiles(packs, "*.json", SearchOption.AllDirectories))
+            using (var doc = JsonDocument.Parse(File.ReadAllText(json)))
+                foreach (var p in doc.RootElement.EnumerateObject())
+                    if (p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("license", out var l)) packLic[p.Name] = l.GetString() ?? "";
+        foreach (var file in Directory.GetFiles(packs, "*.mhclo", SearchOption.AllDirectories).OrderBy(f => f))
+        {
+            string id = Path.GetFileNameWithoutExtension(file);
+            string pack = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(file)))!)!;
+            if (Skip.Contains(id) || id.Contains("fishnet") || id.Contains("armsleeve")) continue;
+            string slot = SlotOf(pack, id);
+            if (slot == "") { log.AppendLine($"übersprungen (kein Bereich): {id}"); continue; }
+            var lines = File.ReadAllLines(file);
+            // Lizenz: maßgeblich sind die Pack-Metadaten (Asset-Repository, „shared under CC0“); der Dateikopf enthält oft nur die
+            // Vorgabe des Werkzeugs (AGPL3). Stücke, deren Datei ausdrücklich CC BY nennt, bleiben vorsichtshalber draußen.
+            string head = lines.FirstOrDefault(l => l.StartsWith("# license"))?[9..].Trim().TrimStart(':').Trim() ?? "";
+            string lic = packLic.TryGetValue(id, out var pl) ? pl : head;
+            if (lic.Replace("-", "").ToUpperInvariant() != "CC0" || head.ToUpperInvariant().StartsWith("CC BY") || head.ToUpperInvariant().StartsWith("CC-BY"))
+            { log.AppendLine($"übersprungen (Lizenz Pack {lic}, Datei {head}): {id}"); continue; }
+            string author = lines.FirstOrDefault(l => l.StartsWith("# author"))?[8..].Trim() ?? id.Split('_')[0];
+            string obj = lines.First(l => l.StartsWith("obj_file"))[8..].Trim();
+            int z = int.TryParse(lines.FirstOrDefault(l => l.StartsWith("z_depth"))?[7..].Trim(), out var zz) ? zz : 50;
+            var sc = new (int, int, float)[3];
+            foreach (var (key, ax) in new[] { ("x_scale", 0), ("y_scale", 1), ("z_scale", 2) })
+            {
+                var t = lines.FirstOrDefault(l => l.StartsWith(key))?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                sc[ax] = t != null ? (int.Parse(t[1]), int.Parse(t[2]), float.Parse(t[3], inv)) : (0, 0, 0f);
+            }
+            var refs = new List<int>(); var w = new List<float>(); var off = new List<float>(); var del = new List<int>();
+            string mode = "";
+            foreach (var raw in lines)
+            {
+                var l = raw.Trim();
+                if (l.StartsWith("verts")) { mode = "v"; continue; }
+                if (l.StartsWith("delete_verts")) { mode = "d"; continue; }
+                if (l == "" || l.StartsWith('#')) continue;
+                if (char.IsLetter(l[0])) { mode = ""; continue; }
+                var t = l.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (mode == "v")
+                {
+                    if (t.Length >= 9)
+                    {
+                        for (int k = 0; k < 3; k++) refs.Add(int.Parse(t[k]));
+                        for (int k = 3; k < 6; k++) w.Add(float.Parse(t[k], inv));
+                        for (int k = 6; k < 9; k++) off.Add(float.Parse(t[k], inv));
+                    }
+                    else { int v = int.Parse(t[0]); refs.AddRange(new[] { v, v, v }); w.AddRange(new[] { 1f, 0f, 0f }); off.AddRange(new[] { 0f, 0f, 0f }); }
+                }
+                else if (mode == "d")
+                {
+                    for (int k = 0; k < t.Length; k++)
+                        if (k + 2 < t.Length && t[k + 1] == "-") { int a = int.Parse(t[k]), b = int.Parse(t[k + 2]); for (int v = a; v <= b; v++) del.Add(v); k += 2; }
+                        else if (t[k] != "-") del.Add(int.Parse(t[k]));
+                }
+            }
+            // Flächen aus der OBJ-Datei (Punktreihenfolge = verts der mhclo)
+            var faces = new List<int>(); int objVerts = 0;
+            foreach (var l in File.ReadLines(Path.Combine(Path.GetDirectoryName(file)!, obj)))
+            {
+                if (l.StartsWith("v ")) objVerts++;
+                else if (l.StartsWith("f "))
+                {
+                    var idx = l[2..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(x => int.Parse(x.Split('/')[0]) - 1).ToList();
+                    for (int k = 1; k + 1 < idx.Count; k += 2)   // Vielecke als Fächer aus Vierecken/Dreiecken
+                    {
+                        if (k + 2 < idx.Count) faces.AddRange(new[] { idx[0], idx[k], idx[k + 1], idx[k + 2] });
+                        else faces.AddRange(new[] { idx[0], idx[k], idx[k + 1], -1 });
+                    }
+                }
+            }
+            if (objVerts != refs.Count / 3) { log.AppendLine($"übersprungen (OBJ {objVerts} ≠ mhclo {refs.Count / 3}): {id}"); continue; }
+            string name = Names.TryGetValue(id, out var de) ? de : char.ToUpper(id[(id.IndexOf('_') + 1)..][0]) + id[(id.IndexOf('_') + 2)..].Replace('_', ' ').Replace('-', ' ');
+            items.Add((id, name, slot, author, z, refs, w, off, sc, faces, del));
+        }
+        using (var fs = File.Create(outFile))
+        using (var gz = new GZipStream(fs, CompressionLevel.SmallestSize))
+        using (var bw = new BinaryWriter(gz))
+        {
+            bw.Write("MHCL1"); bw.Write(items.Count);
+            foreach (var it in items)
+            {
+                bw.Write(it.id); bw.Write(it.name); bw.Write(it.slot); bw.Write(it.author); bw.Write(it.z);
+                bw.Write(it.refs.Count / 3);
+                foreach (var v in it.refs) bw.Write(v);
+                foreach (var v in it.w) bw.Write(v);
+                foreach (var v in it.off) bw.Write(v);
+                foreach (var (a, b, d) in it.sc) { bw.Write(a); bw.Write(b); bw.Write(d); }
+                bw.Write(it.faces.Count); foreach (var v in it.faces) bw.Write(v);
+                bw.Write(it.del.Count); foreach (var v in it.del) bw.Write(v);
+            }
+        }
+        foreach (var g in items.GroupBy(i => i.slot)) log.AppendLine($"{g.Key}: {g.Count()} – " + string.Join(", ", g.Select(i => i.name)));
+        log.AppendLine($"Stücke {items.Count}, Punkte {items.Sum(i => i.refs.Count / 3)}, Datei {new FileInfo(outFile).Length / 1024} KB");
         return log.ToString();
     }
 }

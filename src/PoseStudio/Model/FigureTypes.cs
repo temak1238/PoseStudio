@@ -48,7 +48,11 @@ public enum MaterialKind
     /// <summary>Sitzblock.</summary>
     Seat,
     /// <summary>Nähte des glatten Stils (etwas dunkler als die Körperfarbe).</summary>
-    Seam
+    Seam,
+    /// <summary>Strümpfe, Socken (realistische Figur).</summary>
+    ClothLegs,
+    /// <summary>Hut, Mütze (realistische Figur).</summary>
+    ClothHat
 }
 
 /// <summary>Körperproportionen. Prozentwerte: 100 = Standard.</summary>

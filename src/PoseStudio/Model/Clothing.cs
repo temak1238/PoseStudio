@@ -13,6 +13,15 @@ public sealed class ClothingSettings
     /// <summary>Weite von Röcken und Kleidern in % (50 = eng, 100 = A-Linie, 200 = Tellerrock).</summary>
     public double Fullness { get; set; } = 100;
 
+    // ---- Realistische Figur: Kleidung aus den MakeHuman-Asset-Packs (Id = Name des Stücks, "none" = nichts)
+    public string RealTop { get; set; } = "none";
+    public string RealBottom { get; set; } = "none";
+    public string RealLegs { get; set; } = "none";
+    public string RealShoes { get; set; } = "none";
+    public string RealHat { get; set; } = "none";
+    public string LegsColor { get; set; } = "#2B2B2E";
+    public string HatColor { get; set; } = "#5A4A3E";
+
     public ClothingSettings Clone() => (ClothingSettings)MemberwiseClone();
 
     public void Clamp()

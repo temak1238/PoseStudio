@@ -163,42 +163,122 @@ public sealed partial class Mannequin
             if (nrm[i].LengthSquared > 0) nrm[i].Normalize();
         }
 
-        // Dreiecke nach überwiegendem Gelenk auf Teile verteilen
-        var byJoint = new Dictionary<int, List<int>>();
-        for (int t = 0; t < tris.Count; t += 3)
+        // Dreiecke nach überwiegendem Gelenk auf Teile verteilen (Körper und Kleidung)
+        Dictionary<int, List<int>> AddSkinned(Point3D[] P, Vector3D[] N, (int J, double W)[][] Wt, List<int> T, MaterialKind kind)
         {
-            var sum = new Dictionary<int, double>();
-            for (int k = 0; k < 3; k++) foreach (var (jj, w) in weights[tris[t + k]]) sum[jj] = (sum.TryGetValue(jj, out var o) ? o : 0) + w;
-            int best = sum.Count == 0 ? jIdx["pelvis"] : sum.MaxBy(kv => kv.Value).Key;
-            if (!byJoint.TryGetValue(best, out var l)) byJoint[best] = l = new List<int>();
-            l.AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
-        }
-        foreach (var (jj, l) in byJoint)
-        {
-            var map = new Dictionary<int, int>(); var mesh = new MeshGeometry3D(); var src = new List<int>();
-            foreach (var v in l)
+            var byJ = new Dictionary<int, List<int>>();
+            for (int t = 0; t < T.Count; t += 3)
             {
-                if (!map.TryGetValue(v, out var nv)) { map[v] = nv = mesh.Positions.Count; mesh.Positions.Add(pos[v]); mesh.Normals.Add(nrm[v]); src.Add(v); }
-                mesh.TriangleIndices.Add(nv);
+                var sum = new Dictionary<int, double>();
+                for (int k = 0; k < 3; k++) foreach (var (jj, w) in Wt[T[t + k]]) sum[jj] = (sum.TryGetValue(jj, out var o) ? o : 0) + w;
+                int best = sum.Count == 0 ? jIdx["pelvis"] : sum.MaxBy(kv => kv.Value).Key;
+                if (!byJ.TryGetValue(best, out var l)) byJ[best] = l = new List<int>();
+                l.AddRange(new[] { T[t], T[t + 1], T[t + 2] });
             }
-            var part = AddPart(a.Joints[jj], mesh, MaterialKind.Body);
-            // + 2 Hilfspunkte (Eigenschatten) – wie Punkt 0
-            int cnt = part.LocalPos.Length;
-            var gj = new Joint[cnt * 4]; var gw = new double[cnt * 4]; var gp = new Point3D[cnt * 4]; var gn = new Vector3D[cnt * 4];
-            for (int i = 0; i < cnt; i++)
+            foreach (var (jj, l) in byJ)
             {
-                int v = src[i < src.Count ? i : 0];
-                var ws = weights[v].Length > 0 ? weights[v] : new (int J, double W)[] { (jj, 1.0) };
-                for (int k = 0; k < ws.Length && k < 4; k++)
+                var map = new Dictionary<int, int>(); var mesh = new MeshGeometry3D(); var src = new List<int>();
+                foreach (var v in l)
                 {
-                    var jt = jointOf[ws[k].J];
-                    var bi = bindInv[jt.Id];
-                    gj[i * 4 + k] = jt; gw[i * 4 + k] = ws[k].W;
-                    gp[i * 4 + k] = bi.Transform(pos[v]); gn[i * 4 + k] = bi.Transform(nrm[v]);
+                    if (!map.TryGetValue(v, out var nv)) { map[v] = nv = mesh.Positions.Count; mesh.Positions.Add(P[v]); mesh.Normals.Add(N[v]); src.Add(v); }
+                    mesh.TriangleIndices.Add(nv);
                 }
+                var part = AddPart(a.Joints[jj], mesh, kind);
+                if (kind != MaterialKind.Body) part.Model.BackMaterial = _mats[kind]; // Kleidung beidseitig (Flächen teils umgekehrt, Innenseiten)
+                // + 2 Hilfspunkte (Eigenschatten) – wie Punkt 0
+                int cnt = part.LocalPos.Length;
+                var gj = new Joint[cnt * 4]; var gw = new double[cnt * 4]; var gp = new Point3D[cnt * 4]; var gn = new Vector3D[cnt * 4];
+                for (int i = 0; i < cnt; i++)
+                {
+                    int v = src[i < src.Count ? i : 0];
+                    var ws = Wt[v].Length > 0 ? Wt[v] : new (int J, double W)[] { (jj, 1.0) };
+                    for (int k = 0; k < ws.Length && k < 4; k++)
+                    {
+                        var jt = jointOf[ws[k].J];
+                        var bi = bindInv[jt.Id];
+                        gj[i * 4 + k] = jt; gw[i * 4 + k] = ws[k].W;
+                        gp[i * 4 + k] = bi.Transform(P[v]); gn[i * 4 + k] = bi.Transform(N[v]);
+                    }
+                }
+                part.Gen = new GenSkin { J = gj, W = gw, P = gp, N = gn };
+                ((MatrixTransform3D)part.Model.Transform).Matrix = Matrix3D.Identity;
             }
-            part.Gen = new GenSkin { J = gj, W = gw, P = gp, N = gn };
-            ((MatrixTransform3D)part.Model.Transform).Matrix = Matrix3D.Identity;
+            return byJ;
+        }
+
+        // Kleidung (MakeHuman-Asset-Packs): verdeckte Körperpunkte ausblenden
+        var clothes = ClothesOf().ToList();
+        if (clothes.Count > 0)
+        {
+            var hidden = new HashSet<int>(clothes.SelectMany(c => c.Cloth.Delete));
+            var keep = new List<int>(tris.Count);
+            for (int t = 0; t < tris.Count; t += 3)
+                if (!hidden.Contains(tris[t]) && !hidden.Contains(tris[t + 1]) && !hidden.Contains(tris[t + 2])) keep.AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
+            tris = keep;
+        }
+        var zs = clothes.Select(c => c.Cloth.ZDepth).Distinct().OrderBy(z => z).ToList();
+        var prepared = clothes.Select(c => (Geo: PrepareCloth(c.Cloth, zs.IndexOf(c.Cloth.ZDepth)), c.Kind)).ToList();
+        if (clothes.Count > 0)
+        {
+            // Haut unter der Kleidung etwas nach innen legen (sonst sticht sie an engen Stellen durch); am Rand weniger
+            var under = new HashSet<int>();
+            foreach (var (c, _) in clothes)
+                for (int i = 0; i < c.Ref.Length; i++) if (c.W[i] > 0.05f) under.Add(a.Nearest != null ? a.Nearest[c.Ref[i]] : c.Ref[i]);
+            var edge = new HashSet<int>();
+            for (int t = 0; t < tris.Count; t += 3)
+                for (int k = 0; k < 3; k++)
+                {
+                    int u = tris[t + k], v = tris[t + (k + 1) % 3];
+                    if (under.Contains(u) != under.Contains(v)) { edge.Add(u); edge.Add(v); }
+                }
+            foreach (var v in under) pos[v] -= nrm[v] * (edge.Contains(v) ? 0.0012 : 0.003);
+        }
+        var byJoint = AddSkinned(pos, nrm, weights, tris, MaterialKind.Body);
+        foreach (var (geo, kind) in prepared) AddSkinned(geo.P, geo.N, geo.Wt, geo.T, kind);
+
+        (Point3D[] P, Vector3D[] N, (int J, double W)[][] Wt, List<int> T) PrepareCloth(MhCloth c, int layer)
+        {
+            int cn = c.Count;
+            var P = new Point3D[cn]; var Wt = new (int J, double W)[cn][];
+            var s3 = new double[3];
+            for (int ax = 0; ax < 3; ax++)
+            {
+                var (ia, ib, d) = c.Scale[ax];
+                if (d <= 0) { s3[ax] = 1; continue; }
+                var pa = pos[ia]; var pb = pos[ib];
+                double dist = ax == 0 ? Math.Abs(pa.X - pb.X) : ax == 1 ? Math.Abs(pa.Y - pb.Y) : Math.Abs(pa.Z - pb.Z);
+                s3[ax] = dist / (d * 0.1);
+            }
+            for (int i = 0; i < cn; i++)
+            {
+                var acc = new Vector3D(); var wsum = new Dictionary<int, double>();
+                for (int k = 0; k < 3; k++)
+                {
+                    int r = c.Ref[i * 3 + k]; double w = c.W[i * 3 + k];
+                    if (w == 0) continue;
+                    acc += (Vector3D)pos[r] * w;
+                    foreach (var (jj, ww) in weights[r]) wsum[jj] = (wsum.TryGetValue(jj, out var o) ? o : 0) + ww * w;
+                }
+                acc += new Vector3D(c.Off[i * 3] * 0.1 * s3[0], c.Off[i * 3 + 1] * 0.1 * s3[1], c.Off[i * 3 + 2] * 0.1 * s3[2]);
+                P[i] = (Point3D)acc;
+                var top = wsum.OrderByDescending(kv => kv.Value).Take(4).ToList(); double sw = top.Sum(kv => kv.Value);
+                Wt[i] = top.Select(kv => (kv.Key, kv.Value / sw)).ToArray();
+            }
+            var T = new List<int>();
+            for (int f = 0; f < c.Faces.Length; f += 4)
+            {
+                T.AddRange(new[] { c.Faces[f], c.Faces[f + 1], c.Faces[f + 2] });
+                if (c.Faces[f + 3] >= 0) T.AddRange(new[] { c.Faces[f], c.Faces[f + 2], c.Faces[f + 3] });
+            }
+            var N = new Vector3D[cn];
+            for (int t = 0; t < T.Count; t += 3)
+            {
+                var p0 = P[T[t]];
+                var fn = Vector3D.CrossProduct(P[T[t + 1]] - p0, P[T[t + 2]] - p0);
+                N[T[t]] += fn; N[T[t + 1]] += fn; N[T[t + 2]] += fn;
+            }
+            for (int i = 0; i < cn; i++) { if (N[i].LengthSquared > 0) N[i].Normalize(); P[i] += N[i] * (0.0007 * layer); } // Lagen leicht übereinander
+            return (P, N, Wt, T);
         }
 
         // Kopf-System: Augen, Anime-Gesicht, Nase, Kopfhaut
@@ -340,6 +420,14 @@ public sealed partial class Mannequin
         }
         double my = (eyeC[1].Y + eyeC[-1].Y) / 2 - 0.047;
         AddPart("head", face.Arc(0, my, 0.0085, 0.0035, 200, 340, 0.0013, 0.0008, 0.0008), MaterialKind.Mouth, true);
+    }
+
+    /// <summary>Gewählte MakeHuman-Kleidung mit Material je Bereich.</summary>
+    private IEnumerable<(MhCloth Cloth, MaterialKind Kind)> ClothesOf()
+    {
+        foreach (var (id, kind) in new[] { (Clothing.RealBottom, MaterialKind.ClothBottom), (Clothing.RealLegs, MaterialKind.ClothLegs), (Clothing.RealShoes, MaterialKind.Shoes),
+                     (Clothing.RealTop, MaterialKind.ClothTop), (Clothing.RealHat, MaterialKind.ClothHat) })
+            if (MhCloth.Find(id) is { } c) yield return (c, kind);
     }
 
     /// <summary>Nur die Drehung einer Matrix (ohne Verschiebung und Skalierung).</summary>

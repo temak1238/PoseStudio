@@ -151,14 +151,26 @@
                                         <TextBlock Text="Schuhe" Width="62" VerticalAlignment="Center" />
                                         <ComboBox x:Name="ShoeCombo" SelectionChanged="Clothing_Changed" />
                                     </DockPanel>
+                                    <DockPanel x:Name="LegsRow" Margin="0,2" Visibility="Collapsed">
+                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="legs" Click="PickClothColor_Click" ToolTip="Farbe von Strümpfen und Socken" />
+                                        <Border x:Name="LegsSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
+                                        <TextBlock Text="Beine" Width="62" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="LegsCombo" SelectionChanged="Clothing_Changed" />
+                                    </DockPanel>
+                                    <DockPanel x:Name="HatRow" Margin="0,2" Visibility="Collapsed">
+                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="hat" Click="PickClothColor_Click" ToolTip="Farbe von Hut oder Mütze" />
+                                        <Border x:Name="HatSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
+                                        <TextBlock Text="Kopf" Width="62" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="HatCombo" SelectionChanged="Clothing_Changed" />
+                                    </DockPanel>
                                     <ItemsControl x:Name="ClothItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                                    <UniformGrid Columns="4" Margin="0,2">
-                                        <Button Content="Kleid" Click="Outfit_Click" Tag="none,kleid,schuhe" ToolTip="Ärmelloses Kleid, knielang" />
-                                        <Button Content="Schuluniform" Click="Outfit_Click" Tag="tshirt,minirock,socken" ToolTip="T-Shirt, Minirock, Kniestrümpfe" />
-                                        <Button Content="Freizeit" Click="Outfit_Click" Tag="langarm,hose,schuhe" ToolTip="Langarm-Shirt, lange Hose, Schuhe" />
+                                    <UniformGrid x:Name="OutfitGrid" Columns="4" Margin="0,2">
+                                        <Button x:Name="OutfitDress" Content="Kleid" Click="Outfit_Click" Tag="none,kleid,schuhe" ToolTip="Ärmelloses Kleid, knielang" />
+                                        <Button x:Name="OutfitSchool" Content="Schuluniform" Click="Outfit_Click" Tag="tshirt,minirock,socken" ToolTip="T-Shirt, Minirock, Kniestrümpfe" />
+                                        <Button x:Name="OutfitCasual" Content="Freizeit" Click="Outfit_Click" Tag="langarm,hose,schuhe" ToolTip="Langarm-Shirt, lange Hose, Schuhe" />
                                         <Button Content="Ohne" Click="Outfit_Click" Tag="none,none,none" ToolTip="Keine Kleidung" />
                                     </UniformGrid>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                    <TextBlock x:Name="ClothInfo" FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
                                                Text="Röcke und Kleider fallen mit der Schwerkraft und reagieren auf Wind und Schwung (Regler unter „Frisur und Wind“). Beim Kleid bestimmt das Oberteil Ausschnitt und Ärmel, die Farbe kommt vom Unterteil." />
                                 </StackPanel>
                             </Expander>

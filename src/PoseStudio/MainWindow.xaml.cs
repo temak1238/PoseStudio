@@ -297,6 +297,9 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             var fd = _figure.GetFigure();
             FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealFemale);
             FaceCombo.SelectedIndex = Array.FindIndex(FaceKinds.All, f => f.Id == FaceKinds.Anime);
+            int Ix(string slot, string id) => RealIndex(slot, id);
+            TopCombo.SelectedIndex = Ix("top", "toigo_camisole_top"); BottomCombo.SelectedIndex = Ix("bottom", "toigo_tiered_mini_skirt");
+            LegsCombo.SelectedIndex = Ix("legs", "joepal_crude_high_socks"); ShoeCombo.SelectedIndex = Ix("shoes", "cortu_t-bar");
             await Task.Delay(1500);
             SaveWindowShot(this, Path.Combine(dir, tag + "-real.png"));
             ShowFigure(fd);
@@ -942,14 +945,64 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _clothAxes.Add(new AxisViewModel("Weite Rock/Kleid (%)", 40, 220, () => _clothes.Fullness, v => { _clothes.Fullness = v; ClothesChanged(); }));
     }
 
+    /// <summary>Kleidungslisten passend zum Stil: eigene Kleidung oder die aus den MakeHuman-Asset-Packs (realistische Figur).</summary>
+    private bool _realClothes;
+    private readonly Dictionary<string, List<string>> _realIds = new();
+
+    private void SetClothLists(bool real)
+    {
+        if (_realClothes == real && TopCombo.ItemsSource != null) return;
+        _realClothes = real;
+        _suppressClothes = true;
+        if (real)
+        {
+            List<string> L(string slot)
+            {
+                var items = MhCloth.All.Where(c => c.Slot == slot).OrderBy(c => c.Name).ToList();
+                _realIds[slot] = new[] { "none" }.Concat(items.Select(c => c.Id)).ToList();
+                return new[] { "Keins" }.Concat(items.Select(c => c.Name)).ToList();
+            }
+            TopCombo.ItemsSource = L("top"); BottomCombo.ItemsSource = L("bottom"); ShoeCombo.ItemsSource = L("shoes");
+            LegsCombo.ItemsSource = L("legs"); HatCombo.ItemsSource = L("hat");
+        }
+        else
+        {
+            TopCombo.ItemsSource = TopDef.All.Select(t => t.Name).ToList();
+            BottomCombo.ItemsSource = BottomDef.All.Select(b => b.Name).ToList();
+            ShoeCombo.ItemsSource = ShoeDef.All.Select(s => s.Name).ToList();
+        }
+        var vis = real ? Visibility.Visible : Visibility.Collapsed;
+        LegsRow.Visibility = HatRow.Visibility = vis;
+        ClothItems.Visibility = OutfitDress.Visibility = OutfitSchool.Visibility = OutfitCasual.Visibility = real ? Visibility.Collapsed : Visibility.Visible;
+        ClothInfo.Text = real
+            ? "Kleidung aus den MakeHuman-Asset-Packs (CC0): passt sich Körper und Pose an. Röcke und Kleider folgen den Beinen (kein fallender Stoff)."
+            : "Röcke und Kleider fallen mit der Schwerkraft und reagieren auf Wind und Schwung (Regler unter „Frisur und Wind“). Beim Kleid bestimmt das Oberteil Ausschnitt und Ärmel, die Farbe kommt vom Unterteil.";
+        _suppressClothes = false;
+        ShowClothing(_clothes);
+    }
+
+    private int RealIndex(string slot, string id) => _realIds.TryGetValue(slot, out var l) ? Math.Max(0, l.IndexOf(id)) : 0;
+    private string RealId(string slot, int index) => _realIds.TryGetValue(slot, out var l) && index >= 0 && index < l.Count ? l[index] : "none";
+
     private void ShowClothing(ClothingSettings? c)
     {
         _clothes = c?.Clone() ?? new ClothingSettings();
         _clothes.Clamp();
         _suppressClothes = true;
-        TopCombo.SelectedIndex = Math.Max(0, TopDef.All.ToList().FindIndex(t => t.Id == _clothes.Top));
-        BottomCombo.SelectedIndex = Math.Max(0, BottomDef.All.ToList().FindIndex(b => b.Id == _clothes.Bottom));
-        ShoeCombo.SelectedIndex = Math.Max(0, ShoeDef.All.ToList().FindIndex(s => s.Id == _clothes.Shoes));
+        if (_realClothes)
+        {
+            TopCombo.SelectedIndex = RealIndex("top", _clothes.RealTop);
+            BottomCombo.SelectedIndex = RealIndex("bottom", _clothes.RealBottom);
+            ShoeCombo.SelectedIndex = RealIndex("shoes", _clothes.RealShoes);
+            LegsCombo.SelectedIndex = RealIndex("legs", _clothes.RealLegs);
+            HatCombo.SelectedIndex = RealIndex("hat", _clothes.RealHat);
+        }
+        else
+        {
+            TopCombo.SelectedIndex = Math.Max(0, TopDef.All.ToList().FindIndex(t => t.Id == _clothes.Top));
+            BottomCombo.SelectedIndex = Math.Max(0, BottomDef.All.ToList().FindIndex(b => b.Id == _clothes.Bottom));
+            ShoeCombo.SelectedIndex = Math.Max(0, ShoeDef.All.ToList().FindIndex(s => s.Id == _clothes.Shoes));
+        }
         _suppressClothes = false;
         UpdateClothSwatches();
         foreach (var a in _clothAxes) a.Refresh();
@@ -960,6 +1013,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         TopSwatch.Background = new SolidColorBrush(ParseColor(_clothes.TopColor, Colors.White));
         BottomSwatch.Background = new SolidColorBrush(ParseColor(_clothes.BottomColor, Colors.SteelBlue));
         ShoeSwatch.Background = new SolidColorBrush(ParseColor(_clothes.ShoeColor, Colors.SaddleBrown));
+        LegsSwatch.Background = new SolidColorBrush(ParseColor(_clothes.LegsColor, Colors.Black));
+        HatSwatch.Background = new SolidColorBrush(ParseColor(_clothes.HatColor, Colors.SaddleBrown));
     }
 
     private void ClothesChanged()
@@ -972,6 +1027,14 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void Clothing_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressClothes) return;
+        if (_realClothes)
+        {
+            _clothes.RealTop = RealId("top", TopCombo.SelectedIndex); _clothes.RealBottom = RealId("bottom", BottomCombo.SelectedIndex);
+            _clothes.RealShoes = RealId("shoes", ShoeCombo.SelectedIndex); _clothes.RealLegs = RealId("legs", LegsCombo.SelectedIndex);
+            _clothes.RealHat = RealId("hat", HatCombo.SelectedIndex);
+            ClothesChanged();
+            return;
+        }
         if (TopCombo.SelectedIndex >= 0) _clothes.Top = TopDef.All[TopCombo.SelectedIndex].Id;
         if (BottomCombo.SelectedIndex >= 0) _clothes.Bottom = BottomDef.All[BottomCombo.SelectedIndex].Id;
         if (ShoeCombo.SelectedIndex >= 0) _clothes.Shoes = ShoeDef.All[ShoeCombo.SelectedIndex].Id;
@@ -981,12 +1044,14 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void PickClothColor_Click(object sender, RoutedEventArgs e)
     {
         string which = (string)((Button)sender).Tag;
-        string current = which switch { "top" => _clothes.TopColor, "bottom" => _clothes.BottomColor, _ => _clothes.ShoeColor };
+        string current = which switch { "top" => _clothes.TopColor, "bottom" => _clothes.BottomColor, "legs" => _clothes.LegsColor, "hat" => _clothes.HatColor, _ => _clothes.ShoeColor };
         if (PickColor(ParseColor(current, Colors.Gray)) is not { } c) return;
         switch (which)
         {
             case "top": _clothes.TopColor = ToHex(c); break;
             case "bottom": _clothes.BottomColor = ToHex(c); break;
+            case "legs": _clothes.LegsColor = ToHex(c); break;
+            case "hat": _clothes.HatColor = ToHex(c); break;
             default: _clothes.ShoeColor = ToHex(c); break;
         }
         UpdateClothSwatches();
@@ -997,7 +1062,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void Outfit_Click(object sender, RoutedEventArgs e)
     {
         var p = ((string)((Button)sender).Tag).Split(',');
-        _clothes.Top = p[0]; _clothes.Bottom = p[1]; _clothes.Shoes = p[2];
+        if (_realClothes) { if (p[0] == "none") _clothes.RealTop = _clothes.RealBottom = _clothes.RealShoes = _clothes.RealLegs = _clothes.RealHat = "none"; }
+        else { _clothes.Top = p[0]; _clothes.Bottom = p[1]; _clothes.Shoes = p[2]; }
         ShowClothing(_clothes);
         ClothesChanged();
     }
@@ -1171,7 +1237,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _figure.SetSeatBlock(SeatCheck.IsChecked == true);
         HairCheck.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
         HairExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin; // Wind gilt auch für Röcke und Kleider
-        ClothesExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin && !CurrentStyle.IsReal(); // realistisch: Kleidung folgt später
+        ClothesExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
+        SetClothLists(CurrentStyle.IsReal());
         FaceRow.Visibility = CurrentStyle.IsReal() ? Visibility.Visible : Visibility.Collapsed;
         PoseChanged();
         if (_ready) RefreshFigureList();
@@ -1657,17 +1724,26 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         // Realistisch (MakeHuman): Stil und alle Gesichter
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealFemale);
         sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Gesicht-Zeile {FaceRow.Visibility}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
-            + (_figure.Style == FigureStyle.RealFemale && FaceRow.Visibility == Visibility.Visible ? "" : " FEHLER"));
+            + (_figure.Style == FigureStyle.RealFemale && FaceRow.Visibility == Visibility.Visible && ClothesExpander.IsEnabled ? "" : " FEHLER"));
         for (int f = FaceKinds.All.Length - 1; f >= 0; f--)
         {
             FaceCombo.SelectedIndex = f;
             sb.AppendLine($"Gesicht {FaceCombo.SelectedItem}: Figur {_figure.Face}, Teile {_figure.WorldMeshes().Count()}, GetFigure {_figure.GetFigure().Face}"
                 + (_figure.Face == FaceKinds.All[f].Id && _figure.GetFigure().Face == FaceKinds.All[f].Id ? "" : " FEHLER"));
         }
+        // Kleidung der realistischen Figur
+        int parts0 = _figure.WorldMeshes().Count();
+        TopCombo.SelectedIndex = 1; BottomCombo.SelectedIndex = 1; ShoeCombo.SelectedIndex = 1; LegsCombo.SelectedIndex = 1; HatCombo.SelectedIndex = 1;
+        var cl = _figure.Clothing;
+        sb.AppendLine($"Kleidung realistisch: Listen {TopCombo.Items.Count}/{BottomCombo.Items.Count}/{ShoeCombo.Items.Count}/{LegsCombo.Items.Count}/{HatCombo.Items.Count}, gewählt {cl.RealTop}/{cl.RealBottom}/{cl.RealShoes}/{cl.RealLegs}/{cl.RealHat}, Teile {parts0} → {_figure.WorldMeshes().Count()}"
+            + (cl.RealTop != "none" && cl.RealHat != "none" && _figure.WorldMeshes().Count() > parts0 && LegsRow.Visibility == Visibility.Visible ? "" : " FEHLER"));
+        Outfit_Click(new Button { Tag = "none,none,none" }, new RoutedEventArgs());
+        sb.AppendLine($"Ohne: {_figure.Clothing.RealTop}/{_figure.Clothing.RealBottom}, Teile {_figure.WorldMeshes().Count()}" + (_figure.Clothing.RealTop == "none" ? "" : " FEHLER"));
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealMale);
         sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Höhe {_figure.ComputeMaxY() - _figure.ComputeMinY():F2} m");
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.AnimeFemale);
-        sb.AppendLine($"Zurück auf Anime: Gesicht-Zeile {FaceRow.Visibility}, Kleidung aktiv {ClothesExpander.IsEnabled}");
+        sb.AppendLine($"Zurück auf Anime: Gesicht-Zeile {FaceRow.Visibility}, Kleidung aktiv {ClothesExpander.IsEnabled}, Beine-Zeile {LegsRow.Visibility}, Oberteile {TopCombo.Items.Count}"
+            + (LegsRow.Visibility == Visibility.Collapsed && TopCombo.Items.Count == TopDef.All.Count ? "" : " FEHLER"));
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.AnimeFemale);
         sb.AppendLine($"Stil: {_figure.Style}, Haare an: {_figure.Hair}, Bedienfeld aktiv: {HairExpander.IsEnabled}, Frisur: {_figure.HairStyle.Style}");
         double TopY() => _figure.WorldMeshes().Max(m => m.Mesh.Positions.Count == 0 ? double.MinValue : m.Mesh.Positions.Max(p => m.Transform.Transform(p).Y));
