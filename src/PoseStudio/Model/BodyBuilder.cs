@@ -534,11 +534,12 @@ internal sealed class BodyBuilder
 
     /// <summary>Flache Gesichtsdetails, die sich der Kopfoberfläche anpassen: Jeder Punkt wird entlang der Flächennormale
     /// auf das Kopf-Mesh projiziert und minimal angehoben (Ebenen über die Höhe gestaffelt).</summary>
-    private sealed class Decals
+    internal sealed class Decals
     {
         private readonly Point3D[] _p;
         private readonly int[] _t;
         public Decals(MeshGeometry3D mesh) { _p = mesh.Positions.ToArray(); _t = mesh.TriangleIndices.ToArray(); }
+        public static Decals Of(MeshGeometry3D mesh) => new(mesh);
 
         /// <summary>Strahl von vorne (+Z) auf den Punkt (x, y): Treffer und geglättete Normale.</summary>
         public (Point3D P, Vector3D N)? Hit(double x, double y)

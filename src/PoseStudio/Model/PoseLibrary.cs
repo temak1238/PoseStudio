@@ -102,6 +102,7 @@ public static class PoseLibrary
     public static BitmapSource RenderThumb(PoseData pose, FigureData figure, Color body)
     {
         var m = new Mannequin();
+        m.SetFace(figure.Face);
         m.SetFigure(figure.Style, figure.Hair, figure.Proportions);
         if (figure.Clothing != null) m.SetClothing(figure.Clothing);
         m.SetSeatBlock(figure.SeatBlock);

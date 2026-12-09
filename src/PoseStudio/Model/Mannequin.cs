@@ -48,6 +48,8 @@ internal sealed record Part(GeometryModel3D Model, Joint Joint, MaterialKind Kin
 {
     /// <summary>Weiche Übergänge an den Gelenken (nur menschliche Figuren): Ausgangsform und Gewichte je Punkt.</summary>
     public SkinData? Skin { get; set; }
+    /// <summary>Freie Gewichte (MakeHuman-Figur); bleibt beim Neuberechnen der Ketten-Gewichte erhalten.</summary>
+    public GenSkin? Gen { get; set; }
     /// <summary>Ursprüngliche Punkte/Normalen im Gelenk-System (das Mesh selbst enthält nach dem Skinning Weltkoordinaten).</summary>
     public Point3D[] LocalPos { get; init; } = Array.Empty<Point3D>();
     public Vector3D[] LocalNrm { get; init; } = Array.Empty<Vector3D>();
@@ -238,8 +240,15 @@ public sealed partial class Mannequin
     public Joint? JointAt(GeometryModel3D model, int v1, int v2, int v3, double w1, double w2, double w3)
     {
         if (!_parts.TryGetValue(model, out var p)) return null;
-        if (p.Skin is not { } s) return p.Joint;
         int v = w1 >= w2 && w1 >= w3 ? v1 : w2 >= w3 ? v2 : v3;
+        if (p.Gen is { } g)
+        {
+            if (v < 0 || v * 4 >= g.J.Length) return p.Joint;
+            int best = v * 4;
+            for (int q = 1; q < 4; q++) if (g.J[v * 4 + q] != null && g.W[v * 4 + q] > g.W[best]) best = v * 4 + q;
+            return g.J[best] ?? p.Joint;
+        }
+        if (p.Skin is not { } s) return p.Joint;
         if (v < 0 || v >= s.K.Length) return p.Joint;
         int k = s.K[v];
         if (s.T[v] > 0.5 && k + 1 < s.Chain.Length) k++;   // im Übergang: das näher liegende Gelenk
@@ -390,7 +399,9 @@ public sealed partial class Mannequin
         bool gripL = _prop.Active && (_prop.TwoHanded || _prop.MainSide > 0);
         bool gripR = _prop.Active && (_prop.TwoHanded || _prop.MainSide < 0);
         var builder = new BodyBuilder((id, m, k, u) => AddPart(id, m, k, u), Proportions);
-        if (Style == FigureStyle.Mannequin) builder.BuildMannequin();
+        _styleOffsets = null; _mhScalp = null;
+        if (Style.IsReal()) BuildMakeHuman();
+        else if (Style == FigureStyle.Mannequin) builder.BuildMannequin();
         else builder.BuildHuman(Style.IsFemale(), Hair, Style.IsAnime(), gripL, gripR, Style.IsSmooth());
         BuildClothes(builder);
         BuildHair();
@@ -401,7 +412,7 @@ public sealed partial class Mannequin
         SelectProp(_propSelected);
     }
 
-    private void AddPart(string jointId, MeshGeometry3D mesh, MaterialKind kind, bool uniform = false, bool dynamic = false)
+    private Part AddPart(string jointId, MeshGeometry3D mesh, MaterialKind kind, bool uniform = false, bool dynamic = false)
     {
         var j = _byId[jointId];
         // Eigene, veränderbare Kopie mit Texturkoordinaten für den Eigenschatten
@@ -420,6 +431,7 @@ public sealed partial class Mannequin
         j.Parts.Add(p);
         _parts[gm] = p;
         Group.Children.Add(gm);
+        return p;
     }
 
     /// <summary>Wechselt Figurenstil/Haare/Proportionen. Die Pose bleibt erhalten.</summary>
@@ -435,7 +447,7 @@ public sealed partial class Mannequin
         Update();
     }
 
-    public FigureData GetFigure() => new() { Style = Style, Hair = Hair, Proportions = Proportions.Clone(), HairStyle = HairStyle.Clone(), Clothing = Clothing.Clone(), SeatBlock = SeatBlock };
+    public FigureData GetFigure() => new() { Style = Style, Hair = Hair, Proportions = Proportions.Clone(), HairStyle = HairStyle.Clone(), Clothing = Clothing.Clone(), SeatBlock = SeatBlock, Face = Face };
 
     /// <summary>Berechnet Segment-Skalierungen und Gelenkabstände aus den Proportionen
     /// und die Gesamtskalierung für die gewünschte Körpergröße.</summary>
@@ -445,7 +457,8 @@ public sealed partial class Mannequin
         double a = p.Arm / 100, l = p.Leg / 100, t = p.Torso / 100, s = p.Shoulder / 100, h = p.Head / 100, b = p.Build / 100;
         // Anime-Proportionen: größerer Kopf, längere Beine, schmalere Schultern, etwas kürzerer Rumpf
         double neckLen = p.Neck / 100, hSeg = h;
-        if (Style.IsAnime()) { h *= 1.32; l *= 1.06; s *= Style.IsFemale() ? 0.92 : 0.97; t *= 0.96; neckLen *= 0.85; }
+        if (Style.IsReal() && Face == FaceKinds.Anime) { h *= 1.1; hSeg = h; } // Anime-Gesicht: etwas größerer Kopf (Körper und Augen gleich)
+        if (Style.IsAnime() && !Style.IsReal()) { h *= 1.32; l *= 1.06; s *= Style.IsFemale() ? 0.92 : 0.97; t *= 0.96; neckLen *= 0.85; }
         foreach (var j in Joints)
         {
             (j.SegScale, j.UniformScale) = j.Id switch
@@ -465,9 +478,10 @@ public sealed partial class Mannequin
         }
         foreach (var j in Joints)
         {
-            if (j.Parent == null) { j.Offset = j.BaseOffset; continue; }
+            var bo = BaseOf(j);
+            if (j.Parent == null) { j.Offset = bo; continue; }
             var ps = j.Parent.SegScale;
-            j.Offset = new Vector3D(j.BaseOffset.X * ps.X, j.BaseOffset.Y * ps.Y, j.BaseOffset.Z * ps.Z);
+            j.Offset = new Vector3D(bo.X * ps.X, bo.Y * ps.Y, bo.Z * ps.Z);
         }
         // Finger: Hand wird gleichmäßig skaliert (Armlänge, Frauenhand etwas kleiner)
         foreach (var sfx in new[] { "_l", "_r" })
@@ -475,10 +489,12 @@ public sealed partial class Mannequin
             double hs = HandScale(sfx);
             foreach (var j in Joints.Where(j => j.IsFinger && j.Id.EndsWith(sfx)))
             {
-                j.SegScale = new Vector3D(1, 1, 1);
+                // MakeHuman: Hand-Mesh wird über die Gelenke skaliert, daher auch die Segment-Skalierung
+                j.SegScale = Style.IsReal() ? new Vector3D(hs, hs, hs) : new Vector3D(1, 1, 1);
                 j.UniformScale = hs;
-                j.Offset = j.BaseOffset * hs;
+                j.Offset = BaseOf(j) * hs;
             }
+            if (Style.IsReal()) this["wrist" + sfx].SegScale = new Vector3D(hs, hs, hs);
         }
         _gripCache.Clear();
 
@@ -513,7 +529,11 @@ public sealed partial class Mannequin
     }
 
     /// <summary>Skalierung der Hand (Handfläche ist im Mesh bereits mit dem Stilfaktor gebaut, Finger nicht).</summary>
-    internal double HandScale(string sfx) => this["wrist" + sfx].UniformScale * BodyBuilder.HandK(Style.IsFemale(), Style.IsAnime(), Proportions);
+    internal double HandScale(string sfx) => this["wrist" + sfx].UniformScale
+        * (Style.IsReal() ? Proportions.Hands / 100 : BodyBuilder.HandK(Style.IsFemale(), Style.IsAnime(), Proportions));
+
+    /// <summary>Gelenkabstand bei Standard-Proportionen (MakeHuman-Figur: aus deren Skelett).</summary>
+    private Vector3D BaseOf(Joint j) => _styleOffsets != null && _styleOffsets.TryGetValue(j.Id, out var o) ? o : j.BaseOffset;
 
     private Vector3D _updatedRoot = new(double.NaN, 0, 0);
 
@@ -533,6 +553,7 @@ public sealed partial class Mannequin
             foreach (var p in j.Parts)
             {
                 if (p.Dynamic) continue;
+                if (p.Gen != null) { ApplyGenSkin(p); continue; }
                 if (p.Skin != null) { ApplySkin(p, j); continue; }
                 var sc = p.Uniform ? new Vector3D(j.UniformScale, j.UniformScale, j.UniformScale) : j.SegScale;
                 var m = Matrix3D.Identity;
@@ -572,7 +593,7 @@ public sealed partial class Mannequin
             foreach (var p in j.Parts)
             {
                 p.Skin = null;
-                if (Style == FigureStyle.Mannequin || p.Uniform) continue; // Gliederpuppe bleibt bewusst gegliedert
+                if (p.Gen != null || Style == FigureStyle.Mannequin || p.Uniform) continue; // Gliederpuppe bleibt bewusst gegliedert
                 var chain = new List<Joint>(); var cum = new List<Vector3D>();
                 if (j.Parent != null) { chain.Add(j.Parent); cum.Add(-j.BaseOffset); }
                 chain.Add(j); cum.Add(new Vector3D());
@@ -1465,7 +1486,8 @@ public sealed partial class Mannequin
     public Point3D PelvisWorld => Root.World.Transform(new Point3D(0, 0, 0));
 
     /// <summary>Nasenspitze in Weltkoordinaten (Anime-Kopf ist größer und sitzt tiefer auf dem Drehpunkt).</summary>
-    public Point3D NoseWorld => Style.IsAnime()
+    public Point3D NoseWorld => Style.IsReal() ? this["head"].World.Transform((Point3D)((Vector3D)_mhNose * this["head"].UniformScale))
+        : Style.IsAnime()
         ? this["head"].World.Transform(new Point3D(0, (0.088 - BodyBuilder.AnimeHeadDrop) * this["head"].UniformScale, 0.09 * this["head"].UniformScale))
         : Style.IsSmooth() ? this["head"].World.Transform(new Point3D(0, 0.085 - BodyBuilder.SmoothHeadDrop, 0.1))
         : this["head"].World.Transform(new Point3D(0, 0.085, 0.1));

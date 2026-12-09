@@ -1,0 +1,14 @@
+makehuman.bin.gz enthält Daten aus MakeHuman (makehumancommunity.org,
+github.com/makehumancommunity/makehuman):
+
+- Grundkörper hm08 (data/3dobjs/base.obj)
+- Skelett und Gewichte (data/rigs/default.mhskel, default_weights.mhw)
+- Formvorgaben (data/targets/macrodetails/*-young.target,
+  data/targets/breast/female-young-averagemuscle-averageweight-*cup-averagefirmness.target)
+
+Diese Daten wurden im September 2020 von den Rechteinhabern ausdrücklich unter
+CC0 1.0 (Public Domain Dedication) freigegeben:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Pose Studio hat sie umgewandelt (Testmodus --mh-build): Knochen auf das eigene
+Skelett zusammengefasst, Formvorgaben gemittelt, Hilfsgeometrie entfernt.

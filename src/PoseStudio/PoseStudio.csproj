@@ -16,6 +16,11 @@
     <None Update="Models\*.onnx;Models\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
+  <!-- MakeHuman-Grundkörper (CC0), erzeugt mit dem Testmodus mh-build aus den Original-Dateien -->
+  <ItemGroup Condition="Exists('Data\makehuman.bin.gz')">
+    <EmbeddedResource Include="Data\makehuman.bin.gz" LogicalName="PoseStudio.Data.makehuman.bin.gz" WithCulture="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />

@@ -55,6 +55,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         (FigureStyle.AnimeMale, "Anime – männlich"),
         (FigureStyle.SmoothFemale, "Glatt – weiblich"),
         (FigureStyle.SmoothMale, "Glatt – männlich"),
+        (FigureStyle.RealFemale, "Realistisch – weiblich"),
+        (FigureStyle.RealMale, "Realistisch – männlich"),
     };
     private static readonly (Stretch Mode, string Name)[] StretchModes =
     {
@@ -106,6 +108,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         ShapeItems.ItemsSource = _shapeAxes;
         InitHands();
         FigureStyleCombo.ItemsSource = Styles.Select(s => s.Name).ToList();
+        FaceCombo.ItemsSource = FaceKinds.All.Select(f => f.Name).ToList();
+        FaceCombo.SelectedIndex = 0;
         BgStretchCombo.ItemsSource = StretchModes.Select(s => s.Name).ToList();
 
         BuildPositionAxes();
@@ -289,6 +293,14 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         Show(); Left = -20000;
         await Task.Delay(2500);
         SaveWindowShot(this, Path.Combine(dir, tag + "-main.png"));
+        {   // realistische Figur mit Anime-Gesicht (nur im Speicher)
+            var fd = _figure.GetFigure();
+            FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealFemale);
+            FaceCombo.SelectedIndex = Array.FindIndex(FaceKinds.All, f => f.Id == FaceKinds.Anime);
+            await Task.Delay(1500);
+            SaveWindowShot(this, Path.Combine(dir, tag + "-real.png"));
+            ShowFigure(fd);
+        }
         PoseStudio.Swarm.SwarmWindow.OutputOverride = Path.Combine(Path.GetTempPath(), "PoseStudioThemeShot");
         var sw = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual };
         sw.Show(); sw.Left = -20000; sw.Top = 0;
@@ -424,7 +436,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private static void DataToFigure(Mannequin m, PoseData d)
     {
-        if (d.Figure != null) m.SetFigure(d.Figure.Style, d.Figure.Hair, d.Figure.Proportions);
+        if (d.Figure != null) { m.SetFace(d.Figure.Face); m.SetFigure(d.Figure.Style, d.Figure.Hair, d.Figure.Proportions); }
         if (d.BodyColor != null) m.BodyColor = ParseColor(d.BodyColor, m.BodyColor);
         if (d.HairColor != null) m.HairColor = ParseColor(d.HairColor, m.HairColor);
         m.SetPose(d);
@@ -457,7 +469,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _suppressFigureList = true;
         FigureList.ItemsSource = _figures.Select((fg, i) =>
         {
-            string style = fg.Style switch { FigureStyle.Male => "Mann", FigureStyle.Female => "Frau", FigureStyle.AnimeFemale => "Anime w", FigureStyle.AnimeMale => "Anime m", FigureStyle.SmoothFemale => "Glatt w", FigureStyle.SmoothMale => "Glatt m", _ => "Gliederpuppe" };
+            string style = fg.Style switch { FigureStyle.Male => "Mann", FigureStyle.Female => "Frau", FigureStyle.AnimeFemale => "Anime w", FigureStyle.AnimeMale => "Anime m", FigureStyle.SmoothFemale => "Glatt w", FigureStyle.SmoothMale => "Glatt m", FigureStyle.RealFemale => "Real w", FigureStyle.RealMale => "Real m", _ => "Gliederpuppe" };
             string prop = fg.Prop.Active ? " + Objekt" : "";
             return new FigureItem($"Figur {i + 1} – {style}{prop}", new SolidColorBrush(SceneFactory.FigurePalette[i % SceneFactory.FigurePalette.Length]));
         }).ToList();
@@ -1142,19 +1154,25 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     void PoseStudio.Swarm.ISwarmScene.UseAsReference(string path) => LoadReferenceImage(path);
     string? PoseStudio.Swarm.ISwarmScene.ReferenceImagePath => _refPaths.TryGetValue(_figure, out var p) && File.Exists(p) ? p : null;
 
+    private string CurrentFace => FaceCombo.SelectedIndex >= 0 ? FaceKinds.All[FaceCombo.SelectedIndex].Id : FaceKinds.Real;
+
+    private void Face_Changed(object sender, SelectionChangedEventArgs e) { if (_ready) ApplyFigure(); }
+
     private FigureStyle CurrentStyle => FigureStyleCombo.SelectedIndex >= 0 ? Styles[FigureStyleCombo.SelectedIndex].Style : FigureStyle.Mannequin;
 
     /// <summary>Überträgt Stil, Haare und Proportionen auf die Figur (Pose bleibt erhalten).</summary>
     private void ApplyFigure()
     {
         if (_suppressFigure) return;
+        _figure.SetFace(CurrentFace); // vor dem Stil: beim Wechsel auf „Realistisch“ nur einmal aufbauen
         _figure.SetFigure(CurrentStyle, HairCheck.IsChecked == true, _props);
         _figure.SetHair(_hair);
         _figure.SetClothing(_clothes);
         _figure.SetSeatBlock(SeatCheck.IsChecked == true);
         HairCheck.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
         HairExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin; // Wind gilt auch für Röcke und Kleider
-        ClothesExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
+        ClothesExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin && !CurrentStyle.IsReal(); // realistisch: Kleidung folgt später
+        FaceRow.Visibility = CurrentStyle.IsReal() ? Visibility.Visible : Visibility.Collapsed;
         PoseChanged();
         if (_ready) RefreshFigureList();
     }
@@ -1166,6 +1184,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _props.Clamp();
         FigureStyleCombo.SelectedIndex = Math.Max(0, Array.FindIndex(Styles, s => s.Style == fd.Style));
         HairCheck.IsChecked = fd.Hair;
+        FaceCombo.SelectedIndex = Math.Max(0, Array.FindIndex(FaceKinds.All, f => f.Id == fd.Face));
         ShowHair(fd.HairStyle);
         ShowClothing(fd.Clothing);
         SeatCheck.IsChecked = fd.SeatBlock;
@@ -1635,6 +1654,20 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
                 + (_figure.Style == st && _figure.BodyColor == SuitColor ? "" : " FEHLER"));
         }
+        // Realistisch (MakeHuman): Stil und alle Gesichter
+        FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealFemale);
+        sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Gesicht-Zeile {FaceRow.Visibility}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
+            + (_figure.Style == FigureStyle.RealFemale && FaceRow.Visibility == Visibility.Visible ? "" : " FEHLER"));
+        for (int f = FaceKinds.All.Length - 1; f >= 0; f--)
+        {
+            FaceCombo.SelectedIndex = f;
+            sb.AppendLine($"Gesicht {FaceCombo.SelectedItem}: Figur {_figure.Face}, Teile {_figure.WorldMeshes().Count()}, GetFigure {_figure.GetFigure().Face}"
+                + (_figure.Face == FaceKinds.All[f].Id && _figure.GetFigure().Face == FaceKinds.All[f].Id ? "" : " FEHLER"));
+        }
+        FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealMale);
+        sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Höhe {_figure.ComputeMaxY() - _figure.ComputeMinY():F2} m");
+        FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.AnimeFemale);
+        sb.AppendLine($"Zurück auf Anime: Gesicht-Zeile {FaceRow.Visibility}, Kleidung aktiv {ClothesExpander.IsEnabled}");
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.AnimeFemale);
         sb.AppendLine($"Stil: {_figure.Style}, Haare an: {_figure.Hair}, Bedienfeld aktiv: {HairExpander.IsEnabled}, Frisur: {_figure.HairStyle.Style}");
         double TopY() => _figure.WorldMeshes().Max(m => m.Mesh.Positions.Count == 0 ? double.MinValue : m.Mesh.Positions.Max(p => m.Transform.Transform(p).Y));

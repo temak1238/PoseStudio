@@ -56,7 +56,7 @@ public sealed partial class Mannequin
     {
         _skirtPart = null;
         _skirtFrozen = null;
-        if (Style == FigureStyle.Mannequin) return;
+        if (Style == FigureStyle.Mannequin || Style.IsReal()) return; // MakeHuman-Figur: Kleidung folgt später
         bool female = Style.IsFemale(), anime = Style.IsAnime();
         builder.BuildClothes(Clothing, female, anime);
 

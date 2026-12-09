@@ -9,14 +9,18 @@ public enum FigureStyle
     AnimeMale,
     /// <summary>Glatte Figur ohne Gesicht wie in einem Ganzkörperanzug (Körper wie Mensch, eiförmiger Kopf, Nähte).</summary>
     SmoothFemale,
-    SmoothMale
+    SmoothMale,
+    /// <summary>Realistischer Körper aus dem MakeHuman-Grundkörper (CC0), Gesicht wählbar.</summary>
+    RealFemale,
+    RealMale
 }
 
 public static class FigureStyleExtensions
 {
-    public static bool IsFemale(this FigureStyle s) => s is FigureStyle.Female or FigureStyle.AnimeFemale or FigureStyle.SmoothFemale;
+    public static bool IsFemale(this FigureStyle s) => s is FigureStyle.Female or FigureStyle.AnimeFemale or FigureStyle.SmoothFemale or FigureStyle.RealFemale;
     public static bool IsAnime(this FigureStyle s) => s is FigureStyle.AnimeFemale or FigureStyle.AnimeMale;
     public static bool IsSmooth(this FigureStyle s) => s is FigureStyle.SmoothFemale or FigureStyle.SmoothMale;
+    public static bool IsReal(this FigureStyle s) => s is FigureStyle.RealFemale or FigureStyle.RealMale;
 }
 
 public enum MaterialKind
@@ -108,4 +112,6 @@ public sealed class FigureData
     public ClothingSettings? Clothing { get; set; }
     /// <summary>Sitzblock automatisch unter sitzenden Figuren (ab 0.18).</summary>
     public bool SeatBlock { get; set; } = true;
+    /// <summary>Gesicht der realistischen Figur (ab 0.23): real, none, anime.</summary>
+    public string? Face { get; set; }
 }

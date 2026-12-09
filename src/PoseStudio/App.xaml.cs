@@ -213,6 +213,24 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 3 && e.Args[0] == "--mh-build")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { File.WriteAllText(e.Args[2] + ".log", MhAsset.Build(e.Args[1], e.Args[2])); }
+            catch (Exception ex) { File.WriteAllText(e.Args[2] + ".log", "FEHLER: " + ex); }
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--real")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { RealTest(e.Args[1]); }
+            catch (Exception ex) { Directory.CreateDirectory(e.Args[1]); File.WriteAllText(Path.Combine(e.Args[1], "fehler.txt"), ex.ToString()); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--smooth")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -874,6 +892,67 @@ public partial class App : Application
             rtb.Render(dv);
             SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"anime-{style}.jpg"), 90);
         }
+    }
+
+    /// <summary>Testmodus --real: realistische Figur (MakeHuman) w/m mit allen Gesichtern, mehrere Posen und Ansichten.</summary>
+    private static void RealTest(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var poses = new[] { "Neutral stehen (A-Pose)", "Gehen", "Sitzen (Stuhl)", "Hände hinter dem Kopf" };
+        const int W = 300;
+        var suit = System.Windows.Media.Color.FromRgb(0xE4, 0xE3, 0xE9);
+        var log = new System.Text.StringBuilder();
+        foreach (var (style, face, hair) in new[] { (FigureStyle.RealFemale, FaceKinds.Real, false), (FigureStyle.RealMale, FaceKinds.Real, false),
+                     (FigureStyle.RealFemale, FaceKinds.None, false), (FigureStyle.RealFemale, FaceKinds.Anime, true) })
+        {
+            var cols = new (double yaw, double pitch, bool face)[] { (0, 5, false), (35, 5, false), (90, 5, false), (200, 5, false), (25, 3, true), (90, 3, true) };
+            var dv = new System.Windows.Media.DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                for (int i = 0; i < poses.Length; i++)
+                {
+                    var preset = Presets.All.FirstOrDefault(p => p.Name == poses[i]) ?? Presets.All[i];
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var m = new Mannequin(); m.SetFace(face); m.SetFigure(style, hair, new Proportions { HeightCm = style.IsFemale() ? 168 : 180 });
+                    long build = sw.ElapsedMilliseconds;
+                    m.BodyColor = suit;
+                    m.SetPose(preset.ToPose()); m.GroundToFloor();
+                    sw.Restart(); for (int r = 0; r < 10; r++) m.Update(); long upd = sw.ElapsedMilliseconds / 10;
+                    if (i == 0) log.AppendLine($"{style}/{face}: Aufbau {build} ms, Update {upd} ms, Höhe {m.ComputeMaxY() - m.ComputeMinY():F3} m, Teile {m.WorldMeshes().Count()}");
+                    double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
+                    var head = m.NoseWorld + new V3(0, 0.02, -0.06);
+                    for (int v = 0; v < cols.Length; v++)
+                    {
+                        var c = cols[v];
+                        var cam = c.face
+                            ? new OrbitCamera { Yaw = c.yaw, Pitch = c.pitch, Distance = 1.1, Target = head + new V3(0, -0.12, 0) }
+                            : new OrbitCamera { Yaw = c.yaw, Pitch = c.pitch, Distance = 3.7, Target = new P3(m.PelvisWorld.X, (top + bottom) / 2, m.PelvisWorld.Z) };
+                        dc.DrawImage(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = !c.face, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W),
+                            new Rect(v * W, i * W, W, W));
+                    }
+                }
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * cols.Length, W * poses.Length, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"real-{style}-{face}{(hair ? "-haare" : "")}.jpg"), 90);
+        }
+        // Gesichter groß: je Gesicht vorne, schräg, seitlich (w oben, m unten)
+        var fdv = new System.Windows.Media.DrawingVisual();
+        const int FW = 360;
+        using (var dc = fdv.RenderOpen())
+            for (int g = 0; g < 2; g++)
+                for (int f = 0; f < FaceKinds.All.Length; f++)
+                {
+                    var m = new Mannequin(); m.SetFace(FaceKinds.All[f].Id); m.SetFigure(g == 0 ? FigureStyle.RealFemale : FigureStyle.RealMale, false, new Proportions());
+                    m.BodyColor = suit; m.SetPose(new PoseData()); m.GroundToFloor();
+                    var t = m.NoseWorld + new V3(0, 0.0, -0.08);
+                    var yaws = new[] { 0.0, 35, 90 };
+                    for (int y = 0; y < 3; y++)
+                        dc.DrawImage(SceneFactory.Render(m, new OrbitCamera { Yaw = yaws[y], Pitch = 2, Distance = 0.75, Target = t }, new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, FW, FW),
+                            new Rect((f * 3 + y) * FW, g * FW, FW, FW));
+                }
+        var frtb = new System.Windows.Media.Imaging.RenderTargetBitmap(FW * 9, FW * 2, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        frtb.Render(fdv);
+        SceneFactory.SaveJpeg(frtb, Path.Combine(folder, "real-gesichter.jpg"), 90);
+        File.WriteAllText(Path.Combine(folder, "real.txt"), log.ToString());
     }
 
     /// <summary>Testmodus --smooth: glatter Stil (w/m) in mehreren Posen, Ansichten und mit Kopf-Nahaufnahme, dazu Mensch w zum Vergleich.</summary>
