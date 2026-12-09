@@ -222,6 +222,24 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 3 && e.Args[0] == "--mh-poses")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { File.WriteAllText(e.Args[2] + ".log", MhPoses.Build(e.Args[1], e.Args[2])); }
+            catch (Exception ex) { File.WriteAllText(e.Args[2] + ".log", "FEHLER: " + ex); }
+            Shutdown();
+            return;
+        }
+
+        if (e.Args.Length >= 4 && e.Args[0] == "--mh-pose-test")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { MhPoseTest(e.Args[1], e.Args[2], int.Parse(e.Args[3])); }
+            catch (Exception ex) { Directory.CreateDirectory(e.Args[2]); File.WriteAllText(Path.Combine(e.Args[2], "fehler.txt"), ex.ToString()); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--real")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -892,6 +910,43 @@ public partial class App : Application
             rtb.Render(dv);
             SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"anime-{style}.jpg"), 90);
         }
+    }
+
+    /// <summary>Testmodus --mh-pose-test packs ordner start: MakeHuman-Posen (12 ab start) – MakeHuman-Vorschaubild, realistische Figur, Mensch.</summary>
+    private static void MhPoseTest(string packs, string folder, int start)
+    {
+        Directory.CreateDirectory(folder);
+        var poses = MhPoses.Presets().Skip(start).Take(12).ToList();
+        var thumbs = Directory.GetFiles(packs, "*.thumb", SearchOption.AllDirectories)
+            .Where(f => f.Contains(Path.DirectorySeparatorChar + "poses" + Path.DirectorySeparatorChar)).ToList();
+        const int W = 240;
+        var real = new Mannequin(); real.SetFigure(FigureStyle.RealFemale, false, new Proportions { HeightCm = 168 });
+        var hum = new Mannequin(); hum.SetFigure(FigureStyle.Female, false, new Proportions { HeightCm = 168 });
+        real.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2); hum.BodyColor = real.BodyColor;
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            for (int i = 0; i < poses.Count; i++)
+            {
+                int col = i % 4, row = i / 4; double x0 = col * W * 3, y0 = row * (W + 18);
+                var p = poses[i];
+                string key = p.Name.Split(" (")[0].Replace(" ", "").ToLowerInvariant();
+                var th = thumbs.FirstOrDefault(t => Path.GetFileNameWithoutExtension(t).Replace("_", "").Replace("-", "").ToLowerInvariant().EndsWith(key));
+                if (th != null)
+                    try { var bi = new System.Windows.Media.Imaging.BitmapImage(); bi.BeginInit(); bi.UriSource = new Uri(th); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.EndInit(); dc.DrawImage(bi, new Rect(x0, y0, W, W)); } catch { }
+                foreach (var (m, k) in new[] { (real, 1), (hum, 2) })
+                {
+                    m.SetPose(p.ToPose()); m.GroundToFloor();
+                    double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
+                    var cam = new OrbitCamera { Yaw = 20, Pitch = 8, Distance = 3.9, Target = new P3(m.PelvisWorld.X, (top + bottom) / 2, m.PelvisWorld.Z) };
+                    dc.DrawImage(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings(), Background = System.Windows.Media.Colors.White }, W, W),
+                        new Rect(x0 + k * W, y0, W, W));
+                }
+                dc.DrawText(new System.Windows.Media.FormattedText(p.Name, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                    new System.Windows.Media.Typeface("Segoe UI"), 12, System.Windows.Media.Brushes.Black, 1.0), new Point(x0 + 4, y0 + W + 1));
+            }
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(W * 12, (W + 18) * 3, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        SceneFactory.SaveJpeg(rtb, Path.Combine(folder, $"mh-posen-{start:D3}.jpg"), 88);
     }
 
     /// <summary>Testmodus --real: realistische Figur (MakeHuman) w/m mit allen Gesichtern, mehrere Posen und Ansichten.</summary>

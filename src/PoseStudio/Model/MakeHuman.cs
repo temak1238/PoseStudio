@@ -227,3 +227,146 @@ internal sealed class MhAsset
         return log.ToString();
     }
 }
+
+/// <summary>Posen aus den MakeHuman-Asset-Packs (poses01–05). Der Konverter liest die BVH-Dateien, rechnet je Gelenk die
+/// Drehung gegenüber der MakeHuman-Ruhelage aus und löst daraus an der realistischen Figur unsere Gelenkwinkel.
+/// Ergebnis: Data\makehuman-poses.json (Name, Kategorie, Autor, Lizenz, Winkel).</summary>
+internal static class MhPoses
+{
+    public const string Resource = "PoseStudio.Data.makehuman-poses.json";
+
+    public sealed class Entry
+    {
+        public string Name { get; set; } = "";
+        public string Category { get; set; } = "";
+        public string Author { get; set; } = "";
+        public string License { get; set; } = "";
+        public string Source { get; set; } = "";
+        public Dictionary<string, double[]> Joints { get; set; } = new();
+    }
+
+    private static List<PosePreset>? _cache;
+
+    /// <summary>Als Vorlagen (leer, wenn die Daten fehlen).</summary>
+    public static IReadOnlyList<PosePreset> Presets()
+    {
+        if (_cache != null) return _cache;
+        var list = new List<PosePreset>();
+        using var s = typeof(MhPoses).Assembly.GetManifestResourceStream(Resource);
+        if (s != null)
+            foreach (var e in JsonSerializer.Deserialize<List<Entry>>(s) ?? new())
+                list.Add(new PosePreset(e.Category, e.Name, new Dictionary<string, (double, double, double)>())
+                {
+                    Data = new PoseData { Joints = e.Joints.ToDictionary(kv => kv.Key, kv => kv.Value) }
+                });
+        return _cache = list;
+    }
+
+    /// <summary>Repräsentativer MakeHuman-Knochen je Gelenk (seine Drehung bestimmt die Ausrichtung des Gelenks).</summary>
+    private static IEnumerable<(string Joint, string Bone)> BoneMap()
+    {
+        yield return ("pelvis", "spine05"); yield return ("spine", "spine03"); yield return ("chest", "spine01");
+        yield return ("neck", "neck02"); yield return ("head", "head");
+        foreach (var (s, m) in new[] { ("_l", ".L"), ("_r", ".R") })
+        {
+            yield return ("shoulder" + s, "upperarm02" + m); yield return ("elbow" + s, "lowerarm02" + m); yield return ("wrist" + s, "wrist" + m);
+            yield return ("hip" + s, "upperleg02" + m); yield return ("knee" + s, "lowerleg02" + m); yield return ("ankle" + s, "foot" + m);
+            for (int f = 0; f < 5; f++)
+                for (int k = 1; k <= 3; k++) yield return ($"{HandGeometry.Ids[f]}{k}{s}", $"finger{f + 1}-{k}{m}");
+        }
+    }
+
+    /// <summary>Welt-Drehung jedes Knochens im ersten Bild der BVH-Datei (MakeHuman-BVH: Z oben, Ruhelage = A-Pose).</summary>
+    public static Dictionary<string, Matrix3D> ReadBvh(string file)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var lines = File.ReadAllLines(file);
+        var names = new List<string>(); var parents = new List<int>(); var channels = new List<string[]>();
+        var stack = new Stack<int>(); int i = 0; bool endSite = false; int endDepth = 0;
+        for (; i < lines.Length; i++)
+        {
+            var t = lines[i].Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (t.Length == 0) continue;
+            if (t[0] == "MOTION") break;
+            if (t[0] is "ROOT" or "JOINT") { names.Add(t[1]); parents.Add(stack.Count > 0 ? stack.Peek() : -1); channels.Add(Array.Empty<string>()); }
+            else if (t[0] == "End") { endSite = true; endDepth = 0; }
+            else if (t[0] == "{") { if (endSite) endDepth++; else stack.Push(names.Count - 1); }
+            else if (t[0] == "}") { if (endSite) { endDepth--; if (endDepth == 0) endSite = false; } else stack.Pop(); }
+            else if (t[0] == "CHANNELS") channels[^1] = t.Skip(2).ToArray();
+        }
+        var data = new List<double>();
+        for (i++; i < lines.Length; i++)
+        {
+            var l = lines[i].Trim();
+            if (l.StartsWith("Frames") || l.StartsWith("Frame Time") || l == "") continue;
+            data.AddRange(l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(x => double.Parse(x, inv)));
+            break; // erstes Bild
+        }
+        // Z oben → Y oben: (x, y, z) → (x, z, -y)
+        var c = new Matrix3D(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+        var ci = c; ci.Invert();
+        var world = new Matrix3D[names.Count]; var res = new Dictionary<string, Matrix3D>();
+        int at = 0;
+        for (int j = 0; j < names.Count; j++)
+        {
+            var m = Matrix3D.Identity;
+            foreach (var ch in channels[j])
+            {
+                double v = data[at++];
+                var axis = ch switch { "Xrotation" => new Vector3D(1, 0, 0), "Yrotation" => new Vector3D(0, 1, 0), "Zrotation" => new Vector3D(0, 0, 1), _ => default };
+                if (axis.LengthSquared == 0 || v == 0) continue;
+                var r = Matrix3D.Identity; r.Rotate(new Quaternion(axis, v));
+                m = r * m; // Spalten-Reihenfolge der BVH (R1·R2·R3) als Zeilenvektoren: M3·M2·M1
+            }
+            world[j] = parents[j] >= 0 ? m * world[parents[j]] : m;
+            res[names[j]] = ci * world[j] * c;
+        }
+        return res;
+    }
+
+    private static string Pretty(string dir, string author)
+    {
+        var n = dir.StartsWith(author + "_") ? dir[(author.Length + 1)..] : dir;
+        n = System.Text.RegularExpressions.Regex.Replace(n.Replace('_', ' ').Replace('-', ' '), @"(?<=[a-z])(?=[A-Z])", " ").Trim();
+        return char.ToUpper(n[0]) + n[1..] + " (" + author + ")";
+    }
+
+    /// <summary>Testmodus --mh-poses packs-ordner ziel: alle poses0x/poses/*/*.bvh umrechnen (an der realistischen Figur, weiblich).</summary>
+    public static string Build(string packs, string outFile)
+    {
+        var log = new System.Text.StringBuilder();
+        var cats = new Dictionary<string, string> { ["poses01"] = "MakeHuman: Sitzen", ["poses02"] = "MakeHuman: Sport", ["poses03"] = "MakeHuman: Stehen", ["poses04"] = "MakeHuman: Action", ["poses05"] = "MakeHuman: Action" };
+        var authors = new Dictionary<string, string>();
+        foreach (var json in Directory.GetFiles(packs, "*.json", SearchOption.AllDirectories))
+            using (var doc = JsonDocument.Parse(File.ReadAllText(json)))
+                foreach (var p in doc.RootElement.EnumerateObject())
+                    if (p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("author", out var a)) authors[p.Name] = a.GetString() ?? "";
+        var m = new Mannequin(); m.SetFigure(FigureStyle.RealFemale, false, new Proportions());
+        var map = BoneMap().ToList();
+        var list = new List<Entry>();
+        foreach (var (pack, cat) in cats)
+        {
+            var dir = Path.Combine(packs, pack, "poses");
+            if (!Directory.Exists(dir)) continue;
+            foreach (var pd in Directory.GetDirectories(dir).OrderBy(x => x))
+            {
+                var bvh = Directory.GetFiles(pd, "*.bvh").FirstOrDefault();
+                if (bvh == null) continue;
+                string id = Path.GetFileName(pd);
+                var meta = Directory.GetFiles(pd, "*.meta").FirstOrDefault();
+                string lic = meta != null ? File.ReadLines(meta).FirstOrDefault(l => l.StartsWith("license "))?[8..].Trim() ?? "CC0" : "CC0";
+                lic = lic.Replace("-", "").ToUpperInvariant() == "CCBY" ? "CC-BY" : "CC0";
+                string author = authors.TryGetValue(id, out var au) && au != "" ? au : id.Split('_')[0];
+                var rot = ReadBvh(bvh);
+                var delta = new Dictionary<string, Matrix3D>();
+                foreach (var (j, b) in map) if (rot.TryGetValue(b, out var r)) delta[j] = r;
+                var pose = m.PoseFromMh(delta);
+                list.Add(new Entry { Name = Pretty(id, id.Split('_')[0]), Category = cat, Author = author, License = lic, Source = $"MakeHuman asset pack {pack}: {id}", Joints = pose.Joints });
+            }
+        }
+        File.WriteAllText(outFile, JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = false }));
+        log.AppendLine($"Posen {list.Count}, davon CC-BY {list.Count(e => e.License == "CC-BY")}; Datei {new FileInfo(outFile).Length / 1024} KB");
+        foreach (var g in list.GroupBy(e => e.Category)) log.AppendLine($"{g.Key}: {g.Count()}");
+        return log.ToString();
+    }
+}

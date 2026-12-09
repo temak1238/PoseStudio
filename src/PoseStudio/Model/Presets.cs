@@ -56,7 +56,10 @@ public static class Presets
     private static PosePreset Make(string cat, string name, params (string id, double b, double s, double t)[] v) =>
         new(cat, name, v.ToDictionary(x => x.id, x => (x.b, x.s, x.t)));
 
-    public static IReadOnlyList<PosePreset> All { get; } = new List<PosePreset>
+    /// <summary>Eigene Vorlagen, danach die aus den MakeHuman-Asset-Packs.</summary>
+    public static IReadOnlyList<PosePreset> All { get; } = Builtin().Concat(MhPoses.Presets()).ToList();
+
+    private static List<PosePreset> Builtin() => new List<PosePreset>
     {
         // ---- 0..9: ursprüngliche Vorlagen
         Make(Stand, "Neutral stehen (A-Pose)",

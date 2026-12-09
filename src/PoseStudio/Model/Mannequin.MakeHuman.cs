@@ -23,6 +23,8 @@ public sealed partial class Mannequin
     /// <summary>Gelenkabstände des aktuellen Stils (MakeHuman), sonst null = Standardskelett.</summary>
     private Dictionary<string, Vector3D>? _styleOffsets;
     private (Point3D C, Vector3D R)? _mhScalp;
+    /// <summary>Ruhe-Ausrichtung (Bind) je Gelenk der MakeHuman-Figur, für das Umrechnen von MakeHuman-Posen.</summary>
+    private Dictionary<string, Matrix3D>? _mhBind;
     private Point3D _mhNose;
 
     /// <summary>Gesicht der realistischen Figur (FaceKinds).</summary>
@@ -120,6 +122,7 @@ public sealed partial class Mannequin
             rot[j.Id] = r;
             _styleOffsets[j.Id] = j.Parent == null ? (Vector3D)head[j.Id] : Inv(rp).Transform(head[j.Id] - head[j.Parent.Id]);
         }
+        _mhBind = rot;
         Matrix3D BindInv(string id) { var m = rot[id]; m.OffsetX = head[id].X; m.OffsetY = head[id].Y; m.OffsetZ = head[id].Z; return Inv(m); }
         var bindInv = rot.Keys.ToDictionary(k => k, BindInv);
         var jointOf = a.Joints.Select(id => this[id]).ToArray();
@@ -337,6 +340,57 @@ public sealed partial class Mannequin
         }
         double my = (eyeC[1].Y + eyeC[-1].Y) / 2 - 0.047;
         AddPart("head", face.Arc(0, my, 0.0085, 0.0035, 200, 340, 0.0013, 0.0008, 0.0008), MaterialKind.Mouth, true);
+    }
+
+    /// <summary>Nur die Drehung einer Matrix (ohne Verschiebung und Skalierung).</summary>
+    private static Matrix3D RotOnly(Matrix3D m)
+    {
+        m.OffsetX = m.OffsetY = m.OffsetZ = 0;
+        double sx = new Vector3D(m.M11, m.M12, m.M13).Length, sy = new Vector3D(m.M21, m.M22, m.M23).Length, sz = new Vector3D(m.M31, m.M32, m.M33).Length;
+        return new Matrix3D(m.M11 / sx, m.M12 / sx, m.M13 / sx, 0, m.M21 / sy, m.M22 / sy, m.M23 / sy, 0, m.M31 / sz, m.M32 / sz, m.M33 / sz, 0, 0, 0, 0, 1);
+    }
+
+    /// <summary>MakeHuman-Pose übernehmen: je Gelenk die Drehung gegenüber der MakeHuman-Ruhelage (Weltsystem, Y oben).
+    /// Ziel-Ausrichtung = Bind × Drehung; daraus werden Beugen/Seitlich/Drehen je Gelenk (in Grenzen) gelöst, von der
+    /// Wurzel nach außen, jeweils gegen die tatsächlich erreichte Ausrichtung des Elterngelenks. Nur für Stil Realistisch.</summary>
+    internal PoseData PoseFromMh(IReadOnlyDictionary<string, Matrix3D> delta)
+    {
+        if (_mhBind == null) throw new InvalidOperationException("Nur mit der realistischen Figur");
+        foreach (var j in Joints) j.BendValue = j.SideValue = j.TwistValue = 0;
+        _ikEnabled = false;
+        ComputeWorlds();
+        foreach (var j in Joints)
+        {
+            if (!delta.TryGetValue(j.Id, out var d) || !_mhBind.TryGetValue(j.Id, out var b)) continue;
+            var target = b * d;
+            var wp = j.Parent != null ? RotOnly(j.Parent.World) : Matrix3D.Identity;
+            var axes = new[] { j.Bend, j.Side, j.Twist };
+            var defs = axes.Where(x => x != null).Select(x => x!).ToArray();
+            if (defs.Length == 0) continue;
+            double[] Vals(double[] q) { var v = new double[3]; int k = 0; for (int i = 0; i < 3; i++) if (axes[i] != null) v[i] = q[k++]; return v; }
+            double[] Res(double[] q)
+            {
+                var v = Vals(q);
+                var m = RotOnly(LocalMatrix(j, v[0], v[1], v[2])) * wp;
+                return new[] { m.M11 - target.M11, m.M12 - target.M12, m.M13 - target.M13, m.M21 - target.M21, m.M22 - target.M22, m.M23 - target.M23,
+                               m.M31 - target.M31, m.M32 - target.M32, m.M33 - target.M33 };
+            }
+            // mehrere Startwerte, beste Lösung (Euler-Winkel haben Nebenminima)
+            double[]? best = null; double bestE = double.MaxValue;
+            foreach (var start in new[] { 0.0, 60, -60 })
+            {
+                var q = SolveDls(Res, defs.Select(x => Math.Clamp(start, x.Min, x.Max)).ToArray(), defs, 80);
+                double e = SqErr(Res(q));
+                if (e < bestE) { bestE = e; best = q; }
+            }
+            var val = Vals(best!);
+            j.BendValue = val[0]; j.SideValue = val[1]; j.TwistValue = val[2];
+            ComputeWorlds();
+        }
+        _ikEnabled = true;
+        var pose = GetPose();
+        Update();
+        return pose;
     }
 
     /// <summary>Skinning mit freien Gewichten: jeder Punkt aus bis zu 4 Gelenken (mit deren Proportionen) gemittelt.</summary>
