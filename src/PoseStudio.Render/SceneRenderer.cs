@@ -86,9 +86,9 @@ public sealed unsafe class SceneRenderer : IDisposable
     public byte[] RenderImage(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height)
     {
         EnsureTarget(width, height, o.Samples);
-        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, o.Samples > 0 ? _msFbo : _fbo);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
         Draw(figures, cam, o, width, height);
-        if (o.Samples > 0)
+        if (_fbSamples > 0)
         {
             _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msFbo);
             _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _fbo);
@@ -103,6 +103,25 @@ public sealed unsafe class SceneRenderer : IDisposable
         int row = width * 4;
         for (int y = 0; y < height; y++) System.Buffer.BlockCopy(px, y * row, flipped, (height - 1 - y) * row, row);
         return flipped;
+    }
+
+    /// <summary>Auf den Bildschirm (Framebuffer <paramref name="screenFbo"/>) zeichnen – mit Kantenglättung über einen
+    /// eigenen Mehrfachabtastungs-Puffer, da Fensterpuffer auf Android meist ohne MSAA kommen.</summary>
+    public void DrawToScreen(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height, uint screenFbo = 0)
+    {
+        if (o.Samples <= 0)
+        {
+            _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
+            Draw(figures, cam, o, width, height);
+            return;
+        }
+        EnsureTarget(width, height, o.Samples);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
+        Draw(figures, cam, o, width, height);
+        _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _fbSamples > 0 ? _msFbo : _fbo);
+        _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, screenFbo);
+        _gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
     }
 
     /// <summary>Szene in den aktuell gebundenen Framebuffer zeichnen (Bildschirm oder Bild).</summary>
