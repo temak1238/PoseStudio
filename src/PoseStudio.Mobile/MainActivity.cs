@@ -57,6 +57,15 @@ public class MainActivity : Activity
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) SaveCrash(ex); };
         _poses = Presets.All;
         _pose = Math.Max(0, _poses.ToList().FindIndex(p => p.Name == "Neutral stehen (A-Pose)"));
+        var saved = LoadState();
+        if (saved != null)
+        {
+            _style = Math.Clamp(saved.Style, 0, Styles.Length - 1);
+            _look = Math.Clamp(saved.Look, 0, Looks.Length - 1);
+            _format = Math.Clamp(saved.Format, 0, Formats.Length - 1);
+            _pose = Math.Clamp(saved.Preset, 0, _poses.Count - 1);
+            _savedPose = saved.Pose;
+        }
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
         root.SetBackgroundColor(Color.Rgb(0x2A, 0x30, 0x3A));
@@ -102,7 +111,9 @@ public class MainActivity : Activity
         // ---- Mitte: Ansicht im Exportformat + Seitenleiste
         var middle = _middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _frame = new AspectFrame(this);
-        _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]) };
+        _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]), StartCamera = saved?.Camera };
+        _view.StateChanged += (pose, cam) => { _lastPose = pose; _lastCam = cam; SaveState(); };
+        if (_look > 0) { _view.Options.Light.Toon = true; _view.Options.Light.ToonStyle = _look - 1; }
         _view.Collision = _collisionStart;
         _frame.AddView(_view);
         var viewColumn = _viewColumn = new FrameLayout(this);
@@ -333,9 +344,46 @@ public class MainActivity : Activity
         if (s.Face != null) m.SetFace(s.Face);
         m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, new Proportions { HeightCm = s.Style.IsFemale() ? 168 : 180 });
         ApplyColors(m, s.Style);
-        m.SetPose(_poses[_pose].ToPose());
+        m.SetPose(_savedPose ?? _poses[_pose].ToPose());
+        _savedPose = null;
         m.GroundToFloor();
         return m;
+    }
+
+    // ================================================================= Zustand behalten
+
+    private sealed class TabletState
+    {
+        public int Style { get; set; }
+        public int Look { get; set; }
+        public int Format { get; set; }
+        public int Preset { get; set; }
+        public PoseData? Pose { get; set; }
+        public CameraData? Camera { get; set; }
+    }
+
+    private PoseData? _savedPose, _lastPose;
+    private CameraData? _lastCam;
+
+    private TabletState? LoadState()
+    {
+        try
+        {
+            var json = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.GetString("zustand", null);
+            return string.IsNullOrEmpty(json) ? null : System.Text.Json.JsonSerializer.Deserialize<TabletState>(json);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Zustand speichern (aus jedem Thread; SharedPreferences schreibt im Hintergrund).</summary>
+    private void SaveState()
+    {
+        try
+        {
+            var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Pose = _lastPose, Camera = _lastCam };
+            GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.Edit()?.PutString("zustand", System.Text.Json.JsonSerializer.Serialize(st))?.Apply();
+        }
+        catch { }
     }
 
     private static void ApplyColors(Mannequin m, FigureStyle st)
@@ -383,6 +431,7 @@ public class MainActivity : Activity
             _view.RequestRender();
         });
         UpdateLabels();
+        SaveState();
     }
 
     private void StepFormat()
@@ -390,6 +439,7 @@ public class MainActivity : Activity
         _format = (_format + 1) % Formats.Length;
         _frame.Aspect = Formats[_format].Aspect;
         UpdateLabels();
+        SaveState();
     }
 
     private void UpdateLabels()

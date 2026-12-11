@@ -50,6 +50,12 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     public event Action<JointUi?>? SelectionChanged;
     /// <summary>Rückgängig/Wiederholen möglich.</summary>
     public event Action<bool, bool>? UndoChanged;
+    /// <summary>Pose oder Kamera haben sich geändert (GL-Thread; zum Speichern des Zustands).</summary>
+    public event Action<PoseData, CameraData>? StateChanged;
+    private void RaiseState() { if (Figure != null) StateChanged?.Invoke(Figure.GetPose(), Camera.ToData()); }
+    /// <summary>Gespeicherte Kamera, die nach dem Aufbau der Figur übernommen wird.</summary>
+    public CameraData? StartCamera { get; set; }
+
     /// <summary>Fehler im GL-Thread (abgefangen, Pose zurückgesetzt).</summary>
     public event Action<Exception>? Error;
 
@@ -99,6 +105,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
             if (Figure == null) return;
             Safe(() => action(Figure));
             if (notify) NotifySelection();
+            RaiseState();
             RequestRender();
         });
     }
@@ -207,6 +214,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         {
             Figure = CreateFigure();
             FitCamera(Figure);
+            if (StartCamera != null) Camera.FromData(StartCamera);
             FigureReady?.Invoke();
         }
     }
@@ -290,7 +298,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
             }
             case MotionEventActions.Up:
                 bool tap = !_beyondSlop && !_multi;
-                QueueEvent(() => GestureUp(tap));
+                bool multi = _multi;
+                QueueEvent(() => { GestureUp(tap); if (multi) RaiseState(); });
                 break;
             case MotionEventActions.Cancel:
                 QueueEvent(() => _mode = Mode.None);
@@ -374,6 +383,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
             NotifySelection();
             RequestRender();
         }
+        if (_mode != Mode.None) RaiseState();   // nach Ziehen/Drehen: Pose und Kamera merken
         _mode = Mode.None;
     }
 }
