@@ -108,6 +108,14 @@ Generiert über SwarmUI vom Tablet aus (`publish\PoseStudioSwarm-<Version>.apk`,
 - Ohne Vorlage: nur Prompt (Format 1:1, 5:4, 4:3, 3:2, 16:9 oder 21:9, jeweils Hoch- oder Querformat) oder ein eigenes Bild aus der Galerie als Init Image.
 - SwarmUI hat keine Anmeldung – die App erreicht den Server nur im Heimnetz (unterwegs per VPN).
 
+## Tablet-App (Android): Pose Studio Posieren (Vorschau)
+Eigene App zum Posieren der Figur direkt auf dem Tablet (`PoseStudioPosieren-<Version>.apk` im Release, Android 8+, OpenGL ES 3).
+- Körperteil antippen = auswählen; am Körper ziehen = bewegen (Hand/Fuß folgen dem Finger, Becken verschiebt die Figur); ins Leere ziehen = Kamera drehen; zwei Finger = zoomen und verschieben.
+- Seitenleiste (Hochformat: unten) mit Reglern Beugen/Seitlich/Drehen und Schwenken, Zurücksetzen, Spiegeln, Grundstellung; Rückgängig/Wiederholen.
+- Posenvorlagen, Figurenstil, Darstellung (Normal, Cel-Shading, 2D, Strichzeichnung), Format.
+- „Speichern“ legt eine Tablet-Vorlage im gewählten Ordner ab (Unterordner „Tablet“) – dieselben Dateien wie der Knopf „Tablet“ am PC; „Pose Studio Swarm“ liest sie direkt.
+- Noch nicht enthalten: Kleidung, Frisuren, Körperform, mehrere Figuren, Objekte, Licht und Kulissen einstellen, Hände.
+
 ## Entwicklung
 - .NET 10, WPF; Pakete: Microsoft.ML.OnnxRuntime (MIT) für die Posenerkennung, Silk.NET.OpenGLES (MIT) und ANGLE (BSD) für den OpenGL-Renderer. Modelle in `src/PoseStudio/Models` (siehe README-Modelle.txt)
 - Paket bauen: `build\Build-Package.ps1` (vorher Version in `Directory.Build.props` hochzählen)

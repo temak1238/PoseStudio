@@ -24,18 +24,19 @@ if (git -C $root tag --list $tag) { throw "Tag $tag existiert schon – Version 
 & (Join-Path $PSScriptRoot 'Build-Tablet.ps1')
 $zip = Join-Path $root "publish\PoseStudio-$version-win-x64.zip"
 $apk = Join-Path $root "publish\PoseStudioSwarm-$version.apk"
-foreach ($f in $zip, $apk) { if (-not (Test-Path $f)) { throw "Fehlt: $f" } }
+$apk2 = Join-Path $root "publish\PoseStudioPosieren-$version.apk"
+foreach ($f in $zip, $apk, $apk2) { if (-not (Test-Path $f)) { throw "Fehlt: $f" } }
 
 if (-not $Notes) {
     $last = git -C $root describe --tags --abbrev=0 2>$null
     $range = if ($last) { "$last..HEAD" } else { "HEAD" }
     $Notes = (git -C $root log $range --format='- %s' --no-merges | Select-Object -First 30) -join "`n"
 }
-$Notes += "`n`n**Dateien:** ``PoseStudio-$version-win-x64.zip`` (Windows, entpacken und starten) · ``PoseStudioSwarm-$version.apk`` (Tablet-App, Android 8+).`nDie optionalen RTMW3D-Modelle für 'Pose aus Foto' sind nicht enthalten – siehe README."
+$Notes += "`n`n**Dateien:** ``PoseStudio-$version-win-x64.zip`` (Windows, entpacken und starten) · ``PoseStudioSwarm-$version.apk`` (Tablet-App SwarmUI, Android 8+) · ``PoseStudioPosieren-$version.apk`` (Tablet-App zum Posieren der Figur, Android 8+, Vorschau).`nObtainium: bei zwei APKs im Release den APK-Filter je App setzen (``PoseStudioSwarm`` bzw. ``PoseStudioPosieren``).`nDie optionalen RTMW3D-Modelle für 'Pose aus Foto' sind nicht enthalten – siehe README."
 
 git -C $root tag -a $tag -m "Pose Studio $version"
 git -C $root push origin master
 git -C $root push origin $tag
-& $gh release create $tag $zip $apk --repo temak1238/PoseStudio --title "Pose Studio $version" --notes $Notes
+& $gh release create $tag $zip $apk $apk2 --repo temak1238/PoseStudio --title "Pose Studio $version" --notes $Notes
 if ($LASTEXITCODE -ne 0) { throw "gh release create fehlgeschlagen" }
 Write-Host "Veröffentlicht: https://github.com/temak1238/PoseStudio/releases/tag/$tag"
