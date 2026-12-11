@@ -14,6 +14,16 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <TrimMode>partial</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <!-- Release: alles vorab mit LLVM übersetzen (Mono-JIT ist bei der Figurberechnung um ein Vielfaches langsamer) -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <EnableLLVM>true</EnableLLVM>
+  </PropertyGroup>
+
+  <PropertyGroup>
 
     <ApplicationTitle>Pose Studio Posieren</ApplicationTitle>
     <ApplicationId>de.posestudio.posieren</ApplicationId>

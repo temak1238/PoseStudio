@@ -30,6 +30,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     private readonly List<PoseData> _undo = new(), _redo = new();
 
     public Mannequin? Figure { get; private set; }
+    /// <summary>Dauer des letzten Zieh-Schritts (Pose + Figur neu berechnen) in ms.</summary>
+    public double LastStepMs { get; private set; }
     public OrbitCamera Camera { get; } = new();
     public GlSceneOptions Options { get; } = new() { Background = G.Color.FromRgb(0xEE, 0xEE, 0xEE) };
     public Func<Mannequin>? CreateFigure { get; set; }
@@ -307,7 +309,9 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         {
             float mx, my, ax, ay;
             lock (_moveLock) { mx = _pdx; my = _pdy; ax = _px; ay = _py; _pdx = _pdy = 0; _moveQueued = false; }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             Safe(() => GestureMove(mx, my, ax, ay));
+            LastStepMs = sw.Elapsed.TotalMilliseconds;
         });
     }
 

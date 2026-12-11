@@ -107,7 +107,8 @@ public class MainActivity : Activity
             long now = System.Environment.TickCount64;
             if (now - _lastInfo < 400) return;
             _lastInfo = now;
-            RunOnUiThread(() => _info.Text = $"{_status}   ·   {chip}, {ms:F1} ms");
+            double step = _view.LastStepMs;
+            RunOnUiThread(() => _info.Text = $"{_status}   ·   {chip}, Bild {ms:F1} ms" + (step > 0 ? $", Schritt {step:F0} ms" : ""));
         };
         _view.FigureReady += () => { _status = "Körperteil antippen oder ziehen"; _view.NotifySelection(); };
         _view.SelectionChanged += j => RunOnUiThread(() => ShowJoint(j));

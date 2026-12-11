@@ -287,3 +287,40 @@ internal static class DragFuzzTest
         return false;
     }
 }
+
+/// <summary>Testmodus --update-profile: Zeit und Speicher je Teilschritt einer Posenänderung (Grundlage für Tablet-Tempo).</summary>
+internal static class UpdateProfile
+{
+    public static void Run(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var log = new System.Text.StringBuilder();
+        foreach (var (name, setup) in new (string, Action<Mannequin>)[]
+        {
+            ("Realistisch w nackt", m => { }),
+            ("Realistisch w + Kleidung", m => m.SetClothing(new ClothingSettings { RealTop = "toigo_basic_tucked_t-shirt", RealBottom = "toigo_wool_pants", RealShoes = "toigo_ankle_boots_female" })),
+            ("Realistisch w + Kleidung + Haare", m => { m.SetClothing(new ClothingSettings { RealTop = "toigo_basic_tucked_t-shirt", RealBottom = "toigo_wool_pants" }); m.SetHair(new HairSettings { MhHair = "auto" }); }),
+        })
+        {
+            var m = new Mannequin(); m.SetFigure(FigureStyle.RealFemale, true, new Proportions { HeightCm = 168 });
+            setup(m);
+            m.SetPose(Presets.All.First(p => p.Name == "Gehen").ToPose()); m.GroundToFloor();
+            var j = m["elbow_l"];
+            (double ms, long kb) Measure(Action a, int n = 20)
+            {
+                a(); GC.Collect();
+                long b0 = GC.GetAllocatedBytesForCurrentThread();
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < n; i++) { j.BendValue = 10 + i % 7; a(); }
+                return (sw.Elapsed.TotalMilliseconds / n, (GC.GetAllocatedBytesForCurrentThread() - b0) / n / 1024);
+            }
+            var full = Measure(m.Update);
+            var joints = Measure(m.UpdateJoints);
+            var ground = Measure(() => m.GroundToFloor());
+            var verts = m.Parts.Sum(p => p.Mesh.Positions.Count);
+            log.AppendLine($"{name}: Teile {m.Parts.Count}, Punkte {verts}; Update {full.ms:F1} ms / {full.kb} KB, nur Gelenke {joints.ms:F2} ms, GroundToFloor {ground.ms:F1} ms / {ground.kb} KB");
+            log.AppendLine("  Teile: " + string.Join(", ", m.Parts.GroupBy(p => p.Kind).Select(g => $"{g.Key}×{g.Count()} ({g.Sum(p => p.Mesh.Positions.Count)} P., {(g.Any(p => p.Dynamic) ? "dyn" : g.Any(p => p.Gen != null) ? "gen" : g.Any(p => p.Skin != null) ? "skin" : "starr")})")));
+        }
+        File.WriteAllText(Path.Combine(folder, "update-profile.txt"), log.ToString());
+    }
+}
