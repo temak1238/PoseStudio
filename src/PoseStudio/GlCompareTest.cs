@@ -329,6 +329,18 @@ internal static class DragFuzzTest
                 log.AppendLine("  Bein über Bein (Regler), Abstand Start → mit/ohne Kollision: " +
                     string.Join("; ", lw.Zip(lo).Select(z => $"{z.First.Name} {z.First.Start * 100:F1} → {z.First.End * 100:F1}/{z.Second.End * 100:F1} cm")) + (okLegs ? " OK" : " FEHLER"));
             }
+            // Objekt ziehen (Schwert rechts): bewegt sich in der Bildebene, die Hand greift weiter
+            if (style.IsReal())
+            {
+                var pf = Make();
+                var pp = new PropSettings { Type = PropType.Sword, Hold = HoldMode.Right }; pp.ApplyDefaultPlacement(); pf.SetProp(pp);
+                var pd = new PoseDragger { Camera = new OrbitCamera { Yaw = 0, Pitch = 5, Distance = 3, Target = new P3(0, 1.0, 0) }, Width = 800, Height = 1000 };
+                var before = pf.PropWorld.Transform(new G.Point3D(0, 0, 0));
+                for (int k = 0; k < 20; k++) { pd.DragProp(pf, 4, 0); pf.Update(); }
+                var after = pf.PropWorld.Transform(new G.Point3D(0, 0, 0));
+                double moved = (after - before).Length;
+                log.AppendLine($"  Objekt ziehen: {moved * 100:F1} cm bewegt, Griff-Abweichung {pf.LastGripError * 100:F1} cm" + (moved > 0.05 && pf.LastGripError < 0.05 ? " OK" : " FEHLER"));
+            }
             log.AppendLine($"  {steps} Schritte in {ms} ms ({(steps > 0 ? ms / (double)steps : 0):F1} ms/Schritt), zu tief eingedrungen {deeper} (max {maxDeeper * 100:F2} cm), Ausnahmen {errors}, NaN {nan}; " +
                            $"nach Grundstellung: max. Abweichung {maxDiff * 1000:F2} mm, Teile verschieden {partsDiff}, Gelenke verschieden {jd.Count} {string.Join(",", jd.Take(8))}");
             if (firstError != null) log.AppendLine("  erster Fehler: " + firstError);

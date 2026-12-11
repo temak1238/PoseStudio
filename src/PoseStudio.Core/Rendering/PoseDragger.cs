@@ -201,6 +201,23 @@ public sealed class PoseDragger
         Step(fig, () => fig.ReachTo(j, target));
     }
 
+    /// <summary>Objekt in der Hand mit dem Zeiger in der Bildebene verschieben (die Arme folgen per Griff-IK).</summary>
+    public void DragProp(Mannequin fig, double dx, double dy)
+    {
+        var p = fig.Prop;
+        if (!p.Active) return;
+        var pos = fig.PropWorld.Transform(new Point3D(0, 0, 0));
+        double px = MetersPerPixel(pos);
+        var world = Camera.Right * dx * px - Camera.Up * dy * px;
+        var inv = fig.ChestWorld;
+        if (!inv.HasInverse) return;
+        inv.Invert();
+        var local = inv.Transform(world);   // Bewegung im Brustkorb-System (das Objekt hängt am Oberkörper)
+        p.X += local.X * 100; p.Y += local.Y * 100; p.Z += local.Z * 100;
+        p.Clamp();
+        fig.SetProp(p);
+    }
+
     /// <summary>Figur folgt dem Zeiger auf dem Boden (lastGround = vorheriger Bodenpunkt).</summary>
     public void DragFigure(Mannequin fig, double x, double y, ref Point3D? lastGround)
     {

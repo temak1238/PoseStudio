@@ -123,7 +123,7 @@ public partial class MainActivity : Activity
         var middle = _middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _frame = new AspectFrame(this);
         _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]), StartCamera = saved?.Camera };
-        _view.StateChanged += (pose, cam) => { _lastPose = pose; _lastCam = cam; SaveState(); RunOnUiThread(RefreshFingers); };
+        _view.StateChanged += (pose, cam) => { _lastPose = pose; _lastCam = cam; SaveState(); RunOnUiThread(() => { RefreshFingers(); RefreshProp(); }); };
         ApplyScene();
         if (_bgImageUri != null) LoadBackgroundImage();
         _view.Collision = _collisionStart;
@@ -255,6 +255,7 @@ public partial class MainActivity : Activity
         row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); m.ResetAll(); m.GroundToFloor(); })));
         pose.AddView(row);
         pose.AddView(BuildHands());
+        pose.AddView(BuildProp());
         var help = new TextView(this)
         {
             Text = "Antippen: Körperteil wählen\nAm Körper ziehen: bewegen (Hand/Fuß folgen dem Finger, Becken verschiebt die Figur)\n" +

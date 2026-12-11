@@ -12,7 +12,7 @@ public partial class MainActivity
     private ClothingSettings _clothes = new();
     private HairSettings _hair = new();
     private string _hairColor = "#5A3A2A";
-    private LinearLayout _clothBox = null!, _hairBox = null!;
+    private LinearLayout _clothBox = null!, _hairBox = null!, _clothSec = null!;
     private Button _tabPose = null!, _tabCloth = null!, _tabHair = null!;
     private int _tab;
 
@@ -63,7 +63,8 @@ public partial class MainActivity
         _clothBox.RemoveAllViews();
         var st = CurrentStyle;
         FillBody(_clothBox);
-        if (st == FigureStyle.Mannequin) { _clothBox.AddView(Note("Die Gliederpuppe trägt keine Kleidung.")); return; }
+        _clothSec = Section(_clothBox, "Kleidung");
+        if (st == FigureStyle.Mannequin) { _clothSec.AddView(Note("Die Gliederpuppe trägt keine Kleidung.")); return; }
         if (st.IsReal())
         {
             ClothRow("Oberteil", "top", () => _clothes.RealTop, v => _clothes.RealTop = v, () => _clothes.TopColor, c => _clothes.TopColor = c);
@@ -71,16 +72,16 @@ public partial class MainActivity
             ClothRow("Beine (Strümpfe)", "legs", () => _clothes.RealLegs, v => _clothes.RealLegs = v, () => _clothes.LegsColor, c => _clothes.LegsColor = c);
             ClothRow("Schuhe", "shoes", () => _clothes.RealShoes, v => _clothes.RealShoes = v, () => _clothes.ShoeColor, c => _clothes.ShoeColor = c);
             ClothRow("Kopfbedeckung", "hat", () => _clothes.RealHat, v => _clothes.RealHat = v, () => _clothes.HatColor, c => _clothes.HatColor = c);
-            _clothBox.AddView(Note("Kleidung aus den MakeHuman-Asset-Packs (CC0), passt sich Körper und Pose an."));
+            _clothSec.AddView(Note("Kleidung aus den MakeHuman-Asset-Packs (CC0), passt sich Körper und Pose an."));
         }
         else
         {
             Row("Oberteil", TopDef.All.Select(t => (t.Id, t.Name)).ToList(), () => _clothes.Top, v => _clothes.Top = v, () => _clothes.TopColor, c => _clothes.TopColor = c);
             Row("Unterteil / Kleid", BottomDef.All.Select(t => (t.Id, t.Name)).ToList(), () => _clothes.Bottom, v => _clothes.Bottom = v, () => _clothes.BottomColor, c => _clothes.BottomColor = c);
             Row("Schuhe", ShoeDef.All.Select(t => (t.Id, t.Name)).ToList(), () => _clothes.Shoes, v => _clothes.Shoes = v, () => _clothes.ShoeColor, c => _clothes.ShoeColor = c);
-            Slider(_clothBox, "Weite Rock/Kleid", 40, 220, () => _clothes.Fullness, v => { _clothes.Fullness = v; ApplyClothes(); });
+            Slider(_clothSec, "Weite Rock/Kleid", 40, 220, () => _clothes.Fullness, v => { _clothes.Fullness = v; ApplyClothes(); });
         }
-        _clothBox.AddView(MakeButton("Alles ausziehen", (_, _) =>
+        _clothSec.AddView(MakeButton("Alles ausziehen", (_, _) =>
         {
             _clothes.Top = _clothes.Bottom = _clothes.Shoes = "none";
             _clothes.RealTop = _clothes.RealBottom = _clothes.RealLegs = _clothes.RealShoes = _clothes.RealHat = "none";
@@ -98,12 +99,12 @@ public partial class MainActivity
     /// <summary>Zeile: Beschriftung, Auswahlliste und Farbknopf.</summary>
     private void Row(string label, List<(string Id, string Name)> items, Func<string> get, Action<string> set, Func<string> getColor, Action<string> setColor)
     {
-        _clothBox.AddView(Label(label));
+        _clothSec.AddView(Label(label));
         var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         var spin = MakeSpinner(items.Select(i => i.Name).ToList(), Math.Max(0, items.FindIndex(i => i.Id == get())), i => { set(items[i].Id); ApplyClothes(); });
         line.AddView(spin, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
         line.AddView(ColorButton(getColor, c => { setColor(c); ApplyClothes(); }));
-        _clothBox.AddView(line);
+        _clothSec.AddView(line);
     }
 
     private void ApplyClothes()

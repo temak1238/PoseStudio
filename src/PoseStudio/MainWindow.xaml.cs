@@ -710,16 +710,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         }
         else
         {
-            var pos = _figure.PropWorld.Transform(new G.Point3D(0, 0, 0));
-            double z = Math.Max(0.2, Vector3D.DotProduct(pos - _cam.Position, _cam.LookDirection));
-            double px = z * Math.Tan(_cam.VerticalFov * Math.PI / 360) * 2 / Math.Max(1, View.ActualHeight);
-            var world = _cam.Right * d.X * px - _cam.Up * d.Y * px;
-            var inv = _figure.ChestWorld;
-            inv.Invert();
-            var local = inv.Transform(world); // Bewegung im Brustkorb-System (das Objekt hängt am Oberkörper)
-            _propUi.X += local.X * 100;
-            _propUi.Y += local.Y * 100;
-            _propUi.Z += local.Z * 100;
+            Dragger().DragProp(_figure, d.X, d.Y);   // in der Bildebene verschieben (gemeinsame Logik mit dem Tablet)
+            _propUi = _figure.Prop;
         }
         _propUi.Clamp();
         _figure.SetProp(_propUi);

@@ -21,6 +21,7 @@ public partial class MainActivity
     private SetSettings _set = new();
     private string? _bgImageUri;
     private ImageStretch _bgStretch = ImageStretch.UniformToFill;
+    private bool _keepSize = true;
 
     private static readonly (SetType Type, string Name)[] SetTypes =
     {
@@ -35,10 +36,27 @@ public partial class MainActivity
 
     private void FillScene()
     {
-        var b = _sceneBox;
-        b.RemoveAllViews();
+        var root = _sceneBox;
+        root.RemoveAllViews();
+        // ---- Kamera
+        var b = Section(root, "Kamera");
+        var grid = new GridLayout(this) { ColumnCount = 4 };
+        void Cam(string name, Action act)
+        {
+            var btn = MakeButton(name, (_, _) => act());
+            btn.SetMinWidth(0); btn.SetMinimumWidth(0);
+            grid.AddView(btn, new GridLayout.LayoutParams(GridLayout.InvokeSpec(GridLayout.Undefined, 1f), GridLayout.InvokeSpec(GridLayout.Undefined, 1f)) { Width = 0 });
+        }
+        Cam("Vorne", () => _view.CameraPreset(0, 5)); Cam("3/4", () => _view.CameraPreset(35, 5));
+        Cam("Seite", () => _view.CameraPreset(90, 5)); Cam("Hinten", () => _view.CameraPreset(180, 5));
+        Cam("Oben", () => _view.CameraPreset(double.NaN, 55)); Cam("Unten", () => _view.CameraPreset(double.NaN, -25));
+        Cam("Ganz", () => _view.CameraFit(false)); Cam("Porträt", () => _view.CameraFit(true));
+        b.AddView(grid);
+        Slider(b, "Brennweite (mm)", 14, 200, () => _view.Camera.FocalLength, v => _view.SetFocalLength(v, _keepSize), live: true);
+        Check(b, "Figur gleich groß halten (Abstand anpassen)", () => _keepSize, v => _keepSize = v);
+        b.AddView(Note("Kurze Brennweite (24–35 mm) = starke Perspektive, lange (85–135 mm) = flach wie ein Porträtobjektiv."));
         // ---- Licht
-        b.AddView(Label("LICHT"));
+        b = Section(root, "Licht");
         Slider(b, "Richtung (°)", -180, 180, () => _light.Azimuth, v => { _light.Azimuth = v; ApplyScene(); }, live: true);
         Slider(b, "Höhe (°)", 5, 90, () => _light.Elevation, v => { _light.Elevation = v; ApplyScene(); }, live: true);
         Slider(b, "Stärke (%)", 0, 150, () => _light.Intensity, v => { _light.Intensity = v; ApplyScene(); }, live: true);
@@ -53,7 +71,7 @@ public partial class MainActivity
         if (_look > 0) Slider(b, "Konturbreite (‰)", 0, 8, () => _light.OutlineWidth, v => { _light.OutlineWidth = v; ApplyScene(); }, live: true, step: 0.5);
 
         // ---- Hintergrund
-        b.AddView(Label("HINTERGRUND"));
+        b = Section(root, "Hintergrund");
         var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         foreach (var hex in BgPresets)
         {
@@ -80,7 +98,7 @@ public partial class MainActivity
             b.AddView(MakeSpinner(Stretches.Select(s => s.Name).ToList(), Math.Max(0, Array.FindIndex(Stretches, s => s.Mode == _bgStretch)), i => { _bgStretch = Stretches[i].Mode; ApplyScene(); }));
 
         // ---- Kulisse
-        b.AddView(Label("KULISSE"));
+        b = Section(root, "Kulisse");
         b.AddView(MakeSpinner(SetTypes.Select(s => s.Name).ToList(), Math.Max(0, Array.FindIndex(SetTypes, s => s.Type == _set.Type)), i =>
         {
             _set.Type = SetTypes[i].Type; ApplyScene(); FillScene();

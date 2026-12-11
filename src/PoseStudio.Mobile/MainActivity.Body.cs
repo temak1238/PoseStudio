@@ -24,9 +24,9 @@ public partial class MainActivity
 
     // ================================================================= Körper (Reiter Figur, oben)
 
-    private void FillBody(LinearLayout b)
+    private void FillBody(LinearLayout parent)
     {
-        b.AddView(Label("KÖRPER"));
+        var b = Section(parent, "Körper");
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         foreach (var hex in BodyPresets)
         {
@@ -46,9 +46,10 @@ public partial class MainActivity
         P("Schulterbreite (%)", 75, 130, p => p.Shoulder, (p, v) => p.Shoulder = v);
         P("Kopfgröße (%)", 75, 140, p => p.Head, (p, v) => p.Head = v);
         P("Körperbau (%)", 70, 150, p => p.Build, (p, v) => p.Build = v);
+        var bodyRoot = b;
         if (CurrentStyle.IsReal())
         {
-            b.AddView(Note("Körperform (realistische Figur):"));
+            b = Section(parent, "Körperform");
             P("Brust (%)", 30, 220, p => p.Bust, (p, v) => p.Bust = v);
             P("Taille (%)", 70, 140, p => p.Waist, (p, v) => p.Waist = v);
             P("Hüfte (%)", 75, 150, p => p.Hips, (p, v) => p.Hips = v);
@@ -60,12 +61,11 @@ public partial class MainActivity
             P("Halslänge (%)", 60, 150, p => p.Neck, (p, v) => p.Neck = v);
             P("Handgröße (%)", 75, 130, p => p.Hands, (p, v) => p.Hands = v);
         }
-        b.AddView(MakeButton("Körper zurücksetzen", (_, _) =>
+        bodyRoot.AddView(MakeButton("Körper zurücksetzen", (_, _) =>
         {
             _props = new Proportions { HeightCm = CurrentStyle.IsFemale() ? 168 : 180 };
             RebuildFigure(); ShowTab(1);
         }));
-        b.AddView(Label("KLEIDUNG"));
     }
 
     /// <summary>Figur mit aktuellem Stil und Körper neu aufbauen (Pose, Kleidung, Haare und Auswahl bleiben).</summary>
@@ -93,9 +93,10 @@ public partial class MainActivity
 
     private View BuildHands()
     {
-        _handBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var holder = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _handBox = Section(holder, "Hände");
         FillHands();
-        return _handBox;
+        return holder;
     }
 
     private void FillHands()
@@ -103,7 +104,6 @@ public partial class MainActivity
         var b = _handBox;
         b.RemoveAllViews();
         _fingerBars.Clear();
-        b.AddView(Label("HÄNDE"));
         var sides = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         var right = MakeButton("Rechte Hand", (_, _) => { _handSide = -1; FillHands(); });
         var left = MakeButton("Linke Hand", (_, _) => { _handSide = 1; FillHands(); });

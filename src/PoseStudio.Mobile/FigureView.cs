@@ -41,6 +41,41 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     public OrbitCamera Camera { get; } = new();
     public GlSceneOptions Options { get; } = new() { Background = G.Color.FromRgb(0xEE, 0xEE, 0xEE) };
     public Func<Mannequin>? CreateFigure { get; set; }
+    /// <summary>Objekt wurde in der Ansicht verschoben (GL-Thread).</summary>
+    public event Action? PropMoved;
+
+    /// <summary>Kamera-Ansicht: Drehung (Grad) und Neigung; NaN = unverändert. GL-Thread über QueueEvent.</summary>
+    public void CameraPreset(double yaw, double pitch) => QueueEvent(() =>
+    {
+        if (!double.IsNaN(yaw)) Camera.Yaw = yaw;
+        if (!double.IsNaN(pitch)) Camera.Pitch = pitch;
+        RaiseState(); RequestRender();
+    });
+
+    /// <summary>Ganze Figur einpassen bzw. Porträt (Kopf und Schultern).</summary>
+    public void CameraFit(bool portrait) => QueueEvent(() =>
+    {
+        if (Figure == null) return;
+        if (portrait)
+        {
+            var head = Figure["head"].World.Transform(new G.Point3D(0, 0.05, 0));
+            Camera.Target = new G.Point3D(head.X, head.Y - 0.12, head.Z);
+            Camera.Distance = Math.Clamp(0.42 / Math.Tan(Camera.VerticalFov * Math.PI / 360), OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
+            Camera.Pitch = 0;
+        }
+        else { FitCamera(Figure); Camera.Pitch = 5; }
+        RaiseState(); RequestRender();
+    });
+
+    /// <summary>Brennweite in mm; der Abstand wird so angepasst, dass die Figur gleich groß bleibt.</summary>
+    public void SetFocalLength(double mm, bool keepSize) => QueueEvent(() =>
+    {
+        double before = Math.Tan(Camera.VerticalFov * Math.PI / 360);
+        Camera.FocalLength = Math.Clamp(mm, 14, 200);
+        if (keepSize) Camera.Distance = Math.Clamp(Camera.Distance * before / Math.Tan(Camera.VerticalFov * Math.PI / 360), OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
+        RaiseState(); RequestRender();
+    });
+
     /// <summary>Gelbe Sonne mit Strahl zeigt, woher das Licht kommt (nur in der Ansicht, nie im Export). GL-Thread.</summary>
     public bool ShowLightMarker { get; set; }
 
@@ -277,7 +312,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
 
     // ================================================================= Gesten
 
-    private enum Mode { None, Orbit, Joint, Figure }
+    private enum Mode { None, Orbit, Joint, Figure, Prop }
     // GL-Thread-Zustand einer Geste
     private Mode _mode;
     private Joint? _pressJoint;
@@ -374,7 +409,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         _dragStarted = false; _ikRel = null; _ground = null; _pressJoint = null;
         if (Figure == null) { _mode = Mode.Orbit; return; }
         var hit = _drag.Pick(new[] { Figure }, x, y);
-        if (hit == null || hit.IsProp || hit.Joint == null) { _mode = Mode.Orbit; return; }
+        if (hit is { IsProp: true }) { _mode = Mode.Prop; return; }   // Objekt ziehen: verschieben, die Hände folgen
+        if (hit == null || hit.Joint == null) { _mode = Mode.Orbit; return; }
         _pressJoint = hit.Joint;
         _mode = hit.Joint.Id == "pelvis" ? Mode.Figure : Mode.Joint;
         if (_mode == Mode.Figure) _ground = _drag.GroundHit(x, y);
@@ -402,6 +438,12 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
                 m.Update();
                 m.GroundToFloor();
                 NotifySelection();
+                break;
+            case Mode.Prop when m != null:
+                if (!_dragStarted) { _dragStarted = true; PushUndo(); }
+                _drag.DragProp(m, dx, dy);
+                m.Update();
+                PropMoved?.Invoke();
                 break;
             case Mode.Figure when m != null:
                 if (!_dragStarted) { _dragStarted = true; PushUndo(); }
