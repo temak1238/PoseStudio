@@ -335,6 +335,27 @@ internal static class DragFuzzTest
                 var pf = Make();
                 var pp = new PropSettings { Type = PropType.Sword, Hold = HoldMode.Right }; pp.ApplyDefaultPlacement(); pf.SetProp(pp);
                 var pd = new PoseDragger { Camera = new OrbitCamera { Yaw = 0, Pitch = 5, Distance = 3, Target = new P3(0, 1.0, 0) }, Width = 800, Height = 1000 };
+                // Antippen: Mitte der Objekt-Teile (Klinge) muss das Objekt treffen
+                var propParts = pf.Parts.Where(pt => pf.IsPropPart(pt)).ToList();
+                var pts = propParts.SelectMany(pt => pt.Mesh.Positions.Select(q => pt.Transform.Transform(q))).ToList();
+                string pick = "keine Objekt-Teile";
+                if (pts.Count > 0)
+                {
+                    var c = new G.Point3D(pts.Average(q => q.X), pts.Average(q => q.Y), pts.Average(q => q.Z));
+                    var sp = pd.ToScreen(c);
+                    var hit = pd.Pick(new[] { pf }, sp.X, sp.Y);
+                    pick = hit == null ? "nichts getroffen" : hit.IsProp ? "Objekt" : $"Gelenk {hit.Joint?.Id}";
+                    var tr = propParts[0].Transform;
+                    pick += $" (Teile {propParts.Count}, Punkte {pts.Count}, Det {tr.Determinant:F3}, Hülle {propParts[0].Mesh.Bounds.SizeX:F2}/{propParts[0].Mesh.Bounds.SizeY:F2})";
+                }
+                log.AppendLine($"  Objekt antippen: {pick}" + (pick.StartsWith("Objekt") ? " OK" : " FEHLER"));
+                if (pts.Count > 0)
+                {
+                    var c = new G.Point3D(pts.Average(q => q.X), pts.Average(q => q.Y), pts.Average(q => q.Z));
+                    var sp = pd.ToScreen(c);
+                    bool near = pd.NearProp(pf, sp.X + 15, sp.Y, 24), far = pd.NearProp(pf, sp.X + 200, sp.Y, 24);
+                    log.AppendLine($"  Objekt mit Fangbereich: 15 px daneben {near}, 200 px daneben {far}" + (near && !far ? " OK" : " FEHLER"));
+                }
                 var before = pf.PropWorld.Transform(new G.Point3D(0, 0, 0));
                 for (int k = 0; k < 20; k++) { pd.DragProp(pf, 4, 0); pf.Update(); }
                 var after = pf.PropWorld.Transform(new G.Point3D(0, 0, 0));

@@ -145,6 +145,27 @@ public sealed class PoseDragger
         return best;
     }
 
+    /// <summary>Objekt in der Hand mit Fangbereich treffen (für Finger: dünne Klingen/Stäbe sind sonst kaum zu erwischen).
+    /// True, wenn ein sichtbarer Punkt des Objekts höchstens <paramref name="tolerancePx"/> vom Zeiger entfernt ist.</summary>
+    public bool NearProp(Mannequin fig, double x, double y, double tolerancePx)
+    {
+        if (!fig.Prop.Active) return false;
+        double t2 = tolerancePx * tolerancePx;
+        foreach (var part in fig.Parts)
+        {
+            if (!fig.IsPropPart(part)) continue;
+            var pos = part.Mesh.Positions; var t = part.Transform;
+            int step = Math.Max(1, pos.Count / 300);
+            for (int i = 0; i < pos.Count; i += step)
+            {
+                var p = ToScreen(t.Transform(pos[i]));
+                double dx = p.X - x, dy = p.Y - y;
+                if (dx * dx + dy * dy <= t2) return true;
+            }
+        }
+        return false;
+    }
+
     private static bool RayHitsBox(Point3D o, Vector3D d, Rect3D b)
     {
         if (b.IsEmpty) return false;

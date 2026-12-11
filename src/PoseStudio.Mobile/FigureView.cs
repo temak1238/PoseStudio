@@ -469,7 +469,16 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         if (Figure == null) { _mode = Mode.Orbit; return; }
         var hit = _drag.Pick(Figures, x, y);
         if (hit != null && !ReferenceEquals(hit.Figure, Figure)) SetActive(Figures.IndexOf(hit.Figure));   // andere Figur antippen = aktiv
-        if (hit is { IsProp: true }) { _mode = Mode.Prop; return; }   // Objekt ziehen: verschieben, die Hände folgen
+        // Objekt: direkter Treffer oder in Fingernähe (dünne Klingen/Stäbe) – wenn nicht direkt der Körper getroffen wurde,
+        // bzw. sehr nahe am Objekt auch über dem Körper (die Hand verdeckt den Griff)
+        float dens = Resources?.DisplayMetrics?.Density ?? 1;
+        var propFig = hit?.Figure ?? Figure;
+        if (hit is { IsProp: true } ||
+            (propFig != null && _drag.NearProp(propFig, x, y, (hit == null ? 24 : 10) * dens)))
+        {
+            if (!ReferenceEquals(propFig, Figure)) SetActive(Figures.IndexOf(propFig!));
+            _mode = Mode.Prop; return;
+        }
         if (hit == null || hit.Joint == null) { _mode = Mode.Orbit; return; }
         _pressJoint = hit.Joint;
         _mode = hit.Joint.Id == "pelvis" ? Mode.Figure : Mode.Joint;
@@ -518,8 +527,14 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
 
     private void GestureUp(bool tap)
     {
-        if (tap && Figure != null && (_pressJoint == null || Figure.Joints.Contains(_pressJoint)))
+        if (tap && Figure != null && _mode == Mode.Prop)
         {
+            Figure.Select(null); Figure.SelectProp(true);   // Objekt antippen = Objekt markieren
+            NotifySelection(); RequestRender();
+        }
+        else if (tap && Figure != null && (_pressJoint == null || Figure.Joints.Contains(_pressJoint)))
+        {
+            Figure.SelectProp(false);
             Figure.Select(_pressJoint);   // Körperteil antippen = auswählen, ins Leere = Auswahl aufheben
             NotifySelection();
             RequestRender();
