@@ -14,7 +14,7 @@ namespace PoseStudio.Mobile;
 /// Format; „Speichern“ legt eine Tablet-Vorlage für die Swarm-App ab.</summary>
 [Activity(Label = "@string/app_name", MainLauncher = true, ScreenOrientation = Android.Content.PM.ScreenOrientation.Unspecified,
     ConfigurationChanges = Android.Content.PM.ConfigChanges.Orientation | Android.Content.PM.ConfigChanges.ScreenSize | Android.Content.PM.ConfigChanges.ScreenLayout)]
-public class MainActivity : Activity
+public partial class MainActivity : Activity
 {
     private const int PickFolder = 41;
 
@@ -65,6 +65,9 @@ public class MainActivity : Activity
             _format = Math.Clamp(saved.Format, 0, Formats.Length - 1);
             _pose = Math.Clamp(saved.Preset, 0, _poses.Count - 1);
             _savedPose = saved.Pose;
+            if (saved.Clothes != null) _clothes = saved.Clothes;
+            if (saved.Hair != null) _hair = saved.Hair;
+            if (saved.HairColor != null) _hairColor = saved.HairColor;
         }
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -253,11 +256,21 @@ public class MainActivity : Activity
         pose.AddView(help);
         panel.AddView(pose);
 
+        var outer = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        outer.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
+        outer.AddView(BuildTabs());
+        outer.AddView(panel);
+        _clothBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _clothBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
+        _hairBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _hairBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
+        outer.AddView(_clothBox); outer.AddView(_hairBox);
         var sv = new ScrollView(this);
         sv.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
-        sv.AddView(panel);
+        sv.AddView(outer);
         _panelScroll = sv;
         ShowJoint(null);
+        ShowTab(0);
         return sv;
     }
 
@@ -337,6 +350,7 @@ public class MainActivity : Activity
         if (s.Face != null) m.SetFace(s.Face);
         m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, new Proportions { HeightCm = s.Style.IsFemale() ? 168 : 180 });
         ApplyColors(m, s.Style);
+        ApplyLook(m);
         m.SetPose(_savedPose ?? _poses[_pose].ToPose());
         _savedPose = null;
         m.GroundToFloor();
@@ -353,6 +367,9 @@ public class MainActivity : Activity
         public int Preset { get; set; }
         public PoseData? Pose { get; set; }
         public CameraData? Camera { get; set; }
+        public ClothingSettings? Clothes { get; set; }
+        public HairSettings? Hair { get; set; }
+        public string? HairColor { get; set; }
     }
 
     private PoseData? _savedPose, _lastPose;
@@ -373,7 +390,8 @@ public class MainActivity : Activity
     {
         try
         {
-            var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Pose = _lastPose, Camera = _lastCam };
+            var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Pose = _lastPose, Camera = _lastCam,
+                Clothes = _clothes, Hair = _hair, HairColor = _hairColor };
             GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.Edit()?.PutString("zustand", System.Text.Json.JsonSerializer.Serialize(st))?.Apply();
         }
         catch { }
@@ -405,11 +423,13 @@ public class MainActivity : Activity
             m.SetFace(s.Face ?? FaceKinds.Real);
             m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, new Proportions { HeightCm = s.Style.IsFemale() ? 168 : 180 });
             ApplyColors(m, s.Style);
+            ApplyLook(m);
             m.SetPose(pose);
             m.Select(sel != null && m.Joints.Any(j => j.Id == sel) ? m[sel] : null);
             m.GroundToFloor();
         });
         UpdateLabels();
+        if (_tab != 0) ShowTab(_tab);   // Listen hängen vom Stil ab
     }
 
     private void StepLook()

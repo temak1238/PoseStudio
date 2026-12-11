@@ -24,38 +24,15 @@ public sealed class HairChoice : INotifyPropertyChanged
     public ImageSource? Image { get => _image; set { _image = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Image))); } }
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public const string Standard = "Standard (nach Figur)";
+    public const string Standard = HairOption.Standard;
 
-    /// <summary>Frisuren für einen Figurenstil. Realistisch: MakeHuman-Frisuren und bewegliche Zöpfe; sonst eigene Frisuren.</summary>
-    public static List<HairChoice> For(FigureStyle style)
-    {
-        var list = new List<HairChoice>();
-        if (style.IsReal())
-        {
-            list.Add(new HairChoice { Name = Standard, Category = "Standard", MhHair = "auto", Style = "auto" });
-            foreach (var c in MhCloth.All.Where(c => c.Slot == "hair").OrderBy(c => c.Name))
-                list.Add(new HairChoice { Name = c.Name, Category = "MakeHuman", MhHair = c.Id, Style = "auto" });
-            foreach (var id in Mannequin.TiedStyles)
-                if (HairStyleDef.Find(id) is { } d)
-                    list.Add(new HairChoice { Name = d.Name + " (beweglich)", Category = "Zöpfe (beweglich)", MhHair = "none", Style = id });
-        }
-        else
-        {
-            list.Add(new HairChoice { Name = Standard, Category = "Standard", MhHair = "auto", Style = "auto" });
-            foreach (var d in HairStyleDef.All)
-                list.Add(new HairChoice { Name = d.Name, Category = "Strähnen", MhHair = "auto", Style = d.Id });
-        }
-        return list;
-    }
+    /// <summary>Frisuren für einen Figurenstil (Liste aus dem Kern).</summary>
+    public static List<HairChoice> For(FigureStyle style) =>
+        HairOption.For(style).Select(o => new HairChoice { Name = o.Name, Category = o.Category, MhHair = o.MhHair, Style = o.Style }).ToList();
 
     /// <summary>Index der aktuellen Frisur in der Liste.</summary>
-    public static int IndexOf(List<HairChoice> list, HairSettings h, FigureStyle style)
-    {
-        int i = style.IsReal()
-            ? h.MhHair == "none" ? list.FindIndex(c => c.MhHair == "none" && c.Style == h.Style) : list.FindIndex(c => c.MhHair == h.MhHair)
-            : list.FindIndex(c => c.Style == h.Style);
-        return Math.Max(0, i);
-    }
+    public static int IndexOf(List<HairChoice> list, HairSettings h, FigureStyle style) =>
+        HairOption.IndexOf(list.Select(c => new HairOption(c.Name, c.Category, c.MhHair, c.Style)).ToList(), h, style);
 
     /// <summary>Vorschaubild: Kopf und Schultern der aktiven Figur mit dieser Frisur (schräg von vorne).</summary>
     public static BitmapSource RenderThumb(HairChoice c, FigureData figure, Color body, Color hair)
