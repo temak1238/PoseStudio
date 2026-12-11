@@ -111,7 +111,10 @@ Generiert über SwarmUI vom Tablet aus (`publish\PoseStudioSwarm-<Version>.apk`,
 ## Entwicklung
 - .NET 10, WPF; einziges Paket: Microsoft.ML.OnnxRuntime (MIT) für die Posenerkennung. Modelle in `src/PoseStudio/Models` (siehe README-Modelle.txt)
 - Paket bauen: `build\Build-Package.ps1` (vorher Version in `Directory.Build.props` hochzählen)
-- Projekte: `src/PoseStudio` (WPF), `src/PoseStudio.SwarmCore` (SwarmUI-Client, Einstellungen, Ergebnisliste – gemeinsam), `src/PoseStudio.Tablet` (.NET MAUI, nur Android)
+- Projekte:
+  - `src/PoseStudio.Core` – plattformunabhängiger Kern ohne WPF: Figur, Skelett, IK, Skinning, MakeHuman (Körper, Kleidung, Frisuren, Posen), Haar- und Stoffsimulation, Eigenschatten-Berechnung, eigene Geometrietypen (`PoseStudio.Geometry`, rechnen wie die WPF-3D-Typen). Gedacht für das Windows-Programm und die geplante Tablet-App zum Posieren.
+  - `src/PoseStudio` (WPF) – Oberfläche und Darstellung; `Rendering/FigureVisual` gleicht die Figur aus dem Kern in WPF-3D-Modelle ab (Materialien, Auswahl, Cel-Shading).
+  - `src/PoseStudio.SwarmCore` (SwarmUI-Client, Einstellungen, Ergebnisliste – gemeinsam), `src/PoseStudio.Tablet` (.NET MAUI, nur Android)
 - Tablet-APK bauen: `build\Build-Tablet.ps1` (Version kommt aus `Directory.Build.props`, wie beim Windows-Programm; braucht Workload `maui-android`, Android SDK unter `C:\Android\Sdk`, JDK 17; signiert immer mit demselben eigenen Schlüssel, damit Updates über die alte Version installierbar sind – Schlüssel und Kennwort liegen nicht im Repo, Pfad zur props-Datei per `-p:PoseStudioSigningProps=…`; ohne Schlüssel bricht der Release-Build ab)
 - Release auf GitHub: `build\Publish-GitHub.ps1` – baut Windows-Paket (ohne die optionalen RTMW3D-Modelle) und APK, pusht und legt das Release `v<Version>` mit beiden Dateien an (braucht `gh`, angemeldet)
 - Selbsttest: `PoseStudio.exe --selftest <Ordner>` rendert alle Figurenstile und Vorlagen als Kontaktbogen (braucht eine Sitzung mit aktivem Display)

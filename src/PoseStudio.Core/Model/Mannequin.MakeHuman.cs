@@ -1,4 +1,4 @@
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -200,7 +200,7 @@ public sealed partial class Mannequin
                     mesh.TriangleIndices.Add(nv);
                 }
                 var part = AddPart(a.Joints[jj], mesh, kind);
-                if (kind != MaterialKind.Body) part.Model.BackMaterial = _mats[kind]; // Kleidung beidseitig (Flächen teils umgekehrt, Innenseiten)
+                if (kind != MaterialKind.Body) part.TwoSided = true; // Kleidung beidseitig (Flächen teils umgekehrt, Innenseiten)
                 // + 2 Hilfspunkte (Eigenschatten) – wie Punkt 0
                 int cnt = part.LocalPos.Length;
                 var gj = new Joint[cnt * 4]; var gw = new double[cnt * 4]; var gp = new Point3D[cnt * 4]; var gn = new Vector3D[cnt * 4];
@@ -217,7 +217,7 @@ public sealed partial class Mannequin
                     }
                 }
                 part.Gen = new GenSkin { J = gj, W = gw, P = gp, N = gn };
-                ((MatrixTransform3D)part.Model.Transform).Matrix = Matrix3D.Identity;
+                part.Transform = Matrix3D.Identity;
             }
             return byJ;
         }
@@ -545,7 +545,7 @@ public sealed partial class Mannequin
     private static void ApplyGenSkin(Part p)
     {
         var g = p.Gen!;
-        var mesh = (MeshGeometry3D)p.Model.Geometry;
+        var mesh = p.Mesh;
         int n = g.J.Length / 4;
         var pos = new Point3DCollection(n); var nrm = new Vector3DCollection(n);
         for (int i = 0; i < n; i++)

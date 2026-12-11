@@ -1,3 +1,4 @@
+using PoseStudio.Geometry;
 namespace PoseStudio.Model;
 
 /// <summary>Kleidung einer Figur (gespeichert in Einstellungen und Pose-Dateien).</summary>

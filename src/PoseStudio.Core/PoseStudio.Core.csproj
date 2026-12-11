@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plattformunabhängiger Kern: Figur, Skelett, IK, Skinning, MakeHuman, Kleidung, Haare, Posen.
+       Wird vom Windows-Programm (WPF) und der Tablet-App (Android) gemeinsam genutzt. Kein WPF hier. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PoseStudio.Core</AssemblyName>
+    <RootNamespace>PoseStudio</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PoseStudio" />
+    <InternalsVisibleTo Include="PoseStudio.Mobile" />
+  </ItemGroup>
+
+  <!-- MakeHuman-Daten (CC0), erzeugt mit den Testmodi mh-build, mh-poses, mh-clothes des Windows-Programms.
+       WithCulture="false": sonst hält MSBuild „.bin“ im Dateinamen für eine Sprachkennung. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\makehuman.bin.gz" LogicalName="PoseStudio.Data.makehuman.bin.gz" WithCulture="false" />
+    <EmbeddedResource Include="Data\makehuman-clothes.bin.gz" LogicalName="PoseStudio.Data.makehuman-clothes.bin.gz" WithCulture="false" />
+    <EmbeddedResource Include="Data\makehuman-poses.json" LogicalName="PoseStudio.Data.makehuman-poses.json" WithCulture="false" />
+    <None Include="Data\MakeHuman-LIZENZ.txt" />
+  </ItemGroup>
+
+</Project>

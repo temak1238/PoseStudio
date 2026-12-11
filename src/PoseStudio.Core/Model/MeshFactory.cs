@@ -1,4 +1,4 @@
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -185,10 +185,10 @@ public static class MeshFactory
         mesh.Positions.Add(o + u * maxA + v * maxB);
         mesh.Positions.Add(o + u * minA + v * maxB);
         for (int i = 0; i < 4; i++) mesh.Normals.Add(n);
-        mesh.TextureCoordinates.Add(new System.Windows.Point(0, 0));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(1, 0));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(1, 1));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(0, 1));
+        mesh.TextureCoordinates.Add(new Point(0, 0));
+        mesh.TextureCoordinates.Add(new Point(1, 0));
+        mesh.TextureCoordinates.Add(new Point(1, 1));
+        mesh.TextureCoordinates.Add(new Point(0, 1));
         bool flip = Vector3D.DotProduct(Vector3D.CrossProduct(u, v), n) < 0;
         foreach (var idx in flip ? new[] { 0, 2, 1, 0, 3, 2 } : new[] { 0, 1, 2, 0, 2, 3 }) mesh.TriangleIndices.Add(idx);
         mesh.Freeze();
@@ -204,10 +204,10 @@ public static class MeshFactory
         mesh.Positions.Add(new Point3D(maxX, y, minZ));
         mesh.Positions.Add(new Point3D(minX, y, minZ));
         for (int i = 0; i < 4; i++) mesh.Normals.Add(new Vector3D(0, 1, 0));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(0, 1));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(1, 1));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(1, 0));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(0, 0));
+        mesh.TextureCoordinates.Add(new Point(0, 1));
+        mesh.TextureCoordinates.Add(new Point(1, 1));
+        mesh.TextureCoordinates.Add(new Point(1, 0));
+        mesh.TextureCoordinates.Add(new Point(0, 0));
         foreach (var idx in new[] { 0, 1, 2, 0, 2, 3 }) mesh.TriangleIndices.Add(idx);
         mesh.Freeze();
         return mesh;
@@ -222,10 +222,10 @@ public static class MeshFactory
         mesh.Positions.Add(new Point3D(cx + halfSize, y, cz - halfSize));
         mesh.Positions.Add(new Point3D(cx - halfSize, y, cz - halfSize));
         for (int i = 0; i < 4; i++) mesh.Normals.Add(new Vector3D(0, 1, 0));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(0, 1));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(1, 1));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(1, 0));
-        mesh.TextureCoordinates.Add(new System.Windows.Point(0, 0));
+        mesh.TextureCoordinates.Add(new Point(0, 1));
+        mesh.TextureCoordinates.Add(new Point(1, 1));
+        mesh.TextureCoordinates.Add(new Point(1, 0));
+        mesh.TextureCoordinates.Add(new Point(0, 0));
         foreach (var idx in new[] { 0, 1, 2, 0, 2, 3 }) mesh.TriangleIndices.Add(idx);
         mesh.Freeze();
         return mesh;

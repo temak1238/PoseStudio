@@ -28,7 +28,7 @@ public static class Outline
         // Breite pro Meter Abstand: Promille der Bildhöhe × sichtbare Höhe je Meter Abstand
         // Strichzeichnung: Linien etwas kräftiger, da sie dort das einzige Gestaltungsmittel sind
         double perMeter = light.OutlineWidth * (light.ToonStyle == 2 ? 1.4 : 1.0) / 1000 * 2 * Math.Tan(cam.VerticalFov * Math.PI / 360);
-        var camPos = cam.Position; var look = cam.LookDirection;
+        var camPos = cam.Position.ToWpf(); var look = cam.LookDirection.ToWpf();
         var group = new Model3DGroup();
         foreach (var (mesh, m) in figures.SelectMany(f => f.OutlineMeshes()))
         {
@@ -37,8 +37,8 @@ public static class Outline
             var pts = new Point3DCollection(n);
             for (int i = 0; i < n; i++)
             {
-                var p = m.Transform(mesh.Positions[i]);
-                var nrm = m.Transform(mesh.Normals[i]);
+                var p = m.Transform(mesh.Positions[i]).ToWpf();
+                var nrm = m.Transform(mesh.Normals[i]).ToWpf();
                 if (nrm.LengthSquared > 1e-12) nrm.Normalize();
                 double dist = Math.Max(0.1, Vector3D.DotProduct(p - camPos, look));
                 pts.Add(p + nrm * (dist * perMeter));

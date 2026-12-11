@@ -66,10 +66,10 @@ public sealed class HairChoice : INotifyPropertyChanged
         var hs = figure.HairStyle?.Clone() ?? new HairSettings();
         hs.MhHair = c.MhHair; hs.Style = c.Style; hs.Wind = 0; hs.Lift = 0;
         m.SetHair(hs);
-        m.BodyColor = body; m.HairColor = hair;
+        m.BodyColor = body.ToCore(); m.HairColor = hair.ToCore();
         m.SetPose(new PoseData()); m.GroundToFloor();
         var t = m.NoseWorld;
-        var target = new Point3D(t.X, t.Y - 0.03, t.Z - 0.1);
+        var target = new PoseStudio.Geometry.Point3D(t.X, t.Y - 0.03, t.Z - 0.1);
         var cam = new OrbitCamera { Yaw = 30, Pitch = 4, FocalLength = 50, Target = target, Distance = 0.95 };
         var o = new SceneOptions { Background = Color.FromRgb(0xEC, 0xEC, 0xEC), Floor = false, Shadow = false, Light = new LightSettings { CastShadow = false, ShowSource = false } };
         return SceneFactory.Render(m, cam, o, 150, 150);

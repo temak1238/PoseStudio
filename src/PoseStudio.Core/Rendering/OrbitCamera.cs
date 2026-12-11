@@ -1,4 +1,4 @@
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 using PoseStudio.Model;
 
 namespace PoseStudio.Rendering;
@@ -40,30 +40,6 @@ public sealed class OrbitCamera
     public Vector3D Up
     {
         get { var u = Vector3D.CrossProduct(Right, LookDirection); u.Normalize(); return u; }
-    }
-
-    /// <summary>WPF-Kamera für ein Bildverhältnis. WPF erwartet den horizontalen Bildwinkel;
-    /// der vertikale bleibt konstant, damit die Figur in Quer- und Hochformat gleich groß erscheint.</summary>
-    public PerspectiveCamera CreateCamera(double aspect)
-    {
-        double vf = VerticalFov * Math.PI / 180;
-        double hf = 2 * Math.Atan(Math.Tan(vf / 2) * aspect) * 180 / Math.PI;
-        return new PerspectiveCamera(Position, LookDirection * Distance, new Vector3D(0, 1, 0), hf)
-        {
-            NearPlaneDistance = 0.05,
-            FarPlaneDistance = 400
-        };
-    }
-
-    public void ApplyTo(PerspectiveCamera cam, double aspect)
-    {
-        var c = CreateCamera(aspect);
-        cam.Position = c.Position;
-        cam.LookDirection = c.LookDirection;
-        cam.UpDirection = c.UpDirection;
-        cam.FieldOfView = c.FieldOfView;
-        cam.NearPlaneDistance = c.NearPlaneDistance;
-        cam.FarPlaneDistance = c.FarPlaneDistance;
     }
 
     public CameraData ToData() => new()

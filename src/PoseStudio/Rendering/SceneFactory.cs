@@ -32,10 +32,10 @@ public static class SceneFactory
     /// Aufhelllicht von der Kamera aus und ein Kantenlicht, damit Schattenseiten nicht schwarz werden.</summary>
     public static Model3DGroup CreateLights(OrbitCamera cam, LightSettings l)
     {
-        var look = cam.LookDirection;
-        var right = cam.Right;
-        var up = cam.Up;
-        var key = -l.FromDirection(cam);
+        var look = cam.LookDirection.ToWpf();
+        var right = cam.Right.ToWpf();
+        var up = cam.Up.ToWpf();
+        var key = -l.FromDirection(cam).ToWpf();
         var fill = look - right * 0.9 + up * 0.1;
         var rim = -look - up * 0.5;
         byte Gray(double v) => (byte)Math.Clamp(v, 0, 255);
@@ -78,7 +78,7 @@ public static class SceneFactory
                 ViewboxUnits = BrushMappingMode.Absolute
             };
             var mat = new DiffuseMaterial(brush);
-            g.Children.Add(new GeometryModel3D(MeshFactory.FloorQuad(0, 0, half, 0), mat) { BackMaterial = mat });
+            g.Children.Add(new GeometryModel3D(MeshFactory.FloorQuad(0, 0, half, 0).ToWpf(), mat) { BackMaterial = mat });
         }
         if (o.Shadow)
         {
@@ -89,7 +89,7 @@ public static class SceneFactory
                 var receivers = hasSet ? SetBuilder.Get(o.Set).Receivers : new List<ShadowReceiver> { ShadowReceiver.Ground(0) };
                 foreach (var r in receivers)
                 {
-                    var cast = ShadowCaster.Create(figures, from, o.Light.ShadowStrength, o.Light.Softness, o.ShadowResolution, r);
+                    var cast = ShadowCaster.Create(figures, from.ToWpf(), o.Light.ShadowStrength, o.Light.Softness, o.ShadowResolution, r);
                     if (cast != null) g.Children.Add(cast);
                 }
                 blob = 0.45; // nur noch leichter Kontaktschatten unter der Figur
@@ -103,7 +103,7 @@ public static class SceneFactory
                 rg.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 1));
                 rg.Opacity = blob;
                 var mat = new DiffuseMaterial(rg);
-                g.Children.Add(new GeometryModel3D(MeshFactory.FloorQuad(pelvis.X, pelvis.Z, 0.45, 0.004), mat) { BackMaterial = mat });
+                g.Children.Add(new GeometryModel3D(MeshFactory.FloorQuad(pelvis.X, pelvis.Z, 0.45, 0.004).ToWpf(), mat) { BackMaterial = mat });
             }
         }
         return g;
@@ -150,7 +150,7 @@ public static class SceneFactory
         if (mode == ControlMode.Pose3D)
         {
             // Studiolicht relativ zur Kamera: Hauptlicht oben links, Aufheller, Kante – weich und gleichmäßig
-            var look = cam.LookDirection; var right = cam.Right; var up = cam.Up;
+            var look = cam.LookDirection.ToWpf(); var right = cam.Right.ToWpf(); var up = cam.Up.ToWpf();
             scene.Children.Add(new AmbientLight(Color.FromRgb(0x46, 0x46, 0x46)));
             scene.Children.Add(new DirectionalLight(Color.FromRgb(0xC8, 0xC8, 0xC8), look + right * 0.55 - up * 0.75));
             scene.Children.Add(new DirectionalLight(Color.FromRgb(0x50, 0x50, 0x50), look - right * 0.8 + up * 0.2));

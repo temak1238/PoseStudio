@@ -1,5 +1,6 @@
 using System.Windows;
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
+using Point = System.Windows.Point;
 using PoseStudio.Detection;
 using PoseStudio.Model;
 

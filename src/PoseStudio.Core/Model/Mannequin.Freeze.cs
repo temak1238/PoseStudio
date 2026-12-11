@@ -1,4 +1,4 @@
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -30,7 +30,7 @@ public sealed partial class Mannequin
     private bool ApplyFrozen(Part part, Frozen? f, Matrix3D toWorld)
     {
         if (!FreezeDynamics || _forceDynamics || f == null) return false;
-        var mesh = (MeshGeometry3D)part.Model.Geometry;
+        var mesh = part.Mesh;
         if (mesh.Positions.Count != f.Pos.Length) return false;
         var pos = new Point3DCollection(f.Pos.Length);
         var nrm = new Vector3DCollection(f.Nrm.Length);

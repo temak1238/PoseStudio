@@ -1,3 +1,4 @@
+using PoseStudio.Geometry;
 using System.IO;
 using System.Text.Json;
 
@@ -32,6 +33,9 @@ public sealed class PoseData
     public PoseStudio.Rendering.SetSettings? Set { get; set; }
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    /// <summary>Tiefe Kopie (über JSON).</summary>
+    public static PoseData Clone(PoseData p) => JsonSerializer.Deserialize<PoseData>(JsonSerializer.Serialize(p))!;
 
     public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, Options));
 

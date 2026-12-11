@@ -1,5 +1,4 @@
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -44,8 +43,14 @@ public sealed class Joint
     public override string ToString() => Name;
 }
 
-internal sealed record Part(GeometryModel3D Model, Joint Joint, MaterialKind Kind, bool Uniform)
+/// <summary>Ein Körperteil: Netz (bei Skinning/dynamisch in Weltkoordinaten, sonst im Gelenk-System), Welt-Matrix, Material-Art.
+/// Die Darstellung (WPF bzw. OpenGL) liest Netz und Transform nach jedem Update.</summary>
+internal sealed record Part(MeshGeometry3D Mesh, Joint Joint, MaterialKind Kind, bool Uniform)
 {
+    /// <summary>Welt-Transformation des Netzes (Identität bei Skinning/dynamischen Teilen).</summary>
+    public Matrix3D Transform { get; set; } = Matrix3D.Identity;
+    /// <summary>Auch von hinten zeichnen (Haarkappe, Kleidung, Strähnen).</summary>
+    public bool TwoSided { get; set; }
     /// <summary>Weiche Übergänge an den Gelenken (nur menschliche Figuren): Ausgangsform und Gewichte je Punkt.</summary>
     public SkinData? Skin { get; set; }
     /// <summary>Freie Gewichte (MakeHuman-Figur); bleibt beim Neuberechnen der Ketten-Gewichte erhalten.</summary>
@@ -72,19 +77,14 @@ internal sealed class SkinData
 /// Figur schaut nach +Z. Links der Figur = +X.</summary>
 public sealed partial class Mannequin
 {
-    private readonly Dictionary<GeometryModel3D, Part> _parts = new();
+    private readonly List<Part> _parts = new();
     private readonly Dictionary<string, Joint> _byId = new();
-    private readonly Dictionary<MaterialKind, Material> _mats = new();
-    private readonly ShadeBrush _bodyBrush = new(Color.FromRgb(0xC9, 0xB2, 0x92));
-    private readonly ShadeBrush _jointBrush = new(Colors.Gray);
-    private readonly ShadeBrush _seamBrush = new(Colors.Gray);
-    private readonly ShadeBrush _lipsBrush = new(Colors.Gray);
-    private readonly ShadeBrush _hairBrush = new(Color.FromRgb(0x3A, 0x2A, 0x20));
+    private Color _bodyColor = Color.FromRgb(0xC9, 0xB2, 0x92);
+    private Color _hairColor = Color.FromRgb(0x3A, 0x2A, 0x20);
 
     /// <summary>Anzahl Hilfspunkte am Ende jedes Meshes (Texturkoordinaten (0,0) und (1,1)),
     /// damit der Schatten-Farbverlauf immer auf 0..1 abgebildet wird.</summary>
     internal const int DummyVertices = 2;
-    private readonly Material _highlightMat;
     private Joint? _selected;
     private double _globalScale = 1;
     private bool _ikEnabled = true;
@@ -94,7 +94,17 @@ public sealed partial class Mannequin
     private readonly Joint _propJoint = new() { Id = "prop", Name = "Objekt" };
 
     public List<Joint> Joints { get; } = new();
-    public Model3DGroup Group { get; } = new();
+    /// <summary>Alle Teile (für die Darstellung).</summary>
+    internal IReadOnlyList<Part> Parts => _parts;
+    /// <summary>Zählt jeden Neuaufbau der Teile (Stil, Kleidung, Frisur, Objekt …).</summary>
+    public int PartsVersion { get; private set; }
+    /// <summary>Teile wurden neu aufgebaut – Darstellung muss ihre Modelle neu anlegen.</summary>
+    public event Action? PartsRebuilt;
+    /// <summary>Pose/Proportionen neu berechnet – Netze und Transformationen haben sich geändert.</summary>
+    public event Action? Updated;
+    /// <summary>Farben oder Auswahl geändert.</summary>
+    public event Action? AppearanceChanged;
+    private void OnAppearance() => AppearanceChanged?.Invoke();
     public Vector3D RootPosition { get; set; }
     public Joint Root => Joints[0];
     public Joint? Selected => _selected;
@@ -105,141 +115,91 @@ public sealed partial class Mannequin
 
     public Mannequin()
     {
-        void Def(MaterialKind kind, ShadeBrush b, byte spec) { _shades[kind] = (b, spec); _mats[kind] = MakeMaterial(b.Brush, spec, false); }
-        Def(MaterialKind.Body, _bodyBrush, 0x40);
-        Def(MaterialKind.Joint, _jointBrush, 0x40);
-        Def(MaterialKind.Seam, _seamBrush, 0x10);
-        Def(MaterialKind.Lips, _lipsBrush, 0x30);
-        Def(MaterialKind.EyeWhite, new ShadeBrush(Color.FromRgb(0xF4, 0xF1, 0xEC)), 0x70);
-        Def(MaterialKind.Iris, new ShadeBrush(Color.FromRgb(0x3B, 0x2C, 0x22)), 0x90);
-        Def(MaterialKind.Hair, _hairBrush, 0x20);
-        Def(MaterialKind.PropWood, new ShadeBrush(Color.FromRgb(0x7A, 0x52, 0x32)), 0x30);
-        Def(MaterialKind.PropMetal, new ShadeBrush(Color.FromRgb(0xC4, 0xC8, 0xCC)), 0xC0);
-        Def(MaterialKind.PropGold, new ShadeBrush(Color.FromRgb(0xC9, 0xA2, 0x3E)), 0xA0);
-        Def(MaterialKind.PropGem, new ShadeBrush(Color.FromRgb(0x4F, 0x9C, 0xE0)), 0xC0);
-        Def(MaterialKind.Line, new ShadeBrush(Color.FromRgb(0x2A, 0x1E, 0x1E)), 0x00);
-        Def(MaterialKind.Mouth, new ShadeBrush(Color.FromRgb(0x8A, 0x3E, 0x3E)), 0x00);
-        InitClothMaterials(Def);
         _byId["prop"] = _propJoint;
-        _highlightMat = MakeMaterial(new ShadeBrush(Color.FromRgb(0xFF, 0x8C, 0x1A)).Brush, 0x40, false);
-        BodyColor = _bodyBrush.Color;
         BuildSkeleton();
         BuildParts();
         UpdateScales();
         Update();
     }
 
-    /// <summary>Normal: Farbverlauf Grundfarbe → Schwarz; die Texturkoordinate u (0..1) eines Punktes bestimmt,
-    /// wie stark er abgedunkelt wird – so entstehen die Eigenschatten.
-    /// Cel-Shading: zwei harte Stufen (u &lt; 0,5 = Grundfarbe, sonst Schattenfarbe).</summary>
-    private sealed class ShadeBrush
+    // ------------------------------------------------------------------ Materialien (Farbe + Glanz je Art, für jede Darstellung)
+
+    /// <summary>Farbe einer Material-Art (Körper, Haare, Kleidung … aus den Einstellungen der Figur).</summary>
+    public Color ColorOf(MaterialKind kind)
     {
-        private Color _color;
-        private bool _toon;
-        private double _shadow = 0.74;
-        public LinearGradientBrush Brush { get; } = new() { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(1, 0) };
-        public ShadeBrush(Color c) { _color = c; Rebuild(); }
-        public Color Color { get => _color; set { _color = value; Rebuild(); } }
-
-        public void SetToon(bool on, double shadow, bool white = false)
+        var b = _bodyColor;
+        return kind switch
         {
-            _toon = on; _shadow = shadow; _white = white;
-            Rebuild();
-        }
-        private bool _white;
-
-        private void Rebuild()
-        {
-            var stops = new GradientStopCollection();
-            var baseColor = _white ? Colors.White : _color; // Strichzeichnung: alle Flächen weiß
-            if (_toon)
-            {
-                // Anime-Schatten: dunkler und leicht ins Rötlich-Violette verschoben
-                byte S(double v) => (byte)Math.Clamp(v, 0, 255);
-                var sh = Color.FromRgb(S(baseColor.R * _shadow), S(baseColor.G * _shadow * 0.9), S(baseColor.B * _shadow * 0.97));
-                stops.Add(new GradientStop(baseColor, 0)); stops.Add(new GradientStop(baseColor, 0.5));
-                stops.Add(new GradientStop(sh, 0.5)); stops.Add(new GradientStop(sh, 1));
-            }
-            else
-            {
-                stops.Add(new GradientStop(_color, 0)); stops.Add(new GradientStop(Colors.Black, 1));
-            }
-            Brush.GradientStops = stops;
-        }
+            MaterialKind.Body => b,
+            // Gelenkkugeln etwas dunkler, damit die Gliederung erkennbar bleibt; Nähte dunkler; Lippen rötlicher
+            MaterialKind.Joint => Color.FromRgb((byte)(b.R * 0.82), (byte)(b.G * 0.82), (byte)(b.B * 0.82)),
+            MaterialKind.Seam => Color.FromRgb((byte)(b.R * 0.62), (byte)(b.G * 0.62), (byte)(b.B * 0.64)),
+            MaterialKind.Lips => Color.FromRgb((byte)Math.Min(255, b.R * 0.85 + 20), (byte)(b.G * 0.62), (byte)(b.B * 0.62)),
+            MaterialKind.EyeWhite => Color.FromRgb(0xF4, 0xF1, 0xEC),
+            MaterialKind.Iris => Color.FromRgb(0x3B, 0x2C, 0x22),
+            MaterialKind.Hair => _hairColor,
+            MaterialKind.PropWood => Color.FromRgb(0x7A, 0x52, 0x32),
+            MaterialKind.PropMetal => Color.FromRgb(0xC4, 0xC8, 0xCC),
+            MaterialKind.PropGold => Color.FromRgb(0xC9, 0xA2, 0x3E),
+            MaterialKind.PropGem => Color.FromRgb(0x4F, 0x9C, 0xE0),
+            MaterialKind.Line => Color.FromRgb(0x2A, 0x1E, 0x1E),
+            MaterialKind.Mouth => Color.FromRgb(0x8A, 0x3E, 0x3E),
+            MaterialKind.ClothTop => _topColor,
+            MaterialKind.ClothBottom => _bottomColor,
+            MaterialKind.Shoes => _shoeColor,
+            MaterialKind.ClothLegs => _legsColor,
+            MaterialKind.ClothHat => _hatColor,
+            MaterialKind.Seat => _seatColor,
+            _ => b
+        };
     }
 
-    private static Material MakeMaterial(Brush brush, byte specular, bool toon)
+    /// <summary>Glanz (Deckkraft des weißen Glanzlichts 0–255) je Material-Art.</summary>
+    public static byte SpecularOf(MaterialKind kind) => kind switch
     {
-        var g = new MaterialGroup();
-        if (toon)
-        {
-            // Flache Farbe unabhängig vom Licht; die Schattierung steckt ganz in der Texturkoordinate
-            g.Children.Add(new DiffuseMaterial(Brushes.Black));
-            g.Children.Add(new EmissiveMaterial(brush));
-            return g;
-        }
-        g.Children.Add(new DiffuseMaterial(brush));
-        g.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromArgb(specular, 0xFF, 0xFF, 0xFF)), 40));
-        return g;
-    }
-    /// <summary>Cel-Shading ein/aus. shadow = Helligkeit der Schattenstufe (0..1); lineart = Strichzeichnung (alle Flächen weiß,
-    /// nur Augen, Mund und Linien behalten ihre Farbe).</summary>
-    public void SetToon(bool on, double shadow, bool lineart = false)
-    {
-        if (on == Toon && Math.Abs(shadow - _toonShadow) < 1e-6 && lineart == _lineart) return;
-        bool switchMat = on != Toon;
-        Toon = on; _toonShadow = shadow; _lineart = lineart;
-        foreach (var (kind, (brush, spec)) in _shades)
-        {
-            brush.SetToon(on, shadow, on && lineart && kind is not (MaterialKind.Line or MaterialKind.Seam or MaterialKind.Iris or MaterialKind.Mouth or MaterialKind.EyeWhite));
-            if (switchMat) _mats[kind] = MakeMaterial(brush.Brush, spec, on);
-        }
-        if (!switchMat) return;
-        var sel = _selected; bool propSel = _propSelected;
-        Select(null); SelectProp(false);
-        foreach (var p in _parts.Values)
-        {
-            p.Model.Material = _mats[p.Kind];
-            if (p.Model.BackMaterial != null) p.Model.BackMaterial = _mats[p.Kind];
-        }
-        Select(sel); SelectProp(propSel);
-    }
+        MaterialKind.Body or MaterialKind.Joint or MaterialKind.Shoes => 0x40,
+        MaterialKind.Seam or MaterialKind.Seat => 0x10,
+        MaterialKind.Lips => 0x30,
+        MaterialKind.EyeWhite => 0x70,
+        MaterialKind.Iris => 0x90,
+        MaterialKind.Hair or MaterialKind.ClothLegs => 0x20,
+        MaterialKind.PropWood => 0x30,
+        MaterialKind.PropMetal or MaterialKind.PropGem => 0xC0,
+        MaterialKind.PropGold => 0xA0,
+        MaterialKind.ClothTop or MaterialKind.ClothBottom or MaterialKind.ClothHat => 0x18,
+        _ => 0x00
+    };
 
-    public bool Toon { get; private set; }
-    private double _toonShadow = 0.74;
-    private bool _lineart;
-    private readonly Dictionary<MaterialKind, (ShadeBrush Brush, byte Spec)> _shades = new();
+    /// <summary>Farbe der Auswahl-Hervorhebung.</summary>
+    public static readonly Color HighlightColor = Color.FromRgb(0xFF, 0x8C, 0x1A);
+
+    /// <summary>Material-Arten, die in der Strichzeichnung ihre Farbe behalten (Augen, Mund, Linien).</summary>
+    public static bool KeepsColorInLineArt(MaterialKind k) => k is MaterialKind.Line or MaterialKind.Seam or MaterialKind.Iris or MaterialKind.Mouth or MaterialKind.EyeWhite;
 
     /// <summary>Teile mit Kontur im Cel-Shading: keine Gesichtsdetails und keine sehr kleinen Teile.</summary>
     public IEnumerable<(MeshGeometry3D Mesh, Matrix3D Transform)> OutlineMeshes() =>
-        _parts.Values.Where(p => p.Kind is not (MaterialKind.EyeWhite or MaterialKind.Iris or MaterialKind.Line or MaterialKind.Seam or MaterialKind.Mouth or MaterialKind.Lips) && !p.Small)
-            .Select(p => ((MeshGeometry3D)p.Model.Geometry, ((MatrixTransform3D)p.Model.Transform).Matrix));
+        _parts.Where(p => HasOutline(p)).Select(p => (p.Mesh, p.Transform));
+
+    /// <summary>Bekommt das Teil im Cel-Shading eine Kontur?</summary>
+    internal static bool HasOutline(Part p) => p.Kind is not (MaterialKind.EyeWhite or MaterialKind.Iris or MaterialKind.Line or MaterialKind.Seam or MaterialKind.Mouth or MaterialKind.Lips) && !p.Small;
 
     public Color BodyColor
     {
-        get => _bodyBrush.Color;
-        set
-        {
-            _bodyBrush.Color = value;
-            // Gelenkkugeln etwas dunkler, damit die Gliederung erkennbar bleibt; Lippen rötlicher.
-            _jointBrush.Color = Color.FromRgb((byte)(value.R * 0.82), (byte)(value.G * 0.82), (byte)(value.B * 0.82));
-            _seamBrush.Color = Color.FromRgb((byte)(value.R * 0.62), (byte)(value.G * 0.62), (byte)(value.B * 0.64));
-            _lipsBrush.Color = Color.FromRgb((byte)Math.Min(255, value.R * 0.85 + 20), (byte)(value.G * 0.62), (byte)(value.B * 0.62));
-        }
+        get => _bodyColor;
+        set { _bodyColor = value; OnAppearance(); }
     }
 
     public Color HairColor
     {
-        get => _hairBrush.Color;
-        set => _hairBrush.Color = value;
+        get => _hairColor;
+        set { _hairColor = value; OnAppearance(); }
     }
 
     public Joint this[string id] => _byId[id];
     /// <summary>Gelenk an einer getroffenen Stelle. Durchgehende Formen (Bein, Arm, Rumpf bei Mensch/Anime) gehören als Ganzes dem
     /// obersten Gelenk der Kette – hier zählt, zu welchem Kettengelenk der getroffene Punkt gehört (Unterschenkel → Knie, Bauch → Wirbel).</summary>
-    public Joint? JointAt(GeometryModel3D model, int v1, int v2, int v3, double w1, double w2, double w3)
+    internal Joint? JointAt(Part p, int v1, int v2, int v3, double w1, double w2, double w3)
     {
-        if (!_parts.TryGetValue(model, out var p)) return null;
         int v = w1 >= w2 && w1 >= w3 ? v1 : w2 >= w3 ? v2 : v3;
         if (p.Gen is { } g)
         {
@@ -255,12 +215,6 @@ public sealed partial class Mannequin
         return s.Chain[k];
     }
 
-    public bool TryGetJoint(GeometryModel3D model, out Joint joint)
-    {
-        if (_parts.TryGetValue(model, out var p)) { joint = p.Joint; return true; }
-        joint = null!;
-        return false;
-    }
 
     // ------------------------------------------------------------------ Skelett
 
@@ -390,7 +344,6 @@ public sealed partial class Mannequin
     {
         var sel = _selected;
         Select(null);
-        Group.Children.Clear();
         _parts.Clear();
         foreach (var j in Joints) j.Parts.Clear();
         _propJoint.Parts.Clear();
@@ -408,6 +361,8 @@ public sealed partial class Mannequin
         BuildSeat();
         foreach (var (mesh, kind) in PropBuilder.Build(_prop.Type)) AddPart("prop", mesh, kind, true);
         _skinDirty = true;
+        PartsVersion++;
+        PartsRebuilt?.Invoke();
         Select(sel);
         SelectProp(_propSelected);
     }
@@ -420,24 +375,22 @@ public sealed partial class Mannequin
         m.Positions.Add(m.Positions[0]); m.Positions.Add(m.Positions[0]);
         m.Normals.Add(m.Normals[0]); m.Normals.Add(m.Normals[0]);
         var tc = new PointCollection(m.Positions.Count);
-        for (int i = 0; i < m.Positions.Count - DummyVertices; i++) tc.Add(new System.Windows.Point(0, 0.5));
-        tc.Add(new System.Windows.Point(0, 0)); tc.Add(new System.Windows.Point(1, 1));
+        for (int i = 0; i < m.Positions.Count - DummyVertices; i++) tc.Add(new Point(0, 0.5));
+        tc.Add(new Point(0, 0)); tc.Add(new Point(1, 1));
         m.TextureCoordinates = tc;
-        var gm = new GeometryModel3D(m, _mats[kind]) { Transform = new MatrixTransform3D(Matrix3D.Identity) };
-        if (kind == MaterialKind.Hair || dynamic) gm.BackMaterial = _mats[kind]; // offene Haarkappe von innen nicht durchsichtig
         var b = mesh.Bounds;
-        var p = new Part(gm, j, kind, uniform) { LocalPos = m.Positions.ToArray(), LocalNrm = m.Normals.ToArray(), Dynamic = dynamic,
-            Small = !dynamic && Math.Max(b.SizeX, Math.Max(b.SizeY, b.SizeZ)) < 0.025 };
+        var p = new Part(m, j, kind, uniform) { LocalPos = m.Positions.ToArray(), LocalNrm = m.Normals.ToArray(), Dynamic = dynamic,
+            Small = !dynamic && Math.Max(b.SizeX, Math.Max(b.SizeY, b.SizeZ)) < 0.025,
+            TwoSided = kind == MaterialKind.Hair || dynamic }; // offene Haarkappe von innen nicht durchsichtig
         j.Parts.Add(p);
-        _parts[gm] = p;
-        Group.Children.Add(gm);
+        _parts.Add(p);
         return p;
     }
 
     /// <summary>Wechselt Figurenstil/Haare/Proportionen. Die Pose bleibt erhalten.</summary>
     public void SetFigure(FigureStyle style, bool hair, Proportions proportions)
     {
-        bool rebuild = style != Style || hair != Hair || Group.Children.Count == 0 || proportions.ShapeKey != Proportions.ShapeKey;
+        bool rebuild = style != Style || hair != Hair || _parts.Count == 0 || proportions.ShapeKey != Proportions.ShapeKey;
         Style = style;
         Hair = hair;
         Proportions = proportions.Clone();
@@ -558,14 +511,15 @@ public sealed partial class Mannequin
                 var sc = p.Uniform ? new Vector3D(j.UniformScale, j.UniformScale, j.UniformScale) : j.SegScale;
                 var m = Matrix3D.Identity;
                 m.Scale(sc);
-                ((MatrixTransform3D)p.Model.Transform).Matrix = m * j.World;
+                p.Transform = m * j.World;
             }
         }
         var pw = PropWorld;
-        foreach (var p in _propJoint.Parts) ((MatrixTransform3D)p.Model.Transform).Matrix = pw;
+        foreach (var p in _propJoint.Parts) p.Transform = pw;
         UpdateSeat();
         UpdateHair();
         UpdateSkirt();
+        Updated?.Invoke();
     }
 
     // ------------------------------------------------------------------ Weiche Gelenkübergänge (Skinning)
@@ -621,7 +575,7 @@ public sealed partial class Mannequin
                     tt[i] = k >= chain.Count - 1 ? 0 : ci - k;
                 }
                 p.Skin = new SkinData { Rest = p.LocalPos, RestN = p.LocalNrm, Chain = chain.ToArray(), Cum = cum.ToArray(), K = kk, T = tt };
-                ((MatrixTransform3D)p.Model.Transform).Matrix = Matrix3D.Identity;
+                p.Transform = Matrix3D.Identity;
             }
     }
 
@@ -630,7 +584,7 @@ public sealed partial class Mannequin
     private static void ApplySkin(Part p, Joint j)
     {
         var s = p.Skin!;
-        var mesh = (MeshGeometry3D)p.Model.Geometry;
+        var mesh = p.Mesh;
         int n = s.Rest.Length;
         var pos = new Point3DCollection(n);
         var nrm = new Vector3DCollection(n);
@@ -672,7 +626,7 @@ public sealed partial class Mannequin
 
     public PropSettings Prop => _prop.Clone();
     public bool PropSelected => _propSelected;
-    public bool IsPropPart(GeometryModel3D model) => _parts.TryGetValue(model, out var p) && ReferenceEquals(p.Joint, _propJoint);
+    internal bool IsPropPart(Part p) => ReferenceEquals(p.Joint, _propJoint);
 
     /// <summary>Welt-Lage des Objekts (hängt am Brustkorb).</summary>
     public Matrix3D PropWorld => _prop.LocalMatrix() * this["chest"].World;
@@ -697,7 +651,7 @@ public sealed partial class Mannequin
     public void SelectProp(bool on)
     {
         _propSelected = on && _prop.Active;
-        foreach (var p in _propJoint.Parts) p.Model.Material = _propSelected ? _highlightMat : _mats[p.Kind];
+        OnAppearance();
     }
 
     /// <summary>Die greifenden Arme per inverser Kinematik an die Griffpunkte des Objekts führen.</summary>
@@ -1454,12 +1408,12 @@ public sealed partial class Mannequin
 
     private IEnumerable<Point3D> AllWorldPoints()
     {
-        foreach (var p in _parts.Values)
+        foreach (var p in _parts)
         {
             if (ReferenceEquals(p.Joint, _propJoint)) continue; // Objekt zählt nicht für die Bodenhöhe (Stab darf den Boden berühren)
             if (p.Dynamic) continue; // Haarsträhnen zählen weder für Körpergröße noch Bodenhöhe
-            var m = ((MatrixTransform3D)p.Model.Transform).Matrix;
-            var mesh = (MeshGeometry3D)p.Model.Geometry;
+            var m = p.Transform;
+            var mesh = p.Mesh;
             // jeder zweite Punkt genügt für die Bodenhöhe
             for (int i = 0; i < mesh.Positions.Count; i += 2)
                 yield return m.Transform(mesh.Positions[i]);
@@ -1468,7 +1422,7 @@ public sealed partial class Mannequin
 
     /// <summary>Alle Meshes mit ihrer aktuellen Welt-Transformation (für Schattenwurf).</summary>
     public IEnumerable<(MeshGeometry3D Mesh, Matrix3D Transform)> WorldMeshes() =>
-        _parts.Values.Select(p => ((MeshGeometry3D)p.Model.Geometry, ((MatrixTransform3D)p.Model.Transform).Matrix));
+        _parts.Select(p => (p.Mesh, p.Transform));
 
     public double ComputeMinY() => AllWorldPoints().Min(p => p.Y);
     public double ComputeMaxY() => AllWorldPoints().Max(p => p.Y);
@@ -1496,55 +1450,9 @@ public sealed partial class Mannequin
 
     public void Select(Joint? joint)
     {
-        if (_selected != null)
-            foreach (var p in _selected.Parts) p.Model.Material = _mats[p.Kind];
+        if (ReferenceEquals(_selected, joint)) return;
         _selected = joint;
-        if (_selected != null)
-            foreach (var p in _selected.Parts) p.Model.Material = _highlightMat;
-    }
-
-    /// <summary>Tiefe Kopie der Figur ohne Auswahl-Markierung (für den Export).</summary>
-    public Model3DGroup CreateSnapshot()
-    {
-        var sel = _selected;
-        bool propSel = _propSelected;
-        Select(null);
-        SelectProp(false);
-        var clone = Group.Clone();
-        Select(sel);
-        SelectProp(propSel);
-        return clone;
-    }
-
-    /// <summary>Einfarbige Kopie für ControlNet-Bilder: flat = nur Farbfläche (Regionen-Karte),
-    /// sonst glänzend schattiert. Haare/Augenbrauen fallen weg (glatter Kopf wie im Trainingsmaterial).</summary>
-    public Model3DGroup CreateControlSnapshot(Color color, bool flat, bool includeProps)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        var mg = new MaterialGroup();
-        if (flat)
-        {
-            mg.Children.Add(new DiffuseMaterial(Brushes.Black));
-            mg.Children.Add(new EmissiveMaterial(brush));
-        }
-        else
-        {
-            mg.Children.Add(new DiffuseMaterial(brush));
-            mg.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), 22));
-        }
-        mg.Freeze();
-        var group = new Model3DGroup();
-        foreach (var p in _parts.Values)
-        {
-            if (p.Kind is MaterialKind.Hair or MaterialKind.Seat || IsCloth(p.Kind)) continue; // ControlNet: nackte Puppe wie im Trainingsmaterial
-            if (ReferenceEquals(p.Joint, _propJoint) && !includeProps) continue;
-            group.Children.Add(new GeometryModel3D(p.Model.Geometry.CloneCurrentValue(), mg)
-            {
-                Transform = new MatrixTransform3D(((MatrixTransform3D)p.Model.Transform).Matrix)
-            });
-        }
-        return group;
+        OnAppearance();
     }
 
     // ------------------------------------------------------------------ Posen

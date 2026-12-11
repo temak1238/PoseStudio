@@ -39,8 +39,7 @@ public static class PoseLibrary
     public static string UserFolder => AppPaths.TemplatesDir;
     private static string CacheFolder => AppPaths.CacheDir;
 
-    public static PoseData Clone(PoseData p) =>
-        JsonSerializer.Deserialize<PoseData>(JsonSerializer.Serialize(p))!;
+    public static PoseData Clone(PoseData p) => PoseData.Clone(p);
 
     public static List<LibraryEntry> LoadUser()
     {
@@ -107,14 +106,14 @@ public static class PoseLibrary
         if (figure.Clothing != null) m.SetClothing(figure.Clothing);
         m.SetSeatBlock(figure.SeatBlock);
         if (figure.HairStyle != null) m.SetHair(figure.HairStyle);
-        m.BodyColor = body;
+        m.BodyColor = body.ToCore();
         var p = Clone(pose);
         p.RootPosition = new double[3];
         m.SetPose(p);
         m.GroundToFloor();
         double min = m.ComputeMinY(), max = m.ComputeMaxY();
         var pel = m.PelvisWorld;
-        var cam = new OrbitCamera { Yaw = 28, Pitch = 10, FocalLength = 50, Target = new Point3D(pel.X, (min + max) / 2, pel.Z) };
+        var cam = new OrbitCamera { Yaw = 28, Pitch = 10, FocalLength = 50, Target = new PoseStudio.Geometry.Point3D(pel.X, (min + max) / 2, pel.Z) };
         double half = Math.Max((max - min) / 2 * 1.15, 0.45);
         cam.Distance = Math.Clamp(half / Math.Tan(cam.VerticalFov * Math.PI / 360), OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
         var o = new SceneOptions

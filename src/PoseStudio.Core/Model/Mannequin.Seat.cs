@@ -1,5 +1,4 @@
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -8,7 +7,7 @@ namespace PoseStudio.Model;
 /// Röcke und Kleider liegen darauf auf. Nicht in den ControlNet-Bildern.</summary>
 public sealed partial class Mannequin
 {
-    private readonly ShadeBrush _seatBrush = new(Color.FromRgb(0x9C, 0x96, 0x8E));
+    private Color _seatColor = Color.FromRgb(0x9C, 0x96, 0x8E);
     private Part? _seatPart;
 
     /// <summary>Sitzblock automatisch einblenden, wenn die Figur sitzt.</summary>
@@ -17,7 +16,7 @@ public sealed partial class Mannequin
     /// <summary>Aktueller Sitzblock (Weltkoordinaten): Mitte unten, Achsen vorne/seitlich, halbe Maße, Höhe. null = keiner.</summary>
     private (Point3D Base, Vector3D Fwd, Vector3D Side, double Back, double Front, double HalfW, double Top)? _seat;
 
-    public Color SeatColor { get => _seatBrush.Color; set => _seatBrush.Color = value; }
+    public Color SeatColor { get => _seatColor; set { _seatColor = value; OnAppearance(); } }
 
     /// <summary>Steht gerade ein Sitzblock unter der Figur?</summary>
     public bool HasSeat => _seat != null;
@@ -67,8 +66,8 @@ public sealed partial class Mannequin
         foreach (var p in Root.Parts)
         {
             if (p.Kind != MaterialKind.Body) continue;
-            var m = ((MatrixTransform3D)p.Model.Transform).Matrix;
-            var mesh = (MeshGeometry3D)p.Model.Geometry;
+            var m = p.Transform;
+            var mesh = p.Mesh;
             for (int i = 0; i < mesh.Positions.Count; i += 3) seatY = Math.Min(seatY, m.Transform(mesh.Positions[i]).Y);
         }
         // Nicht beim Sitzen am Boden, Knien, Schneidersitz oder in der Hocke: Gesäß deutlich über dem tiefsten Körperpunkt,
@@ -113,7 +112,7 @@ public sealed partial class Mannequin
         else
             for (int i = 0; i < 24; i++) { pos.Add(pel); nrm.Add(new Vector3D(0, 1, 0)); } // ausgeblendet: auf einen Punkt zusammengezogen
         for (int i = 0; i < DummyVertices; i++) { pos.Add(pos[0]); nrm.Add(nrm[0]); }
-        var gm = (MeshGeometry3D)_seatPart.Model.Geometry;
+        var gm = _seatPart.Mesh;
         gm.Positions = pos;
         gm.Normals = nrm;
     }

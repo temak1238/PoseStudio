@@ -1,5 +1,5 @@
-using P3 = System.Windows.Media.Media3D.Point3D;
-using V3 = System.Windows.Media.Media3D.Vector3D;
+using P3 = PoseStudio.Geometry.Point3D;
+using V3 = PoseStudio.Geometry.Vector3D;
 using System.IO;
 using System.Windows;
 using PoseStudio.Model;
@@ -528,12 +528,12 @@ public partial class App : Application
                 {
                     int i = first + k;
                     m.SetPose(Presets.All[i].ToPose()); m.GroundToFloor();
-                    { var sh = m["shoulder_r"].World.Transform(new System.Windows.Media.Media3D.Point3D()); var hd = m["wrist_r"].World.Transform(new System.Windows.Media.Media3D.Point3D()); var pw = m.Root.World; pw.Invert(); var d = pw.Transform(hd - sh); d.Normalize(); File.AppendAllText(Path.Combine(folder, "arms.txt"), FormattableString.Invariant($"{i} {Presets.All[i].Name}: rechte Hand rel. Schulter (Becken-System x=links, y=oben, z=vorne) {d.X:F2} {d.Y:F2} {d.Z:F2}") + Environment.NewLine); }
+                    { var sh = m["shoulder_r"].World.Transform(new P3()); var hd = m["wrist_r"].World.Transform(new P3()); var pw = m.Root.World; pw.Invert(); var d = pw.Transform(hd - sh); d.Normalize(); File.AppendAllText(Path.Combine(folder, "arms.txt"), FormattableString.Invariant($"{i} {Presets.All[i].Name}: rechte Hand rel. Schulter (Becken-System x=links, y=oben, z=vorne) {d.X:F2} {d.Y:F2} {d.Z:F2}") + Environment.NewLine); }
                     double minY = m.ComputeMinY(), maxY = m.ComputeMaxY();
                     var pel = m.PelvisWorld;
                     for (int v = 0; v < yaws.Length; v++)
                     {
-                        var cam = new OrbitCamera { Yaw = yaws[v], Pitch = 8, Target = new System.Windows.Media.Media3D.Point3D(pel.X, (minY + maxY) / 2, pel.Z), Distance = 4.2 };
+                        var cam = new OrbitCamera { Yaw = yaws[v], Pitch = 8, Target = new P3(pel.X, (minY + maxY) / 2, pel.Z), Distance = 4.2 };
                         double x = ((k % perRow) * yaws.Length + v) * cw, y = (k / perRow) * ch;
                         dc.DrawImage(SceneFactory.Render(m, cam, opts, cw, ch), new Rect(x, y, cw, ch));
                         if (v == 0)
@@ -569,7 +569,7 @@ public partial class App : Application
                 var pel = m.PelvisWorld;
                 for (int v = 0; v < 2; v++)
                 {
-                    var cam = new OrbitCamera { Yaw = v == 0 ? 30 : 95, Pitch = 10, Target = new System.Windows.Media.Media3D.Point3D(pel.X, (minY + maxY) / 2, pel.Z), Distance = 5.2 };
+                    var cam = new OrbitCamera { Yaw = v == 0 ? 30 : 95, Pitch = 10, Target = new P3(pel.X, (minY + maxY) / 2, pel.Z), Distance = 5.2 };
                     double x = ((i % perRow) * 2 + v) * cw, y = (i / perRow) * ch;
                     dc.DrawImage(SceneFactory.Render(m, cam, opts, cw, ch), new Rect(x, y, cw, ch));
                     if (v == 0)
@@ -597,10 +597,10 @@ public partial class App : Application
         m.SetFigure(FigureStyle.Male, true, new Proportions());
         m.SetPose(Presets.All[0].ToPose()); m.GroundToFloor();
         var wrist = m["wrist_r"];
-        var start = wrist.World.Transform(new System.Windows.Media.Media3D.Point3D());
-        var head = m["head"].World.Transform(new System.Windows.Media.Media3D.Point3D(-0.09, 0.08, 0.02)); // rechte Kopfseite
-        var cams = new[] { new OrbitCamera { Yaw = 0, Pitch = 5, Distance = 2.6, Target = new System.Windows.Media.Media3D.Point3D(0, 1.3, 0) },
-                           new OrbitCamera { Yaw = -70, Pitch = 10, Distance = 2.6, Target = new System.Windows.Media.Media3D.Point3D(0, 1.3, 0) } };
+        var start = wrist.World.Transform(new P3());
+        var head = m["head"].World.Transform(new P3(-0.09, 0.08, 0.02)); // rechte Kopfseite
+        var cams = new[] { new OrbitCamera { Yaw = 0, Pitch = 5, Distance = 2.6, Target = new P3(0, 1.3, 0) },
+                           new OrbitCamera { Yaw = -70, Pitch = 10, Distance = 2.6, Target = new P3(0, 1.3, 0) } };
         const int W = 300, H = 360, steps = 5;
         var frames = new List<(string label, System.Windows.Media.Imaging.BitmapSource a, System.Windows.Media.Imaging.BitmapSource b)>();
         void Snap(string label) => frames.Add((label, SceneFactory.RenderControl(new[] { m }, cams[0], SceneFactory.ControlMode.Pose3D, W, H),
@@ -610,15 +610,15 @@ public partial class App : Application
         {
             double tt = s / 30.0;
             // leicht nach vorne gebogener Weg (wie eine Mausbewegung vor dem Körper)
-            var p = start + (head - start) * tt + new System.Windows.Media.Media3D.Vector3D(0, 0, 0.18 * Math.Sin(Math.PI * tt));
+            var p = start + (head - start) * tt + new V3(0, 0, 0.18 * Math.Sin(Math.PI * tt));
             double err = m.ReachTo(wrist, p);
             if (s % (30 / steps) == 0) { Snap($"Schritt {s}"); log.AppendLine($"Schritt {s}: Abstand Hand-Ziel {err * 100:F1} cm"); }
         }
         foreach (var sw in new[] { 40, 40 })
         {
-            var before = wrist.World.Transform(new System.Windows.Media.Media3D.Point3D());
+            var before = wrist.World.Transform(new P3());
             m.SwivelLimb(m["elbow_r"], sw);
-            var after = wrist.World.Transform(new System.Windows.Media.Media3D.Point3D());
+            var after = wrist.World.Transform(new P3());
             log.AppendLine($"Schwenken {sw}°: Hand bewegt um {(after - before).Length * 100:F2} cm – {m.LastLimbDebug}");
             Snap($"Ellbogen +{sw}°");
         }
@@ -645,7 +645,7 @@ public partial class App : Application
         log.AppendLine(det.ModelInfo);
         var names = new[] { "Winken", "Laufen", "Sitzen (Stuhl)", "Arme verschränkt", "Hände in den Hüften", "Ausfallschritt" };
         const int W = 360, H = 540;
-        var cam = new OrbitCamera { Yaw = 20, Pitch = 5, Distance = 4.6, Target = new System.Windows.Media.Media3D.Point3D(0, 0.9, 0) };
+        var cam = new OrbitCamera { Yaw = 20, Pitch = 5, Distance = 4.6, Target = new P3(0, 0.9, 0) };
         var dv = new System.Windows.Media.DrawingVisual();
         using (var dc = dv.RenderOpen())
             for (int i = 0; i < names.Length; i++)
@@ -918,8 +918,8 @@ public partial class App : Application
                 for (int i = 0; i < poses.Length; i++)
                 {
                     var m = new Mannequin(); m.SetFigure(style, true, new Proportions { HeightCm = style.IsFemale() ? 160 : 175 });
-                    m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
-                    m.HairColor = System.Windows.Media.Color.FromRgb(0x5A, 0x3A, 0x2A);
+                    m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                    m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
                     m.SetPose(Presets.All.First(p => p.Name == poses[i]).ToPose()); m.GroundToFloor();
                     double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
                     var head = m.NoseWorld + new V3(0, 0.04, -0.04);
@@ -958,7 +958,7 @@ public partial class App : Application
         const int W = 240;
         var real = new Mannequin(); real.SetFigure(FigureStyle.RealFemale, false, new Proportions { HeightCm = 168 });
         var hum = new Mannequin(); hum.SetFigure(FigureStyle.Female, false, new Proportions { HeightCm = 168 });
-        real.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2); hum.BodyColor = real.BodyColor;
+        real.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2); hum.BodyColor = real.BodyColor;
         var dv = new System.Windows.Media.DrawingVisual();
         using (var dc = dv.RenderOpen())
             for (int i = 0; i < poses.Count; i++)
@@ -999,8 +999,8 @@ public partial class App : Application
             for (int i = 0; i < hairs.Count; i++)
             {
                 var m = new Mannequin(); m.SetFigure(FigureStyle.RealFemale, true, new Proportions { HeightCm = 168 });
-                m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
-                m.HairColor = System.Windows.Media.Color.FromRgb(0x5A, 0x3A, 0x2A);
+                m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 m.SetHair(new HairSettings { MhHair = hairs[i].Id });
                 log.AppendLine($"{hairs[i].Id}: {hairs[i].Count} Punkte, Aufbau {sw.ElapsedMilliseconds} ms");
@@ -1019,8 +1019,8 @@ public partial class App : Application
                 for (int i = 0; i < strand.Length; i++)
                 {
                     var m = new Mannequin(); m.SetFigure(FigureStyle.RealFemale, true, new Proportions { HeightCm = 168 });
-                    m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
-                    m.HairColor = System.Windows.Media.Color.FromRgb(0x5A, 0x3A, 0x2A);
+                    m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                    m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
                     m.SetHair(new HairSettings { Style = strand[i], MhHair = strand[i] == "auto" ? "auto" : "none", Wind = 0 });
                     m.SetPose(new PoseData()); m.GroundToFloor(); m.Update();
                     var t = m.NoseWorld + new V3(0, -0.04, -0.09);
@@ -1061,7 +1061,7 @@ public partial class App : Application
                         var props = new Proportions { HeightCm = g == 0 ? 168 : 180 };
                         cases[c].Set(props, k == 0 ? cases[c].Min : k == 1 ? 100 : cases[c].Max);
                         var m = new Mannequin(); m.SetFigure(g == 0 ? FigureStyle.RealFemale : FigureStyle.RealMale, false, props);
-                        m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                        m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
                         m.SetPose(Presets.All[0].ToPose()); m.GroundToFloor();
                         double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
                         var cam = new OrbitCamera { Yaw = 50, Pitch = 4, Distance = 3.4, Target = new P3(m.PelvisWorld.X, (top + bottom) / 2, m.PelvisWorld.Z) };
@@ -1097,7 +1097,7 @@ public partial class App : Application
             {
                 var of = outfits[o];
                 var m = new Mannequin(); m.SetFigure(of.st, false, new Proportions { HeightCm = of.st.IsFemale() ? 168 : 180 });
-                m.BodyColor = System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 m.SetClothing(new ClothingSettings { RealTop = of.top, RealBottom = of.bottom, RealLegs = of.legs, RealShoes = of.shoes, RealHat = of.hat, TopColor = "#C8D4E8", BottomColor = "#3E4C6E" });
                 long build = sw.ElapsedMilliseconds;
@@ -1126,7 +1126,7 @@ public partial class App : Application
         Directory.CreateDirectory(folder);
         var poses = new[] { "Neutral stehen (A-Pose)", "Gehen", "Sitzen (Stuhl)", "Hände hinter dem Kopf" };
         const int W = 300;
-        var suit = System.Windows.Media.Color.FromRgb(0xE4, 0xE3, 0xE9);
+        var suit = PoseStudio.Geometry.Color.FromRgb(0xE4, 0xE3, 0xE9);
         var log = new System.Text.StringBuilder();
         foreach (var (style, face, hair) in new[] { (FigureStyle.RealFemale, FaceKinds.Real, false), (FigureStyle.RealMale, FaceKinds.Real, false),
                      (FigureStyle.RealFemale, FaceKinds.Anime, false), (FigureStyle.RealFemale, FaceKinds.Anime, true) })
@@ -1187,7 +1187,7 @@ public partial class App : Application
         Directory.CreateDirectory(folder);
         var poses = new[] { "Neutral stehen (A-Pose)", "Gehen", "Sitzen (Stuhl)", "Hände hinter dem Kopf" };
         const int W = 300;
-        var suit = System.Windows.Media.Color.FromRgb(0xE4, 0xE3, 0xE9);
+        var suit = PoseStudio.Geometry.Color.FromRgb(0xE4, 0xE3, 0xE9);
         foreach (var (style, hair) in new[] { (FigureStyle.SmoothFemale, false), (FigureStyle.SmoothMale, false), (FigureStyle.SmoothFemale, true), (FigureStyle.Female, false), (FigureStyle.Male, false) })
         {
             var cols = new (double yaw, double pitch, bool face)[] { (0, 5, false), (35, 5, false), (90, 5, false), (200, 5, false), (25, 3, true), (90, 3, true) };
@@ -1197,7 +1197,7 @@ public partial class App : Application
                 {
                     var preset = Presets.All.FirstOrDefault(p => p.Name == poses[i]) ?? Presets.All[i];
                     var m = new Mannequin(); m.SetFigure(style, hair, new Proportions { HeightCm = style.IsFemale() ? 168 : 180 });
-                    m.BodyColor = style.IsSmooth() ? suit : System.Windows.Media.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                    m.BodyColor = style.IsSmooth() ? suit : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
                     if (i == poses.Length - 1) m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "hose", Shoes = "none" });
                     m.SetPose(preset.ToPose()); m.GroundToFloor();
                     double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
@@ -1230,8 +1230,8 @@ public partial class App : Application
             for (int si = 0; si < styles.Length; si++)
             {
                 var m = new Mannequin(); m.SetFigure(styles[si], true, new Proportions { HeightCm = styles[si].IsFemale() ? 160 : 175 });
-                m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
-                m.HairColor = System.Windows.Media.Color.FromRgb(0x5A, 0x3A, 0x2A);
+                m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
                 m.SetPose(Presets.All.First(p => p.Name == "Neutral stehen (A-Pose)").ToPose()); m.GroundToFloor();
                 var t = m["neck"].World.Transform(new P3(0, 0.02, 0));
                 for (int v = 0; v < views.Length; v++)
@@ -1256,7 +1256,7 @@ public partial class App : Application
             for (int r = 0; r < moves.Length; r++)
             {
                 var m = new Mannequin(); m.SetFigure(FigureStyle.AnimeMale, true, new Proportions { HeightCm = 175 });
-                m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
                 var pose = Presets.All.First(p => p.Name == "Neutral stehen (A-Pose)").ToPose();
                 var mv = moves[r];
                 pose.Joints["neck"] = new[] { mv.nb, mv.ns, mv.nt }; pose.Joints["head"] = new[] { mv.hb, mv.hs, mv.ht };
@@ -1295,8 +1295,8 @@ public partial class App : Application
                     {
                         var col = cols[c];
                         var m = new Mannequin(); m.SetFigure(FigureStyle.AnimeFemale, true, new Proportions { HeightCm = 160 });
-                        m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
-                        m.HairColor = System.Windows.Media.Color.FromRgb(0x6A, 0x4A, 0x36);
+                        m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                        m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x6A, 0x4A, 0x36);
                         m.SetPose(Presets.All.First(p => p.Name == col.pose).ToPose());
                         m.SetHair(new HairSettings { Style = styles[r], Bangs = bangs, Wind = col.wind, WindDirection = col.dir, Lift = col.lift });
                         m.GroundToFloor();
@@ -1320,8 +1320,8 @@ public partial class App : Application
                     for (int c = 0; c < views.Length; c++)
                     {
                         var m = new Mannequin(); m.SetFigure(FigureStyle.AnimeFemale, true, new Proportions { HeightCm = 160 });
-                        m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
-                        m.HairColor = System.Windows.Media.Color.FromRgb(0x6A, 0x4A, 0x36);
+                        m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                        m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x6A, 0x4A, 0x36);
                         m.SetPose(Presets.All.First(p => p.Name == "Neutral stehen (A-Pose)").ToPose());
                         m.SetHair(new HairSettings { Style = "schulter", Bangs = bangsIds[r], Wind = views[c].wind });
                         var nose = m.NoseWorld;
@@ -1366,8 +1366,8 @@ public partial class App : Application
                 {
                     var o = outfits[r]; var col = cols[c];
                     var m = new Mannequin(); m.SetFigure(FigureStyle.AnimeFemale, true, new Proportions { HeightCm = 160 });
-                    m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
-                    m.HairColor = System.Windows.Media.Color.FromRgb(0x6A, 0x4A, 0x36);
+                    m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                    m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x6A, 0x4A, 0x36);
                     m.SetPose(Presets.All.First(p => p.Name == col.pose).ToPose());
                     m.SetHair(new HairSettings { Style = "schulter", Wind = col.wind, WindDirection = col.dir, Lift = col.lift });
                     m.SetClothing(new ClothingSettings { Top = o.top, Bottom = o.bottom, Shoes = o.shoes, Fullness = o.full, TopColor = "#EDE7DA", BottomColor = r % 2 == 0 ? "#3E4C6E" : "#8A3346" });
@@ -1501,8 +1501,8 @@ public partial class App : Application
                 for (int c = 0; c < 4; c++)
                 {
                     var m = new Mannequin(); m.SetFigure(FigureStyle.AnimeFemale, true, new Proportions { HeightCm = 160 });
-                    m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
-                    m.HairColor = System.Windows.Media.Color.FromRgb(0xC9, 0x8A, 0x4E);
+                    m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                    m.HairColor = PoseStudio.Geometry.Color.FromRgb(0xC9, 0x8A, 0x4E);
                     m.SetPose(Presets.All.First(p => p.Name == poses[r]).ToPose());
                     m.SetHair(new HairSettings { Style = "lang", Wind = 30 });
                     m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = r == 1 ? "rock" : "kleid", Shoes = "socken", TopColor = "#F2EEE6", BottomColor = "#5B6FA8" });
@@ -1537,7 +1537,7 @@ public partial class App : Application
                 {
                     var props = new Proportions { HeightCm = 160 }; cases[c].set(props);
                     var m = new Mannequin(); m.SetFigure(FigureStyle.AnimeFemale, true, props);
-                    m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
+                    m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
                     m.SetHair(new HairSettings { Style = "zopf", Wind = 0 });
                     if (r == 1) m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "minirock", Shoes = "socken" });
                     m.SetPose(Presets.All.First(p => p.Name == "Kontrapost").ToPose()); m.GroundToFloor();
@@ -1571,7 +1571,7 @@ public partial class App : Application
             {
                 var row = rows[r];
                 var m = new Mannequin(); m.SetFigure(row.style, true, new Proportions { HeightCm = 160, Bust = row.bust });
-                m.BodyColor = System.Windows.Media.Color.FromRgb(0xF2, 0xD6, 0xC4);
+                m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF2, 0xD6, 0xC4);
                 m.SetHair(new HairSettings { Style = "zopf", Wind = 0 });
                 if (row.shirt) m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "rock" });
                 m.SetPose(Presets.All.First(p => p.Name == "Neutral stehen (A-Pose)").ToPose());
@@ -1611,7 +1611,7 @@ public partial class App : Application
             L($"Refiner-Vorgabe: {s.RefinerMethod}, Anteil {s.RefinerControl}, ×{s.RefinerUpscale}, {s.RefinerUpscaleMethod}");
             // Szene: Anime-Figur, Cel-Shading, sitzend mit Rock
             var m = new Mannequin(); m.SetFigure(FigureStyle.AnimeFemale, true, new Proportions { HeightCm = 160 });
-            m.BodyColor = System.Windows.Media.Color.FromRgb(0xF8, 0xE2, 0xD4);
+            m.BodyColor = PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4);
             m.SetHair(new HairSettings { Style = "lang", Wind = 30 });
             m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "rock", Shoes = "socken" });
             m.SetPose(Presets.All.First(p => p.Name == "Peace-Zeichen").ToPose()); m.GroundToFloor();
@@ -1805,7 +1805,7 @@ public partial class App : Application
                 m.ApplyGesture(-1, gestures[i]);
                 m.Update();
                 var w = m["wrist_l"].World;
-                var c = w.Transform(new System.Windows.Media.Media3D.Point3D(0, -0.07, 0));
+                var c = w.Transform(new P3(0, -0.07, 0));
                 for (int v = 0; v < 2; v++)
                 {
                     var cam = new OrbitCamera { Yaw = v == 0 ? -60 : 120, Pitch = 15, Distance = 0.55, Target = c };
@@ -1818,8 +1818,8 @@ public partial class App : Application
                 double asym = 0;
                 foreach (var f in new[] { "thumb3", "index3", "pinky3" })
                 {
-                    var pl = m[f + "_l"].World.Transform(new System.Windows.Media.Media3D.Point3D()) - m["wrist_l"].World.Transform(new System.Windows.Media.Media3D.Point3D());
-                    var pr = m[f + "_r"].World.Transform(new System.Windows.Media.Media3D.Point3D()) - m["wrist_r"].World.Transform(new System.Windows.Media.Media3D.Point3D());
+                    var pl = m[f + "_l"].World.Transform(new P3()) - m["wrist_l"].World.Transform(new P3());
+                    var pr = m[f + "_r"].World.Transform(new P3()) - m["wrist_r"].World.Transform(new P3());
                     asym = Math.Max(asym, Math.Abs(pl.Length - pr.Length));
                 }
                 log.AppendLine($"{gestures[i].Name}: Asymmetrie {asym * 1000:F2} mm");
@@ -1833,7 +1833,7 @@ public partial class App : Application
                 p.ApplyDefaultPlacement();
                 m.SetProp(p);
                 m.Update();
-                var c = m["wrist_r"].World.Transform(new System.Windows.Media.Media3D.Point3D(0, -0.07, 0));
+                var c = m["wrist_r"].World.Transform(new P3(0, -0.07, 0));
                 for (int v = 0; v < 2; v++)
                 {
                     var cam = new OrbitCamera { Yaw = v == 0 ? 60 : -120, Pitch = 15, Distance = 0.6, Target = c };
@@ -1850,7 +1850,7 @@ public partial class App : Application
 
         // Daumen abspreizen: Spitze soll sich vom Zeigefinger-Grundgelenk entfernen
         m.SetPose(basePose);
-        double Dist() => (m["thumb3_l"].World.Transform(new System.Windows.Media.Media3D.Point3D()) - m["index1_l"].World.Transform(new System.Windows.Media.Media3D.Point3D())).Length;
+        double Dist() => (m["thumb3_l"].World.Transform(new P3()) - m["index1_l"].World.Transform(new P3())).Length;
         double d0 = Dist();
         m.SetThumbSpread(1, 60); m.Update();
         log.AppendLine($"Daumen abspreizen: Abstand Daumen–Zeigefinger {d0 * 1000:F0} → {Dist() * 1000:F0} mm");
@@ -1874,7 +1874,7 @@ public partial class App : Application
                 var pel = m.PelvisWorld;
                 for (int v = 0; v < 2; v++)
                 {
-                    var cam = new OrbitCamera { Yaw = v == 0 ? 40 : 110, Pitch = 12, Distance = 1.9, Target = new System.Windows.Media.Media3D.Point3D(pel.X, pel.Y - 0.05, pel.Z + 0.1) };
+                    var cam = new OrbitCamera { Yaw = v == 0 ? 40 : 110, Pitch = 12, Distance = 1.9, Target = new P3(pel.X, pel.Y - 0.05, pel.Z + 0.1) };
                     dc.DrawImage(SceneFactory.RenderControl(new[] { m }, cam, SceneFactory.ControlMode.Pose3D, 400, 400), new Rect(v * 400, i * 400, 400, 400));
                 }
             }
@@ -1901,11 +1901,11 @@ public partial class App : Application
             var pose = Presets.All[preset].ToPose();
             pose.Joints["pelvis"] = new[] { pose.Joints.TryGetValue("pelvis", out var pv) ? pv[0] : 0, pv?[1] ?? 0, rot };
             m.SetPose(pose);
-            m.RootPosition = new System.Windows.Media.Media3D.Vector3D(x, m.RootPosition.Y, z);
+            m.RootPosition = new V3(x, m.RootPosition.Y, z);
             m.GroundToFloor();
             figs.Add(m);
         }
-        var cam = new OrbitCamera { Yaw = 0, Pitch = 6, Distance = 7.6, Target = new System.Windows.Media.Media3D.Point3D(0, 0.85, 0) };
+        var cam = new OrbitCamera { Yaw = 0, Pitch = 6, Distance = 7.6, Target = new P3(0, 0.85, 0) };
         SceneFactory.SavePng(SceneFactory.RenderControl(figs, cam, SceneFactory.ControlMode.Pose3D, 768, 1152), Path.Combine(folder, "cn_3dpose.png"));
         SceneFactory.SavePng(SceneFactory.RenderControl(figs, cam, SceneFactory.ControlMode.Regions, 768, 1152), Path.Combine(folder, "cn_regions.png"));
         SceneFactory.SaveJpeg(SceneFactory.Render(figs, cam, new SceneOptions(), 768, 1152), Path.Combine(folder, "normal.jpg"), 90);
@@ -1933,10 +1933,10 @@ public partial class App : Application
                     m.GroundToFloor();
                     log.AppendLine($"{types[i]} {holds[h]}: Griff-Fehler {m.LastGripError * 100:F1} cm");
                     var pel = m.PelvisWorld;
-                    var cam = new OrbitCamera { Yaw = 30, Pitch = 8, Target = new System.Windows.Media.Media3D.Point3D(pel.X, 1.0, pel.Z), Distance = 5.6 };
+                    var cam = new OrbitCamera { Yaw = 30, Pitch = 8, Target = new P3(pel.X, 1.0, pel.Z), Distance = 5.6 };
                     double x = (h * 2) * cw, y = i * ch;
                     dc.DrawImage(SceneFactory.Render(m, cam, opts, cw, ch), new Rect(x, y, cw, ch));
-                    var hand = m["wrist_r"].World.Transform(new System.Windows.Media.Media3D.Point3D(0, -0.08, 0));
+                    var hand = m["wrist_r"].World.Transform(new P3(0, -0.08, 0));
                     var cam2 = new OrbitCamera { Yaw = 50, Pitch = 10, Target = hand, Distance = 0.9 };
                     dc.DrawImage(SceneFactory.Render(m, cam2, opts, cw, ch), new Rect(x + cw, y, cw, ch));
                     dc.DrawText(new System.Windows.Media.FormattedText($"{types[i]} / {holds[h]}", System.Globalization.CultureInfo.CurrentCulture,
@@ -1964,7 +1964,7 @@ public partial class App : Application
                     var set = new SetSettings { Type = types[i], Floor = i % 2 == 0 ? "Wood" : "Tiles" };
                     var o = new SceneOptions { Floor = false, Shadow = true, ShadowResolution = 1024, Set = set,
                         Light = new LightSettings { Azimuth = v == 0 ? 50 : -60, Elevation = 40, Softness = 25 } };
-                    var cam = new OrbitCamera { Yaw = v == 0 ? 25 : 160, Pitch = 8, Distance = 5.2, Target = new System.Windows.Media.Media3D.Point3D(0, 1.0, 0) };
+                    var cam = new OrbitCamera { Yaw = v == 0 ? 25 : 160, Pitch = 8, Distance = 5.2, Target = new P3(0, 1.0, 0) };
                     dc.DrawImage(SceneFactory.Render(m, cam, o, cw, ch), new Rect(v * cw, i * ch, cw, ch));
                     dc.DrawText(new System.Windows.Media.FormattedText(types[i].ToString(), System.Globalization.CultureInfo.CurrentCulture,
                         FlowDirection.LeftToRight, new System.Windows.Media.Typeface("Segoe UI"), 14, System.Windows.Media.Brushes.Black, 1.0), new Point(v * cw + 6, i * ch + 4));
@@ -1995,7 +1995,7 @@ public partial class App : Application
                     m.GroundToFloor();
                     for (int v = 0; v < 2; v++)
                     {
-                        var cam = new OrbitCamera { Yaw = v == 0 ? 25 : 100, Target = new System.Windows.Media.Media3D.Point3D(0, 0.9, 0), Distance = 4.6 };
+                        var cam = new OrbitCamera { Yaw = v == 0 ? 25 : 100, Target = new P3(0, 0.9, 0), Distance = 4.6 };
                         var bmp = SceneFactory.Render(m, cam, opts, cw, ch);
                         dc.DrawImage(bmp, new Rect((pi * 2 + v) * cw, si * ch, cw, ch));
                     }
@@ -2009,7 +2009,7 @@ public partial class App : Application
                 m.SetPose(Presets.All[0].ToPose()); m.GroundToFloor();
                 foreach (var yaw in new[] { 0.0, 35.0, 90.0 })
                 {
-                    var head = m["head"].World.Transform(new System.Windows.Media.Media3D.Point3D(0, 0.1, 0));
+                    var head = m["head"].World.Transform(new P3(0, 0.1, 0));
                     var cam = new OrbitCamera { Yaw = yaw, Pitch = 0, Target = head, Distance = 1.1 };
                     dc.DrawImage(SceneFactory.Render(m, cam, opts, 320, 320), new Rect(x, styles.Length * ch, 320, 320));
                     x += 320;
@@ -2039,7 +2039,7 @@ public partial class App : Application
                 {
                     var lo = new SceneOptions { Floor = true, Shadow = true, ShadowResolution = 1024,
                         Light = new LightSettings { Azimuth = lights[i].Item1, Elevation = lights[i].Item2, Softness = lights[i].Item3 } };
-                    var cam = new OrbitCamera { Yaw = 30, Pitch = 12, Distance = 4.4, Target = new System.Windows.Media.Media3D.Point3D(0, 0.9, 0) };
+                    var cam = new OrbitCamera { Yaw = 30, Pitch = 12, Distance = 4.4, Target = new P3(0, 0.9, 0) };
                     dc.DrawImage(SceneFactory.Render(m, cam, lo, 480, 560), new Rect(i * 480, row * 560, 480, 560));
                 }
             }
@@ -2051,7 +2051,7 @@ public partial class App : Application
         foreach (var cast in new[] { false, true })
         {
             var lo = new SceneOptions { Floor = false, Shadow = false, Light = new LightSettings { Azimuth = 35, Elevation = 50, CastShadow = cast } };
-            var cam = new OrbitCamera { Yaw = 30, Pitch = 5, Distance = 1.6, Target = new System.Windows.Media.Media3D.Point3D(0, 1.25, 0) };
+            var cam = new OrbitCamera { Yaw = 30, Pitch = 5, Distance = 1.6, Target = new P3(0, 1.25, 0) };
             SceneFactory.SaveJpeg(SceneFactory.Render(m, cam, lo, 700, 700), Path.Combine(folder, cast ? "torso_shadow.jpg" : "torso_plain.jpg"), 92);
         }
         var sw2 = System.Diagnostics.Stopwatch.StartNew();

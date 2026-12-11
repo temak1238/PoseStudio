@@ -1,3 +1,4 @@
+using PoseStudio.Geometry;
 namespace PoseStudio.Rendering;
 
 public enum SetType

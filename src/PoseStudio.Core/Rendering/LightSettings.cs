@@ -1,4 +1,4 @@
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Rendering;
 

@@ -7,9 +7,20 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Media.Media3D;
+// 3D-Rechnung (Figur, Kamera) mit den Kern-Typen; WPF-3D nur für Szene, Licht-Marker und Treffertest
+using PoseStudio.Geometry;
+using Color = System.Windows.Media.Color;
+using Colors = System.Windows.Media.Colors;
+using Point = System.Windows.Point;
+using DiffuseMaterial = System.Windows.Media.Media3D.DiffuseMaterial;
+using EmissiveMaterial = System.Windows.Media.Media3D.EmissiveMaterial;
+using GeometryModel3D = System.Windows.Media.Media3D.GeometryModel3D;
+using MaterialGroup = System.Windows.Media.Media3D.MaterialGroup;
+using Model3DGroup = System.Windows.Media.Media3D.Model3DGroup;
+using RayMeshGeometry3DHitTestResult = System.Windows.Media.Media3D.RayMeshGeometry3DHitTestResult;
 using Microsoft.Win32;
 using PoseStudio.Model;
+using G = PoseStudio.Geometry;
 using PoseStudio.Rendering;
 
 namespace PoseStudio;
@@ -378,11 +389,11 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         _positionAxes.Clear();
         _positionAxes.Add(new AxisViewModel("Links/rechts (cm)", -200, 200,
-            () => _figure.RootPosition.X * 100, v => { var p = _figure.RootPosition; _figure.RootPosition = new Vector3D(v / 100, p.Y, p.Z); PoseChanged(false); }));
+            () => _figure.RootPosition.X * 100, v => { var p = _figure.RootPosition; _figure.RootPosition = new G.Vector3D(v / 100, p.Y, p.Z); PoseChanged(false); }));
         _positionAxes.Add(new AxisViewModel("Höhe (cm)", -150, 150,
-            () => _figure.RootPosition.Y * 100, v => { var p = _figure.RootPosition; _figure.RootPosition = new Vector3D(p.X, v / 100, p.Z); PoseChanged(false); }));
+            () => _figure.RootPosition.Y * 100, v => { var p = _figure.RootPosition; _figure.RootPosition = new G.Vector3D(p.X, v / 100, p.Z); PoseChanged(false); }));
         _positionAxes.Add(new AxisViewModel("Vor/zurück (cm)", -200, 200,
-            () => _figure.RootPosition.Z * 100, v => { var p = _figure.RootPosition; _figure.RootPosition = new Vector3D(p.X, p.Y, v / 100); PoseChanged(false); }));
+            () => _figure.RootPosition.Z * 100, v => { var p = _figure.RootPosition; _figure.RootPosition = new G.Vector3D(p.X, p.Y, v / 100); PoseChanged(false); }));
     }
 
     private void BuildCameraAxes()
@@ -393,7 +404,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _cameraAxes.Add(new AxisViewModel("Brennweite (mm)", 14, 200,
             () => _cam.FocalLength, v => { _cam.FocalLength = v; CameraChanged(); }));
         _cameraAxes.Add(new AxisViewModel("Blickhöhe (cm)", -50, 250,
-            () => _cam.Target.Y * 100, v => { _cam.Target = new Point3D(_cam.Target.X, v / 100, _cam.Target.Z); CameraChanged(); }));
+            () => _cam.Target.Y * 100, v => { _cam.Target = new G.Point3D(_cam.Target.X, v / 100, _cam.Target.Z); CameraChanged(); }));
         _cameraAxes.Add(new AxisViewModel("Drehung (°)", -180, 180,
             () => NormalizeAngle(_cam.Yaw), v => { _cam.Yaw = v; CameraChanged(); }));
         _cameraAxes.Add(new AxisViewModel("Neigung (°)", -85, 85,
@@ -439,16 +450,16 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         var p = m.GetPose();
         p.ReferenceImage = _refPaths.TryGetValue(m, out var refPath) ? refPath : null;
         p.Figure = m.GetFigure();
-        p.BodyColor = ToHex(m.BodyColor);
-        p.HairColor = ToHex(m.HairColor);
+        p.BodyColor = ToHex(m.BodyColor.ToWpf());
+        p.HairColor = ToHex(m.HairColor.ToWpf());
         return p;
     }
 
     private static void DataToFigure(Mannequin m, PoseData d)
     {
         if (d.Figure != null) { m.SetFace(d.Figure.Face); m.SetFigure(d.Figure.Style, d.Figure.Hair, d.Figure.Proportions); }
-        if (d.BodyColor != null) m.BodyColor = ParseColor(d.BodyColor, m.BodyColor);
-        if (d.HairColor != null) m.HairColor = ParseColor(d.HairColor, m.HairColor);
+        if (d.BodyColor != null) m.BodyColor = ParseColor(d.BodyColor, m.BodyColor.ToWpf()).ToCore();
+        if (d.HairColor != null) m.HairColor = ParseColor(d.HairColor, m.HairColor.ToWpf()).ToCore();
         m.SetPose(d);
     }
 
@@ -500,8 +511,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _axes.Clear();
         SelectedJointText.Text = "– Gelenk anklicken –";
         ShowFigure(_figure.GetFigure());
-        SetBodyColor(_figure.BodyColor);
-        SetHairColor(_figure.HairColor);
+        SetBodyColor(_figure.BodyColor.ToWpf());
+        SetHairColor(_figure.HairColor.ToWpf());
         ShowProp();
         foreach (var a in _positionAxes) a.Refresh();
         _undo.Clear(); // Rückgängig gilt je Figur
@@ -522,7 +533,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         DataToFigure(m, data);
         // rechts neben die bisherigen Figuren stellen
         double maxX = _figures.Max(fg => fg.PelvisWorld.X);
-        m.RootPosition = new Vector3D(maxX + 0.75, m.RootPosition.Y, _figure.RootPosition.Z);
+        m.RootPosition = new G.Vector3D(maxX + 0.75, m.RootPosition.Y, _figure.RootPosition.Z);
         m.GroundToFloor();
         _figures.Add(m);
         _figuresGroup.Children.Add(m.Group);
@@ -534,8 +545,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         var d = Presets.All[0].ToPose();
         d.Figure = _figure.GetFigure();
-        d.BodyColor = ToHex(_figure.BodyColor);
-        d.HairColor = ToHex(_figure.HairColor);
+        d.BodyColor = ToHex(_figure.BodyColor.ToWpf());
+        d.HairColor = ToHex(_figure.HairColor.ToWpf());
         d.Prop = new PropSettings();
         AddFigureFrom(d);
     }
@@ -677,7 +688,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         }
         else
         {
-            var pos = _figure.PropWorld.Transform(new Point3D(0, 0, 0));
+            var pos = _figure.PropWorld.Transform(new G.Point3D(0, 0, 0));
             double z = Math.Max(0.2, Vector3D.DotProduct(pos - _cam.Position, _cam.LookDirection));
             double px = z * Math.Tan(_cam.VerticalFov * Math.PI / 360) * 2 / Math.Max(1, View.ActualHeight);
             var world = _cam.Right * d.X * px - _cam.Up * d.Y * px;
@@ -868,13 +879,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         if (!_ready || !_light.ShowSource) return;
         var from = _light.FromDirection(_cam);
         var pel = _figure.PelvisWorld;
-        var center = new Point3D(pel.X, Math.Max(0.5, pel.Y), pel.Z);
+        var center = new G.Point3D(pel.X, Math.Max(0.5, pel.Y), pel.Z);
         var sun = center + from * 1.05;
         var glow = new MaterialGroup();
         glow.Children.Add(new DiffuseMaterial(Brushes.Black));
         glow.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromRgb(0xFF, 0xD2, 0x30))));
-        _lightMarker.Children.Add(new GeometryModel3D(MeshFactory.Sphere(sun, 0.06), glow));
-        _lightMarker.Children.Add(new GeometryModel3D(MeshFactory.Tube(sun - from * 0.08, center + from * 0.45, 0.009, 0.004), glow));
+        _lightMarker.Children.Add(new GeometryModel3D(MeshFactory.Sphere(sun, 0.06).ToWpf(), glow));
+        _lightMarker.Children.Add(new GeometryModel3D(MeshFactory.Tube(sun - from * 0.08, center + from * 0.45, 0.009, 0.004).ToWpf(), glow));
     }
 
     // =================================================================== Haare
@@ -943,7 +954,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void OpenHairLibrary_Click(object sender, RoutedEventArgs e)
     {
         if (_hairLibrary is { IsVisible: true }) { _hairLibrary.Activate(); return; }
-        _hairLibrary = new HairLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor, () => _figure.HairColor, c => ApplyHairChoice(c, true), GetVersion()) { Owner = this };
+        _hairLibrary = new HairLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor.ToWpf(), () => _figure.HairColor.ToWpf(), c => ApplyHairChoice(c, true), GetVersion()) { Owner = this };
         var tl = WindowState == WindowState.Maximized ? new Point(0, 0) : new Point(Left, Top);
         var area = SystemParameters.WorkArea;
         _hairLibrary.Left = Math.Max(area.Left, tl.X + 8);
@@ -1323,7 +1334,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         if (!style.IsFemale() && Math.Abs(_props.HeightCm - 168) < 0.5) _props.HeightCm = 180;
         // Standardfarben je Stil (Holz, Haut, helle Anime-Haut), nur wenn die Farbe nicht selbst gewählt wurde
         var std = style == FigureStyle.Mannequin ? MannequinColor : style.IsAnime() ? AnimeSkinColor : style.IsSmooth() ? SuitColor : SkinColor;
-        if (_figure.BodyColor == MannequinColor || _figure.BodyColor == SkinColor || _figure.BodyColor == AnimeSkinColor || _figure.BodyColor == SuitColor) SetBodyColor(std);
+        if (_figure.BodyColor.ToWpf() == MannequinColor || _figure.BodyColor.ToWpf() == SkinColor || _figure.BodyColor.ToWpf() == AnimeSkinColor || _figure.BodyColor.ToWpf() == SuitColor) SetBodyColor(std);
         foreach (var a in _proportionAxes.Concat(_shapeAxes)) a.Refresh();
         ApplyFigure();
     }
@@ -1451,7 +1462,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         var s = _settings;
         s.Background = ToHex(_background);
-        s.BodyColor = ToHex(_figure.BodyColor);
+        s.BodyColor = ToHex(_figure.BodyColor.ToWpf());
         s.FloorPreview = FloorPreviewCheck.IsChecked == true;
         s.ShadowPreview = ShadowPreviewCheck.IsChecked == true;
         s.FloorExport = FloorExportCheck.IsChecked == true;
@@ -1464,7 +1475,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         s.JpegQuality = (int)QualitySlider.Value;
         s.SetOutputFolderHere(FolderBox.Text);
         s.FilePrefix = PrefixBox.Text;
-        s.HairColor = ToHex(_figure.HairColor);
+        s.HairColor = ToHex(_figure.HairColor.ToWpf());
         s.DynamicsMode = Math.Max(0, DynamicsCombo.SelectedIndex);
         s.UiTheme = Theme.Mode;
         s.Swarm = _swarmSettings;
@@ -1739,7 +1750,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void OpenLibrary_Click(object sender, RoutedEventArgs e)
     {
         if (_library is { IsVisible: true }) { _library.Activate(); return; }
-        _library = new PoseLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor, ApplyLibraryEntry, SaveTemplate, GetVersion()) { Owner = this };
+        _library = new PoseLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor.ToWpf(), ApplyLibraryEntry, SaveTemplate, GetVersion()) { Owner = this };
         // links am Hauptfenster über dem Bedienbereich platzieren, damit die 3D-Ansicht sichtbar bleibt
         var tl = WindowState == WindowState.Maximized ? new Point(0, 0) : new Point(Left, Top);
         var area = SystemParameters.WorkArea;
@@ -1773,7 +1784,17 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         {
             FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == st);
             sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
-                + (_figure.Style == st && _figure.BodyColor == SuitColor ? "" : " FEHLER"));
+                + (_figure.Style == st && _figure.BodyColor.ToWpf() == SuitColor ? "" : " FEHLER"));
+        }
+        // Auswahl-Hervorhebung über die WPF-Darstellung (FigureVisual)
+        {
+            var before = _figure.Selected;
+            _figure.Select(_figure["head"]);
+            int hl = _figure.Visual().HighlightedCount, own = _figure["head"].Parts.Count;
+            _figure.Select(null);
+            int hl0 = _figure.Visual().HighlightedCount;
+            _figure.Select(before);
+            sb.AppendLine($"Hervorhebung: Kopf gewählt {hl} Teile (eigene {own}), abgewählt {hl0}" + (hl == own && hl > 0 && hl0 == 0 ? "" : " FEHLER"));
         }
         // Realistisch (MakeHuman): Stil und alle Gesichter
         FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealFemale);
@@ -2056,12 +2077,12 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 foreach (var j in _figure.Joints)
                     foreach (var part in j.Parts)
                     {
-                        if (part.Model.Geometry is not MeshGeometry3D mesh) continue;
-                        var tr = part.Model.Transform?.Value ?? Matrix3D.Identity;
+                        var mesh = part.Mesh;
+                        var tr = part.Transform;
                         for (int i = 0; i < mesh.Positions.Count; i++)
                         {
                             double d = (tr.Transform(mesh.Positions[i]) - target).Length;
-                            if (d < bd) { bd = d; best = _figure.JointAt(part.Model, i, i, i, 1, 0, 0); }
+                            if (d < bd) { bd = d; best = _figure.JointAt(part, i, i, i, 1, 0, 0); }
                         }
                     }
                 return best;
@@ -2109,7 +2130,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             return null;
         var pose = _figure.GetPose();
         pose.Figure = _figure.GetFigure();
-        var thumb = PoseLibrary.RenderThumb(pose, pose.Figure, _figure.BodyColor);
+        var thumb = PoseLibrary.RenderThumb(pose, pose.Figure, _figure.BodyColor.ToWpf());
         PoseLibrary.SaveUser(name, pose, thumb);
         RefreshPresetCombo();
         return name;
@@ -2268,7 +2289,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private void SetBodyColor(Color c)
     {
-        _figure.BodyColor = c;
+        _figure.BodyColor = c.ToCore();
         BodySwatch.Background = new SolidColorBrush(c);
         BodyHexBox.Text = ToHex(c);
     }
@@ -2292,18 +2313,18 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private void PickBody_Click(object sender, RoutedEventArgs e)
     {
-        if (PickColor(_figure.BodyColor) is { } c) SetBodyColor(c);
+        if (PickColor(_figure.BodyColor.ToWpf()) is { } c) SetBodyColor(c);
     }
 
     private void SetHairColor(Color c)
     {
-        _figure.HairColor = c;
+        _figure.HairColor = c.ToCore();
         HairSwatch.Background = new SolidColorBrush(c);
     }
 
     private void PickHair_Click(object sender, RoutedEventArgs e)
     {
-        if (PickColor(_figure.HairColor) is { } c) SetHairColor(c);
+        if (PickColor(_figure.HairColor.ToWpf()) is { } c) SetHairColor(c);
     }
 
     // =================================================================== Dateiformat / Transparenz
@@ -2678,13 +2699,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     }
 
     private void BgHexBox_LostFocus(object sender, RoutedEventArgs e) => SetBackground(ParseColor(BgHexBox.Text, _background));
-    private void BodyHexBox_LostFocus(object sender, RoutedEventArgs e) => SetBodyColor(ParseColor(BodyHexBox.Text, _figure.BodyColor));
+    private void BodyHexBox_LostFocus(object sender, RoutedEventArgs e) => SetBodyColor(ParseColor(BodyHexBox.Text, _figure.BodyColor.ToWpf()));
 
     private void HexBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
         if (sender == BgHexBox) SetBackground(ParseColor(BgHexBox.Text, _background));
-        else SetBodyColor(ParseColor(BodyHexBox.Text, _figure.BodyColor));
+        else SetBodyColor(ParseColor(BodyHexBox.Text, _figure.BodyColor.ToWpf()));
     }
 
     // =================================================================== Maus in der 3D-Ansicht
@@ -2840,7 +2861,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         var d = hit.Value - _lastGroundHit.Value;
         _lastGroundHit = hit;
         var r = _figure.RootPosition;
-        _figure.RootPosition = new Vector3D(r.X + d.X, r.Y, r.Z + d.Z);
+        _figure.RootPosition = new G.Vector3D(r.X + d.X, r.Y, r.Z + d.Z);
         PoseChanged(false);
     }
 

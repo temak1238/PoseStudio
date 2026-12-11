@@ -1,3 +1,4 @@
+using PoseStudio.Geometry;
 namespace PoseStudio.Model;
 
 public sealed record PosePreset(string Category, string Name, IReadOnlyDictionary<string, (double Bend, double Side, double Twist)> Values)
@@ -10,7 +11,7 @@ public sealed record PosePreset(string Category, string Name, IReadOnlyDictionar
 
     public PoseData ToPose()
     {
-        if (Data != null) return PoseLibrary.Clone(Data);
+        if (Data != null) return PoseData.Clone(Data);
         var p = new PoseData();
         foreach (var (id, v) in Values) p.Joints[id] = new[] { v.Bend, v.Side, v.Twist };
         foreach (var (sfx, name) in new[] { ("_l", HandL), ("_r", HandR) })

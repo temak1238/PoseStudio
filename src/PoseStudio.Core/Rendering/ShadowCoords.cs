@@ -1,5 +1,4 @@
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 using PoseStudio.Model;
 
 namespace PoseStudio.Rendering;
@@ -8,8 +7,9 @@ namespace PoseStudio.Rendering;
 /// 1. Tiefenkarte aus Sicht des Lichts (orthografisch, da Richtungslicht) rastern.
 /// 2. Für jeden Punkt prüfen, ob ein anderer Teil näher am Licht liegt (mit weicher Mehrfachabtastung).
 /// 3. Ergebnis als Texturkoordinate u ablegen; das Material färbt u = 0 normal, u = 1 schwarz.
-/// Die Abdunklung entspricht dem Wegfall des Hauptlichts, Umgebungs- und Aufhelllicht bleiben.</summary>
-public static class SelfShadow
+/// Die Abdunklung entspricht dem Wegfall des Hauptlichts, Umgebungs- und Aufhelllicht bleiben.
+/// Plattformunabhängig: die Darstellung (WPF oder OpenGL) färbt anhand von u. Cel-Shading schaltet die Darstellung selbst.</summary>
+public static class ShadowCoords
 {
     private const int Res = 1024;
 
@@ -21,7 +21,6 @@ public static class SelfShadow
     {
         var figs = figures.ToList();
         bool toon = light.Toon;
-        foreach (var fg in figs) fg.SetToon(toon, 0.6 + 0.3 * light.Ambient / 100, toon && light.ToonStyle == 2);
         bool flat = toon && light.ToonStyle >= 1; // 2D flach / Strichzeichnung: keine Licht-/Schattenstufen
         var meshes = figs.SelectMany(fg => fg.WorldMeshes()).ToList();
         bool enabled = light.CastShadow && light.ShadowStrength > 0 && light.Intensity > 0;
@@ -135,9 +134,9 @@ public static class SelfShadow
     {
         int n = mesh.Positions.Count - Mannequin.DummyVertices;
         var tc = new PointCollection(mesh.Positions.Count);
-        for (int i = 0; i < n; i++) tc.Add(new System.Windows.Point(u == null ? 0 : u[i], 0.5));
-        tc.Add(new System.Windows.Point(0, 0));
-        tc.Add(new System.Windows.Point(1, 1));
+        for (int i = 0; i < n; i++) tc.Add(new Point(u == null ? 0 : u[i], 0.5));
+        tc.Add(new Point(0, 0));
+        tc.Add(new Point(1, 1));
         tc.Freeze();
         mesh.TextureCoordinates = tc;
     }

@@ -16,23 +16,13 @@
     <None Update="Models\*.onnx;Models\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
-  <!-- MakeHuman-Grundkörper (CC0), erzeugt mit dem Testmodus mh-build aus den Original-Dateien -->
-  <ItemGroup Condition="Exists('Data\makehuman.bin.gz')">
-    <EmbeddedResource Include="Data\makehuman.bin.gz" LogicalName="PoseStudio.Data.makehuman.bin.gz" WithCulture="false" />
-  </ItemGroup>
-  <ItemGroup Condition="Exists('Data\makehuman-clothes.bin.gz')">
-    <EmbeddedResource Include="Data\makehuman-clothes.bin.gz" LogicalName="PoseStudio.Data.makehuman-clothes.bin.gz" WithCulture="false" />
-  </ItemGroup>
-  <ItemGroup Condition="Exists('Data\makehuman-poses.json')">
-    <EmbeddedResource Include="Data\makehuman-poses.json" LogicalName="PoseStudio.Data.makehuman-poses.json" WithCulture="false" />
-  </ItemGroup>
-
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PoseStudio.SwarmCore\PoseStudio.SwarmCore.csproj" />
+    <ProjectReference Include="..\PoseStudio.Core\PoseStudio.Core.csproj" />
   </ItemGroup>
 
 

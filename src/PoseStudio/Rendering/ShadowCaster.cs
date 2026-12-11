@@ -31,7 +31,7 @@ public static class ShadowCaster
         {
             var pos = mesh.Positions;
             var world = new Point3D[pos.Count];
-            for (int i = 0; i < pos.Count; i++) world[i] = m.Transform(pos[i]);
+            for (int i = 0; i < pos.Count; i++) world[i] = m.Transform(pos[i]).ToWpf();
             var idx = mesh.TriangleIndices;
             for (int i = 0; i + 2 < idx.Count; i += 3)
             {
@@ -93,7 +93,7 @@ public static class ShadowCaster
 
         var brush = new ImageBrush(tex) { Opacity = Math.Clamp(strength / 100, 0, 1) };
         var mat = new DiffuseMaterial(brush);
-        var quad = MeshFactory.PlaneQuad(rcv.Origin + rcv.Normal * 0.003, rcv.U, rcv.V, rcv.Normal, minA, maxA, minB, maxB);
+        var quad = MeshFactory.PlaneQuad((rcv.Origin + rcv.Normal * 0.003).ToCore(), rcv.U.ToCore(), rcv.V.ToCore(), rcv.Normal.ToCore(), minA, maxA, minB, maxB).ToWpf();
         return new GeometryModel3D(quad, mat); // einseitig: von hinten (z. B. außerhalb des Raums) unsichtbar
 
         Point Map(Point p) => new((p.X - minA) * scale, (p.Y - minB) * scale);

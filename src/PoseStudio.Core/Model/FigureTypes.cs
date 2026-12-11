@@ -1,3 +1,4 @@
+using PoseStudio.Geometry;
 namespace PoseStudio.Model;
 
 public enum FigureStyle

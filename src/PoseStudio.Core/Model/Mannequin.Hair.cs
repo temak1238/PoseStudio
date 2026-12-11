@@ -1,5 +1,4 @@
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -316,7 +315,7 @@ public sealed partial class Mannequin
             return k < 1e-9 ? w : hm.Transform(sC + v * (lie / k));
         }
 
-        int count = ((MeshGeometry3D)_hairPart.Model.Geometry).Positions.Count;
+        int count = _hairPart.Mesh.Positions.Count;
         var pos = new Point3DCollection(count);
         var nrm = new Vector3DCollection(count);
         var pts = new Point3D[32]; var smooth = new List<Point3D>(64);
@@ -365,9 +364,9 @@ public sealed partial class Mannequin
             WriteStrandMesh(s, hm, pts, n, pos, nrm, smooth);
         }
         // Hilfspunkte (Schatten-Farbverlauf) am Ende erhalten
-        int dummies = ((MeshGeometry3D)_hairPart.Model.Geometry).Positions.Count - pos.Count;
+        int dummies = _hairPart.Mesh.Positions.Count - pos.Count;
         for (int i = 0; i < dummies; i++) { pos.Add(pos.Count > 0 ? pos[0] : new Point3D()); nrm.Add(new Vector3D(0, 0, 1)); }
-        var mesh = (MeshGeometry3D)_hairPart.Model.Geometry;
+        var mesh = _hairPart.Mesh;
         mesh.Positions = pos;
         mesh.Normals = nrm;
         _hairFrozen = Capture(mesh, hm);

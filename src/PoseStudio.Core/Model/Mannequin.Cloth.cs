@@ -1,5 +1,4 @@
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -10,11 +9,11 @@ namespace PoseStudio.Model;
 /// und der Boden schieben ihn beiseite.</summary>
 public sealed partial class Mannequin
 {
-    private readonly ShadeBrush _topBrush = new(Color.FromRgb(0xF4, 0xF1, 0xEA));
-    private readonly ShadeBrush _bottomBrush = new(Color.FromRgb(0x3E, 0x4C, 0x6E));
-    private readonly ShadeBrush _shoeBrush = new(Color.FromRgb(0x4A, 0x3A, 0x32));
-    private readonly ShadeBrush _legsBrush = new(Color.FromRgb(0x2B, 0x2B, 0x2E));
-    private readonly ShadeBrush _hatBrush = new(Color.FromRgb(0x5A, 0x4A, 0x3E));
+    private Color _topColor = Color.FromRgb(0xF4, 0xF1, 0xEA);
+    private Color _bottomColor = Color.FromRgb(0x3E, 0x4C, 0x6E);
+    private Color _shoeColor = Color.FromRgb(0x4A, 0x3A, 0x32);
+    private Color _legsColor = Color.FromRgb(0x2B, 0x2B, 0x2E);
+    private Color _hatColor = Color.FromRgb(0x5A, 0x4A, 0x3E);
 
     public ClothingSettings Clothing { get; private set; } = new();
 
@@ -24,15 +23,6 @@ public sealed partial class Mannequin
     private int _skN, _skRows;
     private double _skLen, _skFlare, _skWaistR;
 
-    private void InitClothMaterials(Action<MaterialKind, ShadeBrush, byte> def)
-    {
-        def(MaterialKind.ClothTop, _topBrush, 0x18);
-        def(MaterialKind.ClothBottom, _bottomBrush, 0x18);
-        def(MaterialKind.Shoes, _shoeBrush, 0x40);
-        def(MaterialKind.Seat, _seatBrush, 0x10);
-        def(MaterialKind.ClothLegs, _legsBrush, 0x20);
-        def(MaterialKind.ClothHat, _hatBrush, 0x18);
-    }
 
     /// <summary>Kleidung übernehmen. Andere Teile oder Weite bauen neu auf, Farben wirken sofort.</summary>
     public void SetClothing(ClothingSettings c)
@@ -44,21 +34,17 @@ public sealed partial class Mannequin
             rebuild = n.RealTop != Clothing.RealTop || n.RealBottom != Clothing.RealBottom || n.RealLegs != Clothing.RealLegs
                       || n.RealShoes != Clothing.RealShoes || n.RealHat != Clothing.RealHat;
         Clothing = n;
-        _topBrush.Color = Parse(n.TopColor, _topBrush.Color);
-        _bottomBrush.Color = Parse(n.BottomColor, _bottomBrush.Color);
-        _shoeBrush.Color = Parse(n.ShoeColor, _shoeBrush.Color);
-        _legsBrush.Color = Parse(n.LegsColor, _legsBrush.Color);
-        _hatBrush.Color = Parse(n.HatColor, _hatBrush.Color);
+        _topColor = Color.Parse(n.TopColor, _topColor);
+        _bottomColor = Color.Parse(n.BottomColor, _bottomColor);
+        _shoeColor = Color.Parse(n.ShoeColor, _shoeColor);
+        _legsColor = Color.Parse(n.LegsColor, _legsColor);
+        _hatColor = Color.Parse(n.HatColor, _hatColor);
+        OnAppearance();
         if (rebuild) BuildParts();
         RecomputeDynamics(); // neue Kleidung immer ausrechnen, auch eingefroren
-
-        static Color Parse(string s, Color fallback)
-        {
-            try { return (Color)ColorConverter.ConvertFromString(s); } catch { return fallback; }
-        }
     }
 
-    private static bool IsCloth(MaterialKind k) => k is MaterialKind.ClothTop or MaterialKind.ClothBottom or MaterialKind.Shoes or MaterialKind.ClothLegs or MaterialKind.ClothHat;
+    internal static bool IsCloth(MaterialKind k) => k is MaterialKind.ClothTop or MaterialKind.ClothBottom or MaterialKind.Shoes or MaterialKind.ClothLegs or MaterialKind.ClothHat;
 
     /// <summary>Anliegende Kleidung und den Rock-Ring anlegen (nach dem Körper).</summary>
     private void BuildClothes(BodyBuilder builder)
@@ -131,7 +117,7 @@ public sealed partial class Mannequin
     {
         if (_skirtPart == null) return "kein Rock";
         var sb = new System.Text.StringBuilder();
-        var mesh = (MeshGeometry3D)_skirtPart.Model.Geometry;
+        var mesh = _skirtPart.Mesh;
         var hip = this["hip_l"];
         var w = Matrix3D.Identity; w.Scale(hip.SegScale); w.Append(hip.World); w.Invert();
         foreach (int j in new[] { 0, 2, 4 })
@@ -299,7 +285,7 @@ public sealed partial class Mannequin
         }
 
         // ---- Mesh: Punkte und Normalen
-        int count = ((MeshGeometry3D)_skirtPart.Model.Geometry).Positions.Count;
+        int count = _skirtPart.Mesh.Positions.Count;
         var pos = new Point3DCollection(count);
         var nrm = new Vector3DCollection(count);
         for (int i = 0; i <= rows; i++)
@@ -313,7 +299,7 @@ public sealed partial class Mannequin
                 nrm.Add(nn);
             }
         while (pos.Count < count) { pos.Add(pos[0]); nrm.Add(nrm[0]); }
-        var mesh = (MeshGeometry3D)_skirtPart.Model.Geometry;
+        var mesh = _skirtPart.Mesh;
         mesh.Positions = pos;
         mesh.Normals = nrm;
         _skirtFrozen = Capture(mesh, pm);

@@ -1,4 +1,4 @@
-using System.Windows.Media.Media3D;
+using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
@@ -485,7 +485,7 @@ internal sealed class BodyBuilder
         double k = female ? 0.96 : 1.0;
         // Der ganze Kopf sitzt tiefer auf dem Drehpunkt (etwa Höhe Mund statt Kinnunterkante): kürzerer sichtbarer Hals,
         // und beim Nicken/Drehen schwingt der große Kopf nicht weit aus.
-        var drop = new TranslateTransform3D(0, -AnimeHeadDrop * k, 0);
+        var drop = Matrix3D.Identity; drop.Translate(new Vector3D(0, -AnimeHeadDrop * k, 0));
         void Add(MeshGeometry3D m, MaterialKind kind, bool uniform)
         {
             var c = m.Clone();
