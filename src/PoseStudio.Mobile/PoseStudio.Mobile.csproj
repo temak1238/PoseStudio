@@ -16,11 +16,10 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
-  <!-- Release: alles vorab mit LLVM übersetzen (Mono-JIT ist bei der Figurberechnung um ein Vielfaches langsamer) -->
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <RunAOTCompilation>true</RunAOTCompilation>
-    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
-    <EnableLLVM>true</EnableLLVM>
+  <!-- Laufzeit: Standard Mono; mit -p:PoseStudioCoreClr=true die (in .NET 10 experimentelle) CoreCLR-Laufzeit wie unter Windows.
+       LLVM-Vorabübersetzung (EnableLLVM) rechnete auf dem Tablet falsch (Farben, Kamera, Treffer) – nicht verwenden. -->
+  <PropertyGroup Condition="'$(PoseStudioCoreClr)' == 'true'">
+    <UseMonoRuntime>false</UseMonoRuntime>
   </PropertyGroup>
 
   <PropertyGroup>

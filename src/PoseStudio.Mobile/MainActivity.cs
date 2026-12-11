@@ -108,7 +108,7 @@ public class MainActivity : Activity
             if (now - _lastInfo < 400) return;
             _lastInfo = now;
             double step = _view.LastStepMs;
-            RunOnUiThread(() => _info.Text = $"{_status}   ·   {chip}, Bild {ms:F1} ms" + (step > 0 ? $", Schritt {step:F0} ms" : ""));
+            RunOnUiThread(() => _info.Text = $"{_status}   ·   {chip}, {Runtime}, Bild {ms:F1} ms" + (step > 0 ? $", Schritt {step:F0} ms" : ""));
         };
         _view.FigureReady += () => { _status = "Körperteil antippen oder ziehen"; _view.NotifySelection(); };
         _view.SelectionChanged += j => RunOnUiThread(() => ShowJoint(j));
@@ -408,6 +408,8 @@ public class MainActivity : Activity
         b.Click += click;
         return b;
     }
+
+    private static readonly string Runtime = Type.GetType("Mono.Runtime") != null ? "Mono" : "CoreCLR";
 
     private int Dp(int v) => (int)(v * (Resources?.DisplayMetrics?.Density ?? 1));
 
