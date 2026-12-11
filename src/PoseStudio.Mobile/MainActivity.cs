@@ -265,8 +265,9 @@ public partial class MainActivity : Activity
         poseLabel.SetTextColor(Color.LightGray);
         pose.AddView(poseLabel);
         var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); m.Mirror(); m.Update(); m.GroundToFloor(); })));
-        row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); m.ResetAll(); m.GroundToFloor(); })));
+        // Standort der Figur bleibt (wichtig bei mehreren Figuren)
+        row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.Mirror(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
+        row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.ResetAll(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
         pose.AddView(row);
         pose.AddView(BuildHands());
         pose.AddView(BuildProp());
@@ -437,7 +438,14 @@ public partial class MainActivity : Activity
     {
         _pose = (_pose + d + _poses.Count) % _poses.Count;
         var preset = _poses[_pose];
-        _view.Change(m => { _view.PushUndo(); m.SetPose(preset.ToPose()); m.GroundToFloor(); });
+        _view.Change(m =>
+        {
+            _view.PushUndo();
+            // Vorlage ändert nur die Haltung – die Figur bleibt, wo sie steht (wie am PC)
+            var pose = preset.ToPose();
+            pose.RootPosition = new[] { m.RootPosition.X, m.RootPosition.Y, m.RootPosition.Z };
+            m.SetPose(pose); m.GroundToFloor();
+        });
         UpdateLabels();
     }
 
