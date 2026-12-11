@@ -42,6 +42,36 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     public event Action<JointUi?>? SelectionChanged;
     /// <summary>Rückgängig/Wiederholen möglich.</summary>
     public event Action<bool, bool>? UndoChanged;
+    /// <summary>Fehler im GL-Thread (abgefangen, Pose zurückgesetzt).</summary>
+    public event Action<Exception>? Error;
+
+    /// <summary>Arbeit im GL-Thread mit Fehlerschutz: bei Ausnahme oder ungültigen Werten (NaN) zurück zur Pose davor.</summary>
+    private void Safe(Action work)
+    {
+        var before = Figure?.GetPose();
+        try
+        {
+            work();
+            if (Figure != null && before != null && Broken(Figure)) { Figure.SetPose(before); Figure.GroundToFloor(); throw new InvalidOperationException("Ungültige Gelenkwerte – Schritt verworfen."); }
+        }
+        catch (Exception ex)
+        {
+            try { if (Figure != null && before != null && Broken(Figure)) Figure.SetPose(before); } catch { }
+            _mode = Mode.None;
+            Error?.Invoke(ex);
+        }
+    }
+
+    private static bool Broken(Mannequin m)
+    {
+        foreach (var j in m.Joints)
+        {
+            if (!double.IsFinite(j.BendValue + j.SideValue + j.TwistValue)) return true;
+            var w = j.World;
+            if (!double.IsFinite(w.M11 + w.M22 + w.M33 + w.OffsetX + w.OffsetY + w.OffsetZ)) return true;
+        }
+        return !double.IsFinite(m.RootPosition.X + m.RootPosition.Y + m.RootPosition.Z);
+    }
 
     public FigureView(Context context) : base(context)
     {
@@ -59,11 +89,14 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         QueueEvent(() =>
         {
             if (Figure == null) return;
-            action(Figure);
+            Safe(() => action(Figure));
             if (notify) NotifySelection();
             RequestRender();
         });
     }
+
+    /// <summary>Laufende Geste abbrechen (z. B. nach neuem Figurenstil: Gelenke sind dann neue Objekte). GL-Thread.</summary>
+    public void CancelGesture() { _mode = Mode.None; _pressJoint = null; }
 
     /// <summary>Kamera so setzen, dass die ganze Figur ins Bild passt.</summary>
     public void FitCamera(Mannequin m)
@@ -200,6 +233,10 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     private float _downX, _downY, _lastX, _lastY, _lastSpan;
     private int _lastCount;
     private bool _beyondSlop, _multi;
+    // Zusammengefasste Bewegung: solange ein Schritt im GL-Thread läuft, sammeln sich die Fingerwege
+    private readonly object _moveLock = new();
+    private float _pdx, _pdy, _px, _py;
+    private bool _moveQueued;
 
     public override bool OnTouchEvent(MotionEvent? e)
     {
@@ -217,7 +254,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
             case MotionEventActions.Down:
                 _downX = x; _downY = y; _beyondSlop = false; _multi = false;
                 float px = x, py = y;
-                QueueEvent(() => GestureDown(px, py));
+                lock (_moveLock) { _pdx = _pdy = 0; }
+                QueueEvent(() => Safe(() => GestureDown(px, py)));
                 break;
             case MotionEventActions.PointerDown:
                 _multi = true;
@@ -229,7 +267,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
                 if (n == 1)
                 {
                     if (!_beyondSlop && MathF.Abs(x - _downX) + MathF.Abs(y - _downY) > slop) _beyondSlop = true;
-                    if (_beyondSlop) QueueEvent(() => GestureMove(dx, dy, cx, cy));
+                    if (_beyondSlop) QueueMove(dx, dy, cx, cy);
                 }
                 else
                     QueueEvent(() =>
@@ -257,6 +295,22 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         return true;
     }
 
+    private void QueueMove(float dx, float dy, float x, float y)
+    {
+        lock (_moveLock)
+        {
+            _pdx += dx; _pdy += dy; _px = x; _py = y;
+            if (_moveQueued) return;
+            _moveQueued = true;
+        }
+        QueueEvent(() =>
+        {
+            float mx, my, ax, ay;
+            lock (_moveLock) { mx = _pdx; my = _pdy; ax = _px; ay = _py; _pdx = _pdy = 0; _moveQueued = false; }
+            Safe(() => GestureMove(mx, my, ax, ay));
+        });
+    }
+
     private void GestureDown(float x, float y)
     {
         _dragStarted = false; _ikRel = null; _ground = null; _pressJoint = null;
@@ -278,6 +332,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
                 Camera.Pitch = Math.Clamp(Camera.Pitch + dy * 0.25, -85, 85);
                 break;
             case Mode.Joint when m != null && _pressJoint is { } j:
+                if (!m.Joints.Contains(j)) { _mode = Mode.None; return; }
                 if (!_dragStarted)
                 {
                     _dragStarted = true;
@@ -303,7 +358,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
 
     private void GestureUp(bool tap)
     {
-        if (tap && Figure != null)
+        if (tap && Figure != null && (_pressJoint == null || Figure.Joints.Contains(_pressJoint)))
         {
             Figure.Select(_pressJoint);   // Körperteil antippen = auswählen, ins Leere = Auswahl aufheben
             NotifySelection();

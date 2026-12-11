@@ -6,6 +6,7 @@ using PoseStudio.Model;
 using PoseStudio.Render;
 using PoseStudio.Rendering;
 using P3 = PoseStudio.Geometry.Point3D;
+using G = PoseStudio.Geometry;
 
 namespace PoseStudio;
 
@@ -196,5 +197,93 @@ internal static class GlCompareTest
         var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, bgra, w * 4);
         bmp.Freeze();
         return bmp;
+    }
+}
+
+/// <summary>Testmodus --drag-fuzz: zufälliges Ziehen wie auf dem Tablet (PoseDragger) – sucht Ausnahmen, ungültige Werte
+/// (NaN) und prüft, ob „Grundstellung“ wieder genau die frisch aufgebaute Figur ergibt.</summary>
+internal static class DragFuzzTest
+{
+    public static void Run(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var log = new System.Text.StringBuilder();
+        var rnd = new Random(7);
+        foreach (var style in new[] { FigureStyle.RealFemale, FigureStyle.Mannequin, FigureStyle.AnimeFemale })
+        {
+            Mannequin Make()
+            {
+                var m = new Mannequin(); m.SetFigure(style, style != FigureStyle.Mannequin, new Proportions { HeightCm = 168 });
+                if (style.IsReal()) m.SetClothing(new ClothingSettings { RealTop = "toigo_basic_tucked_t-shirt", RealBottom = "toigo_wool_pants" });
+                m.ResetAll(); m.GroundToFloor();
+                return m;
+            }
+            var fig = Make();
+            var cam = new OrbitCamera { Yaw = 20, Pitch = 8, Distance = 3.6, Target = new P3(0, 0.9, 0) };
+            var drag = new PoseDragger { Camera = cam, Width = 800, Height = 1000 };
+            int steps = 0, errors = 0, nan = 0;
+            string? firstError = null;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int g = 0; g < 120; g++)
+            {
+                cam.Yaw = rnd.Next(0, 360); cam.Pitch = rnd.Next(-30, 60);
+                double x = rnd.NextDouble() * 800, y = rnd.NextDouble() * 1000;
+                var hit = drag.Pick(new[] { fig }, x, y);
+                if (hit?.Joint is not { } j || hit.IsProp) continue;
+                G.Vector3D? ik = null; G.Point3D? ground = drag.GroundHit(x, y);
+                for (int s = 0; s < 25; s++)
+                {
+                    double dx = (rnd.NextDouble() - 0.5) * 80, dy = (rnd.NextDouble() - 0.5) * 80;
+                    try
+                    {
+                        if (j.Id == "pelvis") drag.DragFigure(fig, x += dx, y += dy, ref ground);
+                        else if (PoseDragger.IsLimbEnd(j) && !fig.HandHoldsProp(j)) drag.DragLimbEnd(fig, j, dx, dy, ref ik);
+                        else if (rnd.Next(6) == 0 && fig.IsLimbJoint(j)) fig.SwivelLimb(j, dx);
+                        else drag.FollowPointer(fig, j, dx, dy);
+                        fig.Update(); fig.GroundToFloor();
+                        steps++;
+                        if (Bad(fig, out var what)) { nan++; firstError ??= $"NaN nach {j.Id}: {what}"; fig.ResetAll(); }
+                    }
+                    catch (Exception ex) { errors++; firstError ??= $"{j.Id}: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}"; }
+                }
+            }
+            long ms = sw.ElapsedMilliseconds;
+            // Grundstellung muss die frische Figur ergeben
+            fig.ResetAll(); fig.GroundToFloor();
+            var fresh = Make();
+            double maxDiff = 0; int partsDiff = 0;
+            var a = fig.WorldMeshes().ToList(); var b = fresh.WorldMeshes().ToList();
+            if (a.Count != b.Count) partsDiff = Math.Abs(a.Count - b.Count);
+            for (int i = 0; i < Math.Min(a.Count, b.Count); i++)
+            {
+                var pa = a[i].Mesh.Positions; var pb = b[i].Mesh.Positions;
+                if (pa.Count != pb.Count) { partsDiff++; continue; }
+                for (int k = 0; k < pa.Count; k++)
+                {
+                    var qa = a[i].Transform.Transform(pa[k]); var qb = b[i].Transform.Transform(pb[k]);
+                    maxDiff = Math.Max(maxDiff, (qa - qb).Length);
+                }
+            }
+            var jd = fig.Joints.Zip(fresh.Joints).Where(p => Math.Abs(p.First.BendValue - p.Second.BendValue) + Math.Abs(p.First.SideValue - p.Second.SideValue) + Math.Abs(p.First.TwistValue - p.Second.TwistValue) > 1e-9).Select(p => p.First.Id).ToList();
+            log.AppendLine($"{style}: {steps} Schritte in {ms} ms ({(steps > 0 ? ms / (double)steps : 0):F1} ms/Schritt), Ausnahmen {errors}, NaN {nan}; " +
+                           $"nach Grundstellung: max. Abweichung {maxDiff * 1000:F2} mm, Teile verschieden {partsDiff}, Gelenke verschieden {jd.Count} {string.Join(",", jd.Take(8))}");
+            if (firstError != null) log.AppendLine("  erster Fehler: " + firstError);
+        }
+        File.WriteAllText(Path.Combine(folder, "drag-fuzz.txt"), log.ToString());
+    }
+
+    private static bool Bad(Mannequin m, out string what)
+    {
+        foreach (var j in m.Joints)
+        {
+            if (double.IsNaN(j.BendValue + j.SideValue + j.TwistValue)) { what = "Wert " + j.Id; return true; }
+            var w = j.World;
+            if (double.IsNaN(w.M11 + w.M22 + w.M33 + w.OffsetX + w.OffsetY + w.OffsetZ)) { what = "Matrix " + j.Id; return true; }
+        }
+        foreach (var p in m.Parts)
+            foreach (var q in p.Mesh.Positions)
+                if (double.IsNaN(q.X + q.Y + q.Z)) { what = "Netz " + p.Kind + "/" + p.Joint.Id; return true; }
+        what = "";
+        return false;
     }
 }

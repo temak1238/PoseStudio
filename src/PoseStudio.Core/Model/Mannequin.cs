@@ -490,6 +490,10 @@ public sealed partial class Mannequin
 
     private Vector3D _updatedRoot = new(double.NaN, 0, 0);
 
+    /// <summary>Nur die Gelenklagen neu berechnen (ohne Haut, Kleidung, Haare) – für schnelle Proberechnungen beim Ziehen.
+    /// Danach muss vor dem Zeichnen <see cref="Update"/> folgen.</summary>
+    public void UpdateJoints() => ComputeWorlds();
+
     public void Update()
     {
         _updatedRoot = RootPosition;

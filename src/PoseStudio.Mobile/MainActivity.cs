@@ -51,6 +51,9 @@ public class MainActivity : Activity
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        // Absturz merken und beim nächsten Start zeigen (Ursache für die Fehlersuche)
+        Android.Runtime.AndroidEnvironment.UnhandledExceptionRaiser += (_, e) => SaveCrash(e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception ex) SaveCrash(ex); };
         _poses = Presets.All;
         _pose = Math.Max(0, _poses.ToList().FindIndex(p => p.Name == "Neutral stehen (A-Pose)"));
 
@@ -109,9 +112,43 @@ public class MainActivity : Activity
         _view.FigureReady += () => { _status = "Körperteil antippen oder ziehen"; _view.NotifySelection(); };
         _view.SelectionChanged += j => RunOnUiThread(() => ShowJoint(j));
         _view.UndoChanged += (u, r) => RunOnUiThread(() => { _undoBtn.Enabled = u; _redoBtn.Enabled = r; });
+        _view.Error += ex => { SaveCrash(ex, crash: false); RunOnUiThread(() => Toast.MakeText(this, "Fehler abgefangen: " + ex.Message, ToastLength.Long)?.Show()); };
         SetContentView(root);
         _frame.Aspect = Formats[_format].Aspect;
         UpdateLabels();
+        ShowLastCrash();
+    }
+
+    private void SaveCrash(Exception ex, bool crash = true)
+    {
+        try
+        {
+            var text = $"{DateTime.Now:dd.MM. HH:mm:ss} {(crash ? "Absturz" : "abgefangen")} (Version {PackageManager?.GetPackageInfo(PackageName!, 0)?.VersionName}):\n{ex}";
+            GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.Edit()?.PutString("letzter_fehler", text)?.Commit();
+        }
+        catch { }
+    }
+
+    private void ShowLastCrash()
+    {
+        var prefs = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private);
+        var text = prefs?.GetString("letzter_fehler", null);
+        if (string.IsNullOrEmpty(text)) return;
+        prefs!.Edit()?.Remove("letzter_fehler")?.Apply();
+        var tv = new TextView(this) { Text = text, TextSize = 11 };
+        tv.SetTextIsSelectable(true);
+        tv.SetPadding(Dp(16), Dp(8), Dp(16), Dp(8));
+        var sv = new ScrollView(this); sv.AddView(tv);
+        new AlertDialog.Builder(this)
+            .SetTitle("Letzter Fehler")!
+            .SetView(sv)!
+            .SetPositiveButton("Kopieren", (_, _) =>
+            {
+                var cm = (Android.Content.ClipboardManager?)GetSystemService(ClipboardService);
+                if (cm != null) cm.PrimaryClip = Android.Content.ClipData.NewPlainText("Pose Studio Fehler", text);
+            })!
+            .SetNegativeButton("Schließen", (_, _) => { })!
+            .Show();
     }
 
     // ================================================================= Seitenleiste
@@ -265,6 +302,7 @@ public class MainActivity : Activity
         var s = Styles[_style];
         _view.Change(m =>
         {
+            _view.CancelGesture();
             var pose = m.GetPose();
             var sel = m.Selected?.Id;
             m.SetFace(s.Face ?? FaceKinds.Real);

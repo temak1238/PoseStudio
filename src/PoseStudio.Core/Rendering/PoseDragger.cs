@@ -167,7 +167,7 @@ public sealed class PoseDragger
     }
 
     /// <summary>Körperteil so bewegen, dass sein Ende dem Zeiger folgt (gedämpfte kleinste Quadrate über Beugen/Seitlich;
-    /// Kopf: Drehen/Nicken) – funktioniert aus jeder Kameraperspektive.</summary>
+    /// Kopf: Drehen/Nicken) – funktioniert aus jeder Kameraperspektive. Rechnet nur Gelenke; danach Update aufrufen.</summary>
     public void FollowPointer(Mannequin fig, Joint j, double mx, double my)
     {
         var axes = new List<(Func<double> get, Action<double> set, AxisDef def)>();
@@ -184,12 +184,12 @@ public sealed class PoseDragger
             var (get, set, _) = axes[i];
             double old = get();
             set(old + 1);
-            fig.Update();
+            fig.UpdateJoints();
             var p1 = ToScreen(j.World.Transform(probe));
             jac[i] = (p1.X - p0.X, p1.Y - p0.Y);   // Pixel pro Grad
             set(old);
         }
-        fig.Update();
+        fig.UpdateJoints();
 
         static double Dot((double X, double Y) a, (double X, double Y) b) => a.X * b.X + a.Y * b.Y;
         const double damping = 0.3;

@@ -61,6 +61,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     {
         public uint Vao, Vbo, Ibo;
         public int Count;
+        public nuint VboBytes, IboBytes;
         public long Shape = -1, Index = -1;
         public bool Used;
     }
@@ -547,7 +548,11 @@ public sealed unsafe class SceneRenderer : IDisposable
                 if (withUv && i < uv.Count) { data[o + 6] = (float)uv[i].X; data[o + 7] = (float)uv[i].Y; }
             }
             _gl.BindBuffer(BufferTargetARB.ArrayBuffer, m.Vbo);
-            fixed (float* d = data) _gl.BufferData(BufferTargetARB.ArrayBuffer, (nuint)(data.Length * 4), d, BufferUsageARB.DynamicDraw);
+            var bytes = (nuint)(data.Length * 4);
+            // Gleiche Größe (Pose geändert): vorhandenen Puffer überschreiben statt neu anzulegen
+            fixed (float* d = data)
+                if (bytes == m.VboBytes) _gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, bytes, d);
+                else { _gl.BufferData(BufferTargetARB.ArrayBuffer, bytes, d, BufferUsageARB.DynamicDraw); m.VboBytes = bytes; }
             m.Shape = mesh.ShapeVersion;
         }
         if (mesh.IndexVersion != m.Index)
@@ -555,7 +560,10 @@ public sealed unsafe class SceneRenderer : IDisposable
             var idx = mesh.TriangleIndices.Select(i => (uint)i).ToArray();
             _gl.BindVertexArray(m.Vao);
             _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, m.Ibo);
-            fixed (uint* d = idx) _gl.BufferData(BufferTargetARB.ElementArrayBuffer, (nuint)(idx.Length * 4), d, BufferUsageARB.StaticDraw);
+            var ib = (nuint)(idx.Length * 4);
+            fixed (uint* d = idx)
+                if (ib == m.IboBytes) _gl.BufferSubData(BufferTargetARB.ElementArrayBuffer, 0, ib, d);
+                else { _gl.BufferData(BufferTargetARB.ElementArrayBuffer, ib, d, BufferUsageARB.StaticDraw); m.IboBytes = ib; }
             _gl.BindVertexArray(0);
             m.Count = idx.Length;
             m.Index = mesh.IndexVersion;
