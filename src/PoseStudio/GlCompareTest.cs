@@ -59,7 +59,7 @@ internal static class GlCompareTest
                 var bg = PoseStudio.Geometry.Color.FromRgb(0xEE, 0xEE, 0xEE);
 
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var wpf = SceneFactory.Render(m, cam, new SceneOptions { Floor = c.Floor, Shadow = true, Light = c.Light, Background = bg.ToWpf() }, W, H);
+                var wpf = SceneFactory.RenderWpf(new[] { m }, cam, new SceneOptions { Floor = c.Floor, Shadow = true, Light = c.Light, Background = bg.ToWpf() }, W, H);
                 long tWpf = sw.ElapsedMilliseconds;
 
                 var opts = new GlSceneOptions { Floor = c.Floor, Shadow = true, Light = c.Light, Background = bg };
@@ -139,7 +139,7 @@ internal static class GlCompareTest
                 var go = new GlSceneOptions { Floor = !c.Transparent, Shadow = true, Light = new LightSettings(), Set = c.Set, Transparent = c.Transparent,
                     BackgroundImage = c.Image ? glImg : null, BackgroundStretch = ImageStretch.UniformToFill };
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var a = SceneFactory.Render(m, c.Cam, wo, W, H);
+                var a = SceneFactory.RenderWpf(new[] { m }, c.Cam, wo, W, H);
                 long tw = sw.ElapsedMilliseconds; sw.Restart();
                 var b = ToBitmap(gl.RenderImage(new[] { m }, c.Cam, go, W, H), W, H);
                 long tg = sw.ElapsedMilliseconds;
@@ -152,13 +152,13 @@ internal static class GlCompareTest
             // ControlNet und Maske: WPF und GL je halb breit
             int y0 = cases.Length * H, hw = W / 2;
             var figs = new[] { m };
-            dc.DrawImage(SceneFactory.RenderControl(figs, cam, SceneFactory.ControlMode.Pose3D, hw, H), new Rect(0, y0, hw, H));
+            dc.DrawImage(SceneFactory.RenderControlWpf(figs, cam, SceneFactory.ControlMode.Pose3D, hw, H), new Rect(0, y0, hw, H));
             dc.DrawImage(ToBitmap(gl.RenderControl(figs, cam, false, hw, H), hw, H), new Rect(hw, y0, hw, H));
-            dc.DrawImage(SceneFactory.RenderControl(figs, cam, SceneFactory.ControlMode.Regions, hw, H), new Rect(W, y0, hw, H));
+            dc.DrawImage(SceneFactory.RenderControlWpf(figs, cam, SceneFactory.ControlMode.Regions, hw, H), new Rect(W, y0, hw, H));
             dc.DrawImage(ToBitmap(gl.RenderControl(figs, cam, true, hw, H), hw, H), new Rect(W + hw, y0, hw, H));
             Label(dc, "Pose3D: WPF | GL", 0, y0); Label(dc, "Regionen: WPF | GL", W, y0);
             var mask = gl.RenderMask(figs, cam, new LightSettings { Toon = true }, W, H);
-            var wmask = SceneFactory.AlphaMask(SceneFactory.Render(figs, cam, new SceneOptions { Background = Colors.Transparent, Transparent = true, Floor = false, Shadow = false, Light = new LightSettings { Toon = true } }, W, H));
+            var wmask = SceneFactory.AlphaMask(SceneFactory.RenderWpf(figs, cam, new SceneOptions { Background = Colors.Transparent, Transparent = true, Floor = false, Shadow = false, Light = new LightSettings { Toon = true } }, W, H));
             int diff = 0;
             for (int i = 0; i < mask.Length; i++) if (Math.Abs(mask[i] - wmask[i]) > 128) diff++;
             log.AppendLine($"Maske: {diff * 100.0 / mask.Length:F2} % der Pixel weichen ab (Figur {mask.Count(v => v > 128) * 100.0 / mask.Length:F1} % des Bildes)");

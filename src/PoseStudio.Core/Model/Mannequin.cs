@@ -47,6 +47,11 @@ public sealed class Joint
 /// Die Darstellung (WPF bzw. OpenGL) liest Netz und Transform nach jedem Update.</summary>
 internal sealed record Part(MeshGeometry3D Mesh, Joint Joint, MaterialKind Kind, bool Uniform)
 {
+    // Gleichheit über die Identität: Transform ändert sich bei jeder Pose – eine Wertgleichheit des records würde den
+    // Hashwert ändern und Teile in Dictionaries (Renderer, WPF-Abgleich) unauffindbar machen.
+    public bool Equals(Part? other) => ReferenceEquals(this, other);
+    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+
     /// <summary>Welt-Transformation des Netzes (Identität bei Skinning/dynamischen Teilen).</summary>
     public Matrix3D Transform { get; set; } = Matrix3D.Identity;
     /// <summary>Auch von hinten zeichnen (Haarkappe, Kleidung, Strähnen).</summary>

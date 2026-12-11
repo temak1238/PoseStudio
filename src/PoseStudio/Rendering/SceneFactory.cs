@@ -112,8 +112,20 @@ public static class SceneFactory
     public static BitmapSource Render(Mannequin figure, OrbitCamera cam, SceneOptions o, int width, int height) =>
         Render(new[] { figure }, cam, o, width, height);
 
-    /// <summary>Rendert die Szene offscreen in der Zielauflösung (mit 2x-Supersampling für glatte Kanten).</summary>
+    /// <summary>Rendert die Szene offscreen in der Zielauflösung – mit dem OpenGL-Renderer (4x MSAA), ohne OpenGL wie früher mit WPF.</summary>
     public static BitmapSource Render(IReadOnlyList<Mannequin> figures, OrbitCamera cam, SceneOptions o, int width, int height)
+    {
+        if (GlHost.Renderer is { } gl)
+        {
+            var go = GlHost.Convert(o);
+            go.Samples = 8;
+            return GlHost.Bitmap(gl.RenderBgra(figures, cam, go, width, height, premultiplied: false), width, height);
+        }
+        return RenderWpf(figures, cam, o, width, height);
+    }
+
+    /// <summary>Bisheriger WPF-Weg (Software, 2x-Supersampling) – Rückfall ohne OpenGL und für Vergleichstests.</summary>
+    public static BitmapSource RenderWpf(IReadOnlyList<Mannequin> figures, OrbitCamera cam, SceneOptions o, int width, int height)
     {
         var scene = new Model3DGroup();
         scene.Children.Add(CreateLights(cam, o.Light));
@@ -140,6 +152,14 @@ public static class SceneFactory
     /// Pose3D = glänzend schattiert (für anima_3dpose), Regions = flache Farbflächen (für anima_regional).
     /// Ohne Boden, Kulisse, Schatten, Haare und Objekte.</summary>
     public static BitmapSource RenderControl(IReadOnlyList<Mannequin> figures, OrbitCamera cam, ControlMode mode, int width, int height,
+        bool includeProps = false)
+    {
+        if (GlHost.Renderer is { } gl)
+            return GlHost.Bitmap(gl.RenderControlBgra(figures, cam, mode == ControlMode.Regions, width, height, includeProps), width, height);
+        return RenderControlWpf(figures, cam, mode, width, height, includeProps);
+    }
+
+    public static BitmapSource RenderControlWpf(IReadOnlyList<Mannequin> figures, OrbitCamera cam, ControlMode mode, int width, int height,
         bool includeProps = false)
     {
         var scene = new Model3DGroup();

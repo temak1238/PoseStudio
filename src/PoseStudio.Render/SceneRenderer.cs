@@ -34,6 +34,8 @@ public sealed class GlSceneOptions
     public ImageStretch BackgroundStretch { get; set; } = ImageStretch.UniformToFill;
     /// <summary>Mehrfachabtastung gegen Treppenkanten (0 = aus).</summary>
     public int Samples { get; set; } = 4;
+    /// <summary>Zusätzliche Netze in Weltkoordinaten, unbeleuchtet in ihrer Farbe (z. B. Markierung der Lichtquelle).</summary>
+    public IReadOnlyList<(G.MeshGeometry3D Mesh, G.Color Color)> Extras { get; set; } = Array.Empty<(G.MeshGeometry3D, G.Color)>();
 }
 
 /// <summary>Zeichnet Figuren aus dem Kern mit OpenGL ES 3.0: je Pixel beleuchtet, Eigen- und Bodenschatten über eine
@@ -48,6 +50,8 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly uint _floorVao, _floorVbo, _emptyVao;
     private readonly uint _shadowFbo, _shadowTex;
     private readonly Dictionary<Part, GpuMesh> _meshes = new();
+    private readonly Dictionary<G.MeshGeometry3D, GpuMesh> _extras = new(ReferenceEqualityComparer.Instance);
+    private readonly List<GpuMesh> _extraMeshes = new();
     private readonly Dictionary<(uint, string), int> _uni = new();
     private readonly Dictionary<object, uint> _textures = new(ReferenceEqualityComparer.Instance);
     private SetScene3D? _setScene;
@@ -111,6 +115,15 @@ public sealed unsafe class SceneRenderer : IDisposable
     public byte[] RenderImage(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height) =>
         Offscreen(width, height, o.Samples, o.Transparent, () => DrawScene(figures, cam, o, width, height, Kind.Scene, false));
 
+    /// <summary>Wie RenderImage, aber BGRA (für WPF/Windows); vormultipliziert = für die Anzeige über anderem Inhalt.</summary>
+    public byte[] RenderBgra(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height, bool premultiplied) =>
+        Offscreen(width, height, o.Samples, o.Transparent && !premultiplied, () => DrawScene(figures, cam, o, width, height, Kind.Scene, false), bgra: true);
+
+    /// <summary>ControlNet-Bild als BGRA.</summary>
+    public byte[] RenderControlBgra(IReadOnlyList<Mannequin> figures, OrbitCamera cam, bool regions, int width, int height, bool includeProps = false) =>
+        Offscreen(width, height, 4, false, () => DrawScene(figures, cam, new GlSceneOptions { Background = G.Colors.Black, Floor = false, Shadow = false },
+            width, height, regions ? Kind.ControlRegions : Kind.ControlPose, includeProps), bgra: true);
+
     /// <summary>ControlNet-Eingabebild: Figuren einfarbig (je Figur eigene Farbe) auf Schwarz. Pose = glänzend
     /// schattiert (anima_3dpose), Regionen = flache Farbflächen (anima_regional). Ohne Boden, Kulisse, Schatten,
     /// Haare, Kleidung und Objekte.</summary>
@@ -151,7 +164,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     public void Draw(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height) =>
         DrawScene(figures, cam, o, width, height, Kind.Scene, false);
 
-    private byte[] Offscreen(int width, int height, int samples, bool unpremultiply, Action draw)
+    private byte[] Offscreen(int width, int height, int samples, bool unpremultiply, Action draw, bool bgra = false)
     {
         EnsureTarget(width, height, samples);
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
@@ -170,6 +183,8 @@ public sealed unsafe class SceneRenderer : IDisposable
         var flipped = new byte[px.Length];
         int row = width * 4;
         for (int y = 0; y < height; y++) System.Buffer.BlockCopy(px, y * row, flipped, (height - 1 - y) * row, row);
+        if (bgra)
+            for (int i = 0; i < flipped.Length; i += 4) (flipped[i], flipped[i + 2]) = (flipped[i + 2], flipped[i]);
         if (unpremultiply)
             for (int i = 0; i < flipped.Length; i += 4)
             {
@@ -377,6 +392,28 @@ public sealed unsafe class SceneRenderer : IDisposable
                 Int(_figProg, "uMode", hl ? 0 : flat ? 2 : toon ? 1 : 0);
                 DrawPart(_figProg, p, cull: !p.TwoSided);
             }
+        }
+
+        // ---- Zusatznetze (unbeleuchtet)
+        if (kind == Kind.Scene && o.Extras.Count > 0)
+        {
+            foreach (var m in _extraMeshes) m.Used = false;
+            Flt(_figProg, "uShadowOn", 0);
+            Int(_figProg, "uMode", 2);
+            Mat(_figProg, "uModel", Matrix4x4.Identity);
+            var n9 = stackalloc float[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+            _gl.UniformMatrix3(Loc(_figProg, "uNormalMat"), 1, false, n9);
+            _gl.Disable(EnableCap.CullFace);
+            foreach (var (mesh, color) in o.Extras)
+            {
+                if (!_extras.TryGetValue(mesh, out var gm)) { gm = NewMesh(false); _extras[mesh] = gm; _extraMeshes.Add(gm); }
+                gm.Used = true;
+                Upload(gm, mesh, false);
+                Vec(_figProg, "uColor", C(color));
+                _gl.BindVertexArray(gm.Vao);
+                _gl.DrawElements(PrimitiveType.Triangles, (uint)gm.Count, DrawElementsType.UnsignedInt, null);
+            }
+            foreach (var (mesh, gm) in _extras.Where(kv => !kv.Value.Used).ToList()) { Delete(gm); _extras.Remove(mesh); _extraMeshes.Remove(gm); }
         }
 
         // ---- Konturen (Cel-Shading): aufgeblähte Rückseiten in Tinte

@@ -392,6 +392,19 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--view-shot")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var vw = new MainWindow();
+            Dispatcher.InvokeAsync(async () =>
+            {
+                try { await vw.ViewShotAsync(e.Args[1]); }
+                catch (Exception ex) { Directory.CreateDirectory(e.Args[1]); File.WriteAllText(Path.Combine(e.Args[1], "FEHLER.txt"), ex.ToString()); }
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--theme-shot")
         {
             // --theme-shot <ordner> <Hell|Dunkel|Klassisch>: Fenster im gewählten Design als PNG (außerhalb des Bildschirms, ohne Einstellungen zu schreiben)

@@ -30,12 +30,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     /// <summary>Aktive Figur (wird bearbeitet). Alle Figuren der Szene stehen in _figures.</summary>
     private Mannequin _figure = new();
     private readonly List<Mannequin> _figures = new();
-    private readonly Model3DGroup _figuresGroup = new();
     private readonly OrbitCamera _cam = new();
     private readonly AppSettings _settings = AppSettings.Load();
-    private readonly Model3DGroup _scene = new();
-    private readonly Model3DGroup _lights = new();
-    private readonly Model3DGroup _floor = new();
     private readonly ObservableCollection<AxisViewModel> _axes = new();
     private readonly ObservableCollection<AxisViewModel> _positionAxes = new();
     private readonly ObservableCollection<AxisViewModel> _cameraAxes = new();
@@ -53,7 +49,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private BitmapSource? _bgImage;
     private LightSettings _light = new();
     private readonly ObservableCollection<AxisViewModel> _lightAxes = new();
-    private readonly Model3DGroup _lightMarker = new();
+    /// <summary>Markierung der Lichtquelle in der Vorschau (Zusatznetze für den Renderer).</summary>
+    private (G.MeshGeometry3D Mesh, G.Color Color)[] _lightMarker = Array.Empty<(G.MeshGeometry3D, G.Color)>();
     private bool _floorPending, _lightDrag;
     private string? _bgImagePath;
 
@@ -86,7 +83,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private Point _mouseStart, _mouseLast;
     private bool _leftDown, _rightDown, _dragging, _jointDrag, _propDrag, _figureDrag;
     private Point3D? _lastGroundHit;
-    private GeometryModel3D? _pressedPart;
+    private PickResult? _pressedPart;
 
     private static readonly string[] BgPresets = { "#FFFFFF", "#E6E6E6", "#9E9E9E", "#3A3A3A", "#000000", "#00B140", "#2B6CB0" };
     private static readonly string[] BodyPresets = { "#C9B292", "#BDBDBD", "#7A7A7A", "#F2F2F2", "#5C8DD6" };
@@ -100,13 +97,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         PortableCheck.IsChecked = AppPaths.IsPortable;
         Title = $"Pose Studio {GetVersion()}";
 
-        _scene.Children.Add(_lights);
-        _scene.Children.Add(_setGroup);
-        _scene.Children.Add(_floor);
         _figures.Add(_figure);
-        _figuresGroup.Children.Add(_figure.Group);
-        _scene.Children.Add(_figuresGroup);
-        SceneVisual.Content = _scene;
+        View.Scene = ViewScene;
 
         // Vorlagen nach Kategorie gruppiert (Reihenfolge der Kategorien wie im ersten Auftreten)
         RefreshPresetCombo();
@@ -139,7 +131,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         InitSetUi();
         InitPropUi();
         LightItems.ItemsSource = _lightAxes;
-        _scene.Children.Add(_lightMarker);
         BuildColorPresets();
         bool restored = LoadSettings();
 
@@ -295,6 +286,43 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         return log.ToString();
     }
 
+    /// <summary>Testmodus --view-shot: OpenGL-Ansicht im echten Fenster in mehreren Zuständen als Bild (nichts wird gespeichert).</summary>
+    internal async Task ViewShotAsync(string dir)
+    {
+        _noSaveOnClose = true;
+        Directory.CreateDirectory(dir);
+        WindowStartupLocation = WindowStartupLocation.Manual; ShowActivated = false; ShowInTaskbar = false;
+        Width = 1520; Height = 920; Left = -20000; Top = 0;
+        Show(); Left = -20000;
+        await Task.Delay(2000);
+        var log = new System.Text.StringBuilder($"OpenGL: {GlHost.Chip} {GlHost.Error}\n");
+        async Task Shot(string name)
+        {
+            await Task.Delay(400);
+            var times = new List<double>();
+            for (int i = 0; i < 5; i++) { View.RenderNow(); times.Add(View.LastMs); }
+            await Task.Delay(200);
+            var rtb = new RenderTargetBitmap((int)Frame.ActualWidth, (int)Frame.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(Frame);
+            SceneFactory.SavePng(rtb, Path.Combine(dir, name + ".png"));
+            log.AppendLine($"{name}: Ansicht {View.ActualWidth:0}×{View.ActualHeight:0}, Bild {times.Skip(1).Average():F1} ms");
+        }
+        FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealFemale);
+        await Task.Delay(1500);
+        SelectJoint(_figure["knee_l"]);
+        await Shot("1-realistisch-auswahl");
+        SelectJoint(null);
+        _set.Type = SetType.Room; ApplySet();
+        await Shot("2-raum");
+        _light.Toon = true; LightChanged();
+        await Shot("3-raum-cel");
+        _light.Toon = false; LightChanged();
+        _set.Type = SetType.Beach; ApplySet();
+        _cam.Yaw = 30; CameraChanged();
+        await Shot("4-strand");
+        File.WriteAllText(Path.Combine(dir, "view-shot.txt"), log.ToString());
+    }
+
     internal async Task ThemeShotAsync(string dir, string tag)
     {
         _noSaveOnClose = true;
@@ -442,8 +470,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private sealed record FigureItem(string Name, Brush Swatch);
 
-    private Mannequin? OwnerOf(GeometryModel3D g) =>
-        _figures.FirstOrDefault(fg => fg.TryGetJoint(g, out _) || fg.IsPropPart(g));
 
     private PoseData FigureToData(Mannequin m)
     {
@@ -469,7 +495,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _figure.Select(null);
         _figure.SelectProp(false);
         _figures.Clear();
-        _figuresGroup.Children.Clear();
         _refPaths.Clear();
         _refDetections.Clear();
         foreach (var d in list)
@@ -478,7 +503,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             DataToFigure(m, d);
             if (!string.IsNullOrEmpty(d.ReferenceImage) && File.Exists(d.ReferenceImage)) _refPaths[m] = d.ReferenceImage;
             _figures.Add(m);
-            _figuresGroup.Children.Add(m.Group);
         }
         _figure = _figures[Math.Clamp(active, 0, _figures.Count - 1)];
         ActivateFigure(_figures.IndexOf(_figure));
@@ -536,7 +560,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         m.RootPosition = new G.Vector3D(maxX + 0.75, m.RootPosition.Y, _figure.RootPosition.Z);
         m.GroundToFloor();
         _figures.Add(m);
-        _figuresGroup.Children.Add(m.Group);
         ActivateFigure(_figures.Count - 1);
         PoseChanged();
     }
@@ -563,7 +586,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         if (_figures.Count <= 1) { StatusText.Text = "Die letzte Figur kann nicht entfernt werden."; return; }
         int i = _figures.IndexOf(_figure);
         _figure.Select(null);
-        _figuresGroup.Children.Remove(_figure.Group);
         _refPaths.Remove(_figure);
         _refDetections.Remove(_figure);
         _figures.RemoveAt(i);
@@ -709,7 +731,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     // =================================================================== Kulisse
 
     private SetSettings _set = new();
-    private readonly Model3DGroup _setGroup = new();
     private readonly ObservableCollection<AxisViewModel> _setAxes = new();
     private bool _suppressSet;
 
@@ -767,8 +788,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         if (t is SetType.Room or SetType.Studio)
             _setAxes.Add(new AxisViewModel("Abstand Rückwand (m)", 1.2, 12, () => _set.WallDistance, v => { _set.WallDistance = v; ApplySet(); }));
 
-        _setGroup.Children.Clear();
-        if (t != SetType.None) _setGroup.Children.Add(SetBuilder.Get(_set).Model);
         UpdateFileTypeUi();   // Transparenz ist nur ohne Kulisse möglich; aktualisiert auch den Hintergrund
         RebuildFloor();
         DrawGuides();
@@ -837,8 +856,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         foreach (var a in _lightAxes) a.Refresh();
         if (!_ready) return;
-        _lights.Children.Clear();
-        _lights.Children.Add(SceneFactory.CreateLights(_cam, _light));
         UpdateLightMarker();
         RebuildFloor();
     }
@@ -875,17 +892,14 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     /// <summary>Gelbe Kugel mit Strahl zeigt in der Vorschau, woher das Licht kommt (nicht im Export).</summary>
     private void UpdateLightMarker()
     {
-        _lightMarker.Children.Clear();
+        _lightMarker = Array.Empty<(G.MeshGeometry3D, G.Color)>();
         if (!_ready || !_light.ShowSource) return;
         var from = _light.FromDirection(_cam);
         var pel = _figure.PelvisWorld;
         var center = new G.Point3D(pel.X, Math.Max(0.5, pel.Y), pel.Z);
         var sun = center + from * 1.05;
-        var glow = new MaterialGroup();
-        glow.Children.Add(new DiffuseMaterial(Brushes.Black));
-        glow.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromRgb(0xFF, 0xD2, 0x30))));
-        _lightMarker.Children.Add(new GeometryModel3D(MeshFactory.Sphere(sun, 0.06).ToWpf(), glow));
-        _lightMarker.Children.Add(new GeometryModel3D(MeshFactory.Tube(sun - from * 0.08, center + from * 0.45, 0.009, 0.004).ToWpf(), glow));
+        var glow = G.Color.FromRgb(0xFF, 0xD2, 0x30);
+        _lightMarker = new[] { (MeshFactory.Sphere(sun, 0.06), glow), (MeshFactory.Tube(sun - from * 0.08, center + from * 0.45, 0.009, 0.004), glow) };
     }
 
     // =================================================================== Haare
@@ -1524,9 +1538,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void CameraChanged()
     {
         if (!_ready) return;
-        _cam.ApplyTo(ViewCamera, CurrentPreviewAspect());
-        _lights.Children.Clear();
-        _lights.Children.Add(SceneFactory.CreateLights(_cam, _light));
         foreach (var a in _cameraAxes) a.Refresh();
         UpdateLightMarker();
         if (_light.FollowCamera || _light.Toon) RebuildFloor(); // Konturbreite hängt vom Kameraabstand ab
@@ -1543,25 +1554,18 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         Dispatcher.BeginInvoke(() => { _floorPending = false; RebuildFloorNow(); }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
-    private void RebuildFloorNow()
+    private void RebuildFloorNow() => View.Invalidate();
+
+    /// <summary>Szene für die OpenGL-Ansicht (je Bildschirmbild abgefragt).</summary>
+    private (IReadOnlyList<Mannequin>, OrbitCamera, PoseStudio.Render.GlSceneOptions) ViewScene() => (_figures, _cam, new PoseStudio.Render.GlSceneOptions
     {
-        // Während gedrückter Maustaste (Ziehen) kein Eigenschatten – er ist der teuerste Schritt und kommt beim Loslassen.
-        // Im Cel-Shading bleiben die Licht-/Schattenstufen live (ohne Schattenwurf, kostet kaum etwas).
-        if (!_interacting) SelfShadow.Apply(_figures, _cam, _light);
-        else if (_light.Toon) { var quick = _light.Clone(); quick.CastShadow = false; SelfShadow.Apply(_figures, _cam, quick); }
-        _floor.Children.Clear();
-        var o = new SceneOptions
-        {
-            Background = _background,
-            Floor = FloorPreviewCheck.IsChecked == true,
-            Shadow = ShadowPreviewCheck.IsChecked == true,
-            Light = _light,
-            Set = _set,
-            ShadowResolution = _interacting ? 320 : 640
-        };
-        if (o.Floor || o.Shadow) _floor.Children.Add(SceneFactory.CreateFloor(o, _figures, _cam));
-        if (Outline.Create(_figures, _cam, _light) is { } outline) _floor.Children.Add(outline);
-    }
+        Background = _background.ToCore(),
+        Floor = FloorPreviewCheck.IsChecked == true,
+        Shadow = ShadowPreviewCheck.IsChecked == true,
+        Light = _light,
+        Set = _set,
+        Extras = _lightMarker,
+    });
 
     /// <summary>Nach jeder Änderung an der Pose: ggf. auf den Boden stellen, Schatten nachführen, Regler aktualisieren.</summary>
     private void PoseChanged(bool refreshJointAxes = true)
@@ -1786,13 +1790,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
                 + (_figure.Style == st && _figure.BodyColor.ToWpf() == SuitColor ? "" : " FEHLER"));
         }
-        // Auswahl-Hervorhebung über die WPF-Darstellung (FigureVisual)
+        // Auswahl-Hervorhebung (der Renderer färbt die Teile des gewählten Gelenks)
         {
             var before = _figure.Selected;
             _figure.Select(_figure["head"]);
-            int hl = _figure.Visual().HighlightedCount, own = _figure["head"].Parts.Count;
+            int hl = _figure.Parts.Count(p => ReferenceEquals(p.Joint, _figure.Selected)), own = _figure["head"].Parts.Count;
             _figure.Select(null);
-            int hl0 = _figure.Visual().HighlightedCount;
+            int hl0 = _figure.Parts.Count(p => ReferenceEquals(p.Joint, _figure.Selected));
             _figure.Select(before);
             sb.AppendLine($"Hervorhebung: Kopf gewählt {hl} Teile (eigene {own}), abgewählt {hl0}" + (hl == own && hl > 0 && hl0 == 0 ? "" : " FEHLER"));
         }
@@ -2713,23 +2717,14 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     /// <summary>Gelenk an der zuletzt per HitPart getroffenen Stelle (bei durchgehenden Formen das Kettengelenk unter dem Klick).</summary>
     private Joint? _pressedJoint;
 
-    private GeometryModel3D? HitPart(Point p)
+    private PickResult? HitPart(Point p)
     {
-        GeometryModel3D? found = null;
         _pressedJoint = null;
-        VisualTreeHelper.HitTest(View, null, r =>
-        {
-            // Nur die aktive Figur ist anklickbar – andere Figuren gelten als leere Fläche (außer die Option ist an)
-            if (r is RayMeshGeometry3DHitTestResult m && m.ModelHit is GeometryModel3D g && OwnerOf(g) is { } owner &&
-                (ReferenceEquals(owner, _figure) || ClickSelectsFigureCheck.IsChecked == true))
-            {
-                found = g;
-                _pressedJoint = owner.JointAt(g, m.VertexIndex1, m.VertexIndex2, m.VertexIndex3, m.VertexWeight1, m.VertexWeight2, m.VertexWeight3);
-                return HitTestResultBehavior.Stop;
-            }
-            return HitTestResultBehavior.Continue;
-        }, new PointHitTestParameters(p));
-        return found;
+        // Nur die aktive Figur ist anklickbar – andere Figuren gelten als leere Fläche (außer die Option ist an)
+        var figs = ClickSelectsFigureCheck.IsChecked == true ? (IEnumerable<Mannequin>)_figures : new[] { _figure };
+        var hit = new PoseDragger { Camera = _cam, Width = View.ActualWidth, Height = View.ActualHeight }.Pick(figs, p.X, p.Y);
+        if (hit != null && !hit.IsProp) _pressedJoint = hit.Joint;
+        return hit;
     }
 
     private void Frame_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -2739,13 +2734,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _dragging = false;
         _pressedPart = HitPart(_mouseStart);
         // Klick auf eine andere Figur macht diese zur aktiven Figur
-        if (_pressedPart != null && OwnerOf(_pressedPart) is { } owner && !ReferenceEquals(owner, _figure))
-            ActivateFigure(_figures.IndexOf(owner));
+        if (_pressedPart != null && !ReferenceEquals(_pressedPart.Figure, _figure))
+            ActivateFigure(_figures.IndexOf(_pressedPart.Figure));
         _lightDrag = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
         bool mod = !_lightDrag && (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
         _jointDrag = false;
         _propDrag = false;
-        bool onProp = _pressedPart != null && _figure.IsPropPart(_pressedPart);
+        bool onProp = _pressedPart is { IsProp: true };
         if (mod && (onProp || (_pressedPart == null && _figure.PropSelected)))
         {
             // Strg/Umschalt am Objekt: Objekt verschieben/drehen, die Arme folgen
@@ -2776,7 +2771,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         if (_leftDown && !_dragging)
         {
             // Einfacher Klick: Gelenk auswählen bzw. Auswahl aufheben.
-            if (_pressedPart != null && _figure.IsPropPart(_pressedPart)) SelectPropInView();
+            if (_pressedPart is { IsProp: true }) SelectPropInView();
             else if (_pressedPart != null && _pressedJoint is { } j) SelectJoint(j);
             else if (!_jointDrag && !_propDrag) { SelectJoint(null); _figure.SelectProp(false); }
         }

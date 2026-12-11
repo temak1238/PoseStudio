@@ -1,6 +1,7 @@
 <Window x:Class="PoseStudio.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:rendering="clr-namespace:PoseStudio.Rendering"
         Title="Pose Studio" Width="1520" Height="920" MinWidth="1100" MinHeight="680"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource WindowBg}" Icon="Assets/PoseStudio.ico">
 
@@ -348,12 +349,8 @@
                         MouseMove="Frame_MouseMove" MouseWheel="Frame_MouseWheel">
                     <Grid ClipToBounds="True">
                         <Image x:Name="BgImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <Viewport3D x:Name="View" ClipToBounds="True">
-                            <Viewport3D.Camera>
-                                <PerspectiveCamera x:Name="ViewCamera" />
-                            </Viewport3D.Camera>
-                            <ModelVisual3D x:Name="SceneVisual" />
-                        </Viewport3D>
+                        <!-- 3D-Ansicht: OpenGL-Renderer (durchsichtig über Hintergrundfarbe/Himmel/Bild) -->
+                        <rendering:GlViewport x:Name="View" ClipToBounds="True" />
                         <Image x:Name="RefImage" Stretch="Uniform" IsHitTestVisible="False" Opacity="0.5" />
                         <Canvas x:Name="GuideCanvas" IsHitTestVisible="False" />
                     </Grid>
