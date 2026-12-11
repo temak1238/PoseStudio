@@ -1,12 +1,15 @@
-using System.IO;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using Point = PoseStudio.Geometry.Point;
 using Vector3D = PoseStudio.Geometry.Vector3D;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace PoseStudio.Detection;
+
+/// <summary>Rechteck im Bild (Pixel).</summary>
+public readonly record struct Rect2D(double X, double Y, double Width, double Height)
+{
+    public Rect2D(Point a, Point b) : this(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y)) { }
+}
 
 /// <summary>Ergebnis der Posenerkennung (MediaPipe BlazePose, 33 Punkte).</summary>
 public sealed class DetectedPose
@@ -34,7 +37,7 @@ public sealed class WholeBodyPose
     /// <summary>Bildpixel je Meter (aus Knochenlängen geschätzt), Hüftmitte im Bild, Personenrahmen.</summary>
     public double PixelsPerMeter { get; init; }
     public Point HipImage { get; init; }
-    public Rect Box { get; init; }
+    public Rect2D Box { get; init; }
     public const int LeftHand = 91, RightHand = 112;
 
     /// <summary>Mittlere Sicherheit einer Hand (21 Punkte).</summary>
@@ -138,6 +141,8 @@ public sealed class PoseDetector : IDisposable
         (15, 19), (16, 20), (0, 7), (0, 8)
     };
 
+    private static double Dist(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
     public void Dispose()
     {
         _det.Dispose();
@@ -167,14 +172,7 @@ public sealed class PoseDetector : IDisposable
         public int W, H;
         public byte[] Bgra = Array.Empty<byte>();
 
-        public static Pixels From(BitmapSource src)
-        {
-            var conv = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
-            var p = new Pixels { W = conv.PixelWidth, H = conv.PixelHeight };
-            p.Bgra = new byte[p.W * p.H * 4];
-            conv.CopyPixels(p.Bgra, p.W * 4, 0);
-            return p;
-        }
+        public static Pixels From(byte[] bgra, int w, int h) => new() { W = w, H = h, Bgra = bgra };
 
         /// <summary>Bilinear abtasten; außerhalb schwarz. Rückgabe RGB 0..255.</summary>
         public (float r, float g, float b) Sample(double x, double y)
@@ -196,13 +194,14 @@ public sealed class PoseDetector : IDisposable
         }
     }
 
-    public DetectedPose? Detect(BitmapSource image)
+    /// <summary>Pose im Bild erkennen (BGRA, Zeile 0 oben).</summary>
+    public DetectedPose? Detect(byte[] bgra, int width, int height)
     {
-        var px = Pixels.From(image);
+        var px = Pixels.From(bgra, width, height);
         var person = DetectPerson(px);
         var pose = person == null ? null : EstimatePose(px, person.Value.hip, person.Value.full, person.Value.score);
         if (Whole() == null) return pose;
-        Rect? box = null;
+        Rect2D? box = null;
         if (Boxes == BoxSource.Yolox && Yolox() != null)
         {
             var people = DetectPeople(px);
@@ -218,11 +217,11 @@ public sealed class PoseDetector : IDisposable
     }
 
     /// <summary>Alle Personen im Bild (YOLOX-Rahmen + RTMW3D je Person), größte zuerst. Leer ohne die Modelle.</summary>
-    public List<WholeBodyPose> DetectAll(BitmapSource image)
+    public List<WholeBodyPose> DetectAll(byte[] bgra, int width, int height)
     {
         var list = new List<WholeBodyPose>();
         if (Whole() == null || Yolox() == null) return list;
-        var px = Pixels.From(image);
+        var px = Pixels.From(bgra, width, height);
         foreach (var (box, _) in DetectPeople(px))
             if (EstimateWhole(px, box) is { } wb) list.Add(wb);
         return list;
@@ -232,12 +231,12 @@ public sealed class PoseDetector : IDisposable
     /// <summary>Woher der Personenrahmen für RTMW3D kommt.</summary>
     public static BoxSource Boxes { get; set; } = BoxSource.Yolox;
 
-    private static Rect BoxFromLandmarks(DetectedPose pose)
+    private static Rect2D BoxFromLandmarks(DetectedPose pose)
     {
         // Rahmen um die erkannten Punkte, etwas größer (Kopf oben, Fingerspitzen)
         double x0 = pose.Image.Min(p => p.X), x1 = pose.Image.Max(p => p.X), y0 = pose.Image.Min(p => p.Y), y1 = pose.Image.Max(p => p.Y);
         double mx = (x1 - x0) * 0.08 + 8, my = (y1 - y0) * 0.08 + 8;
-        return new Rect(new Point(x0 - mx, y0 - my), new Point(x1 + mx, y1 + my));
+        return new Rect2D(new Point(x0 - mx, y0 - my), new Point(x1 + mx, y1 + my));
     }
 
     /// <summary>MediaPipe fand niemanden: Ergebnis aus RTMW3D in die 33-Punkte-Form bringen.</summary>
@@ -271,7 +270,7 @@ public sealed class PoseDetector : IDisposable
 
     /// <summary>mmdeploy-Export (end2end.onnx, NMS enthalten): 640×640, Seitenverhältnis erhalten, rechts/unten mit 114 aufgefüllt,
     /// BGR 0..255 ohne Normierung. Ausgabe dets [1, N, 5] = x1, y1, x2, y2, Wert.</summary>
-    private List<(Rect Box, double Score)> DetectPeople(Pixels px)
+    private List<(Rect2D Box, double Score)> DetectPeople(Pixels px)
     {
         const int S = 640;
         double ratio = Math.Min((double)S / px.H, (double)S / px.W);
@@ -287,12 +286,12 @@ public sealed class PoseDetector : IDisposable
         var s = _yolox!;
         using var results = s.Run(new[] { NamedOnnxValue.CreateFromTensor(s.InputMetadata.Keys.First(), input) });
         var dets = results.Where(r => r.ElementType == TensorElementType.Float).Select(r => r.AsTensor<float>()).First(t => t.Dimensions[^1] == 5);
-        var list = new List<(Rect, double)>();
+        var list = new List<(Rect2D, double)>();
         for (int i = 0; i < dets.Dimensions[1]; i++)
         {
             double sc = dets[0, i, 4];
             if (sc < 0.3) continue;
-            var box = new Rect(new Point(dets[0, i, 0] / ratio, dets[0, i, 1] / ratio), new Point(dets[0, i, 2] / ratio, dets[0, i, 3] / ratio));
+            var box = new Rect2D(new Point(dets[0, i, 0] / ratio, dets[0, i, 1] / ratio), new Point(dets[0, i, 2] / ratio, dets[0, i, 3] / ratio));
             if (box.Width < 8 || box.Height < 8) continue;
             list.Add((box, sc));
         }
@@ -307,7 +306,7 @@ public sealed class PoseDetector : IDisposable
 
     /// <summary>Nach rtmlib RTMPose3d: Rahmen ×1,25 auf Seitenverhältnis 288:384, normieren (ImageNet-Mittel), SimCC-Auswertung.
     /// x/y in Pixeln des Ausschnitts, z = (Bin/192 − 1) · 2,1745 m relativ zur Hüfte.</summary>
-    private (Point[] Img, Vector3D[] Inp, double[] Score, double K)? RunWhole(Pixels px, Rect box)
+    private (Point[] Img, Vector3D[] Inp, double[] Score, double K)? RunWhole(Pixels px, Rect2D box)
     {
         const int IW = 288, IH = 384;
         double cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
@@ -361,7 +360,7 @@ public sealed class PoseDetector : IDisposable
         return (img, inp, score, k);
     }
 
-    private WholeBodyPose? EstimateWhole(Pixels px, Rect box)
+    private WholeBodyPose? EstimateWhole(Pixels px, Rect2D box)
     {
         if (RunWhole(px, box) is not { } r) return null;
         var (img, inp, score, k) = r;
@@ -373,7 +372,7 @@ public sealed class PoseDetector : IDisposable
         foreach (var (a, b, len) in bones)
         {
             if (score[a] < 0.3 || score[b] < 0.3 || !InImage(img[a]) || !InImage(img[b])) continue; // nur sichtbare Knochen
-            double d2 = (img[a] - img[b]).Length;
+            double d2 = Dist(img[a], img[b]);
             double dz = inp[a].Z - inp[b].Z;
             est.Add(d2 / Math.Sqrt(Math.Max(len * len - dz * dz, 0.09 * len * len)));
         }
@@ -439,7 +438,7 @@ public sealed class PoseDetector : IDisposable
     private DetectedPose? EstimatePose(Pixels px, Point hip, Point full, double detScore)
     {
         const int S = 256;
-        double dist = (full - hip).Length;
+        double dist = Dist(full, hip);
         double side = 2 * dist;                               // quadratischer Ausschnitt um die Hüftmitte
         double radians = Math.PI / 2 - Math.Atan2(-(full.Y - hip.Y), full.X - hip.X);
         radians -= 2 * Math.PI * Math.Floor((radians + Math.PI) / (2 * Math.PI));

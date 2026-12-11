@@ -37,7 +37,13 @@ public sealed class PoseData
     /// <summary>Tiefe Kopie (über JSON).</summary>
     public static PoseData Clone(PoseData p) => JsonSerializer.Deserialize<PoseData>(JsonSerializer.Serialize(p))!;
 
-    public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, Options));
+    public void Save(string path) => File.WriteAllText(path, ToJson());
+
+    /// <summary>Als JSON (gleiches Format wie die .pose.json-Dateien der Bibliothek).</summary>
+    public string ToJson() => JsonSerializer.Serialize(this, Options);
+
+    public static PoseData FromJson(string json) =>
+        JsonSerializer.Deserialize<PoseData>(json, Options) ?? throw new InvalidDataException("Die Pose-Datei ist leer oder ungültig.");
 
     public static PoseData Load(string path) =>
         JsonSerializer.Deserialize<PoseData>(File.ReadAllText(path), Options)

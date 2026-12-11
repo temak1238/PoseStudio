@@ -4,6 +4,7 @@ using System.IO;
 using System.Windows;
 using PoseStudio.Model;
 using PoseStudio.Rendering;
+using PoseStudio.Detection;
 
 namespace PoseStudio;
 
@@ -855,7 +856,7 @@ public partial class App : Application
                 long msAll = sw.ElapsedMilliseconds;
                 double sc = Math.Min(PW / (double)bi.PixelWidth, H / (double)bi.PixelHeight);
                 double ox = (PW - bi.PixelWidth * sc) / 2;
-                Point M(Point p, int panel) => new(panel * PW + ox + p.X * sc, y0 + p.Y * sc);
+                Point M(PoseStudio.Geometry.Point p, int panel) => new(panel * PW + ox + p.X * sc, y0 + p.Y * sc);
                 for (int panel = 0; panel < 2; panel++)
                     dc.DrawImage(bi, new Rect(panel * PW + ox, y0, bi.PixelWidth * sc, bi.PixelHeight * sc));
                 var name = Path.GetFileName(files[row]);

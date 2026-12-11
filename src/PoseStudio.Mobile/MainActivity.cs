@@ -169,6 +169,7 @@ public partial class MainActivity : Activity
         _frame.Aspect = Formats[_format].Aspect;
         UpdateLabels();
         ShowLastCrash();
+        LoadUserTemplates();
     }
 
     private void SaveCrash(Exception ex, bool crash = true)
@@ -269,6 +270,8 @@ public partial class MainActivity : Activity
         row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.Mirror(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
         row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.ResetAll(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
         pose.AddView(row);
+        pose.AddView(MakeButton("Pose aus Foto …", (_, _) => ChoosePhoto()));
+        pose.AddView(MakeButton("Als eigene Vorlage speichern …", (_, _) => SaveUserTemplate()));
         pose.AddView(BuildHands());
         pose.AddView(BuildProp());
         var help = new TextView(this)
@@ -480,7 +483,7 @@ public partial class MainActivity : Activity
     private void UpdateLabels()
     {
         var p = _poses[_pose];
-        _poseName.Text = $"{p.Name}  ({_pose + 1}/{_poses.Count})";
+        _poseName.Text = $"{(p.Category == UserCategory ? "★ " : "")}{p.Name}  ({_pose + 1}/{_poses.Count})";
         _styleBtn.Text = Styles[_style].Name;
         _lookBtn.Text = Looks[_look];
         _formatBtn.Text = Formats[_format].Name;
@@ -500,10 +503,12 @@ public partial class MainActivity : Activity
     {
         base.OnActivityResult(requestCode, resultCode, data);
         if (requestCode == PickImage && resultCode == Result.Ok && data?.Data is { } img) { OnImagePicked(img); return; }
+        if (requestCode == PickPhoto && resultCode == Result.Ok && data?.Data is { } photo) { OnPhotoPicked(photo); return; }
         if (requestCode != PickFolder || resultCode != Result.Ok || data?.Data is not { } uri) return;
         try { ContentResolver?.TakePersistableUriPermission(uri, ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission); }
         catch { }
         TemplateStore.SetFolder(this, uri.ToString()!);
+        LoadUserTemplates();
         Toast.MakeText(this, "Vorlagen-Ordner: " + TemplateStore.FolderLabel(this, uri.ToString()!), ToastLength.Short)?.Show();
         if (_saveAfterPick) { _saveAfterPick = false; Save(); }
     }

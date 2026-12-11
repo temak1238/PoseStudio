@@ -114,7 +114,8 @@ Eigene App zum Posieren der Figur direkt auf dem Tablet (`PoseStudioPosieren-<Ve
 - Seitenleiste (Hochformat: unten) mit Reglern Beugen/Seitlich/Drehen und Schwenken, Zurücksetzen, Spiegeln, Grundstellung; Rückgängig/Wiederholen.
 - Posenvorlagen, Figurenstil, Darstellung (Normal, Cel-Shading, 2D, Strichzeichnung), Format.
 - „Speichern“ legt eine Tablet-Vorlage im gewählten Ordner ab (Unterordner „Tablet“) – dieselben Dateien wie der Knopf „Tablet“ am PC; „Pose Studio Swarm“ liest sie direkt.
-- Noch nicht enthalten: Kleidung, Frisuren, Körperform, mehrere Figuren, Objekte, Licht und Kulissen einstellen, Hände.
+- Dazu: Kleidung, Frisuren, Körperform, Hände, Objekte in der Hand, mehrere Figuren, Licht, Hintergrund und Kulissen, Kamera-Ansichten und Brennweite, Selbstkollision.
+- Pose aus Foto (MediaPipe-Modelle sind in der APK) und eigene Vorlagen (Unterordner „Eigene Vorlagen“ im gewählten Ordner, gleiches Format wie die Bibliothek am PC: Name.pose.json + Name.png).
 
 ## Entwicklung
 - .NET 10, WPF; Pakete: Microsoft.ML.OnnxRuntime (MIT) für die Posenerkennung, Silk.NET.OpenGLES (MIT) und ANGLE (BSD) für den OpenGL-Renderer. Modelle in `src/PoseStudio/Models` (siehe README-Modelle.txt)

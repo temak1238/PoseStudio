@@ -323,6 +323,27 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         });
     }
 
+    /// <summary>Vorschaubild der aktiven Figur für eine eigene Vorlage (3/4-Ansicht, eingepasst, ohne Boden), RGBA.</summary>
+    public void RenderThumb(int w, int h, Action<PoseData?, byte[]?> done) => QueueEvent(() =>
+    {
+        try
+        {
+            var m = Figure; if (m == null || _renderer == null) { done(null, null); return; }
+            var pose = m.GetPose();
+            var sel = m.Selected; m.Select(null);
+            double min = m.ComputeMinY(), max = m.ComputeMaxY();
+            var pel = m.PelvisWorld;
+            var cam = new OrbitCamera { Yaw = 30, Pitch = 6, Target = new G.Point3D(pel.X, (min + max) / 2, pel.Z) };
+            cam.Distance = Math.Clamp((max - min) / 2 * 1.15 / Math.Tan(cam.VerticalFov * Math.PI / 360), OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
+            var o = new GlSceneOptions { Background = G.Color.FromRgb(0xEC, 0xEC, 0xEC), Floor = false, Shadow = false, Light = new LightSettings { CastShadow = false } };
+            var px = _renderer.RenderImage(new[] { m }, cam, o, w, h);
+            m.Select(sel);
+            pose.RootPosition = new double[3];
+            done(pose, px);
+        }
+        catch { done(null, null); }
+    });
+
     // ================================================================= GL-Thread
 
     public void OnSurfaceCreated(IGL10? gl, EGLConfig? config)

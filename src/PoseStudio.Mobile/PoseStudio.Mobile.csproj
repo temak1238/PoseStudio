@@ -35,6 +35,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Posenerkennung: MediaPipe-Modelle (Apache 2.0, zusammen ca. 17 MB) liegen in der APK -->
+    <AndroidAsset Include="..\PoseStudio\Models\person_detection_mediapipe_2023mar.onnx" Link="Assets\models\person_detection_mediapipe_2023mar.onnx" />
+    <AndroidAsset Include="..\PoseStudio\Models\pose_estimation_mediapipe_2023mar.onnx" Link="Assets\models\pose_estimation_mediapipe_2023mar.onnx" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\PoseStudio.Core\PoseStudio.Core.csproj" />
     <ProjectReference Include="..\PoseStudio.Render\PoseStudio.Render.csproj" />
     <ProjectReference Include="..\PoseStudio.SwarmCore\PoseStudio.SwarmCore.csproj" />

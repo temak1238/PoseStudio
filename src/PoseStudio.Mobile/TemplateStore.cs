@@ -1,6 +1,7 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Provider;
+using PoseStudio.Model;
 using PoseStudio.Swarm;
 using AUri = Android.Net.Uri;
 
@@ -64,6 +65,64 @@ public static class TemplateStore
         return folder;
     }
 
+    // ================================================================= Eigene Vorlagen (Posen)
+
+    /// <summary>Unterordner für eigene Posen-Vorlagen (Format wie die Bibliothek am PC: Name.pose.json + Name.png).</summary>
+    public const string UserFolder = "Eigene Vorlagen";
+
+    private static AUri UserDir(ContentResolver cr, AUri tree, bool create)
+    {
+        string rootId = DocumentsContract.GetTreeDocumentId(tree)!;
+        var root = DocumentsContract.BuildDocumentUriUsingTree(tree, rootId)!;
+        return Child(cr, tree, rootId, UserFolder)
+               ?? (create ? DocumentsContract.CreateDocument(cr, root, DocumentsContract.Document.MimeTypeDir, UserFolder) : null)
+               ?? throw new IOException("Ordner „Eigene Vorlagen“ fehlt.");
+    }
+
+    /// <summary>Eigene Vorlage speichern (überschreibt eine gleichnamige).</summary>
+    public static void SaveUserPose(Context c, string tree, string name, PoseData pose, byte[] thumbRgba, int w, int h)
+    {
+        var cr = c.ContentResolver!;
+        var t = AUri.Parse(tree)!;
+        var dir = UserDir(cr, t, true);
+        string safe = Safe(name);
+        string dirId = DocumentsContract.GetDocumentId(dir)!;
+        void Write(string file, string mime, byte[] data)
+        {
+            var existing = Child(cr, t, dirId, file, folder: false);
+            var u = existing ?? DocumentsContract.CreateDocument(cr, dir, mime, file) ?? throw new IOException($"{file} ließ sich nicht anlegen.");
+            using var s = cr.OpenOutputStream(u, "wt") ?? throw new IOException($"{file} ließ sich nicht schreiben.");
+            s.Write(data);
+        }
+        Write(safe + ".pose.json", "application/json", System.Text.Encoding.UTF8.GetBytes(pose.ToJson()));
+        Write(safe + ".png", "image/png", Encode(thumbRgba, w, h, Bitmap.CompressFormat.Png!, 100));
+    }
+
+    /// <summary>Eigene Vorlagen laden (Name, Pose); leer, wenn der Ordner fehlt.</summary>
+    public static List<(string Name, PoseData Pose)> LoadUserPoses(Context c, string tree)
+    {
+        var list = new List<(string, PoseData)>();
+        var cr = c.ContentResolver!;
+        var t = AUri.Parse(tree)!;
+        AUri dir;
+        try { dir = UserDir(cr, t, false); } catch { return list; }
+        var kids = DocumentsContract.BuildChildDocumentsUriUsingTree(t, DocumentsContract.GetDocumentId(dir))!;
+        using var cur = cr.Query(kids, new[] { DocumentsContract.Document.ColumnDocumentId, DocumentsContract.Document.ColumnDisplayName }, null, null, null);
+        while (cur != null && cur.MoveToNext())
+        {
+            string? name = cur.GetString(1);
+            if (name == null || !name.EndsWith(".pose.json", StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                using var s = cr.OpenInputStream(DocumentsContract.BuildDocumentUriUsingTree(t, cur.GetString(0))!)!;
+                using var r = new StreamReader(s);
+                list.Add((name[..^".pose.json".Length], PoseData.FromJson(r.ReadToEnd())));
+            }
+            catch { /* defekte Datei überspringen */ }
+        }
+        return list.OrderBy(x => x.Item1, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
     /// <summary>RGBA (deckend) → JPEG/PNG. ARGB_8888 liegt im Speicher als R, G, B, A – passt direkt.</summary>
     private static byte[] Encode(byte[] rgba, int w, int h, Bitmap.CompressFormat format, int quality)
     {
@@ -80,12 +139,12 @@ public static class TemplateStore
         return cur != null && cur.MoveToFirst() ? cur.GetString(0) : null;
     }
 
-    private static AUri? Child(ContentResolver cr, AUri tree, string parentId, string name)
+    private static AUri? Child(ContentResolver cr, AUri tree, string parentId, string name, bool folder = true)
     {
         var kids = DocumentsContract.BuildChildDocumentsUriUsingTree(tree, parentId)!;
         using var cur = cr.Query(kids, new[] { DocumentsContract.Document.ColumnDocumentId, DocumentsContract.Document.ColumnDisplayName, DocumentsContract.Document.ColumnMimeType }, null, null, null);
         while (cur != null && cur.MoveToNext())
-            if (cur.GetString(2) == DocumentsContract.Document.MimeTypeDir && string.Equals(cur.GetString(1), name, StringComparison.OrdinalIgnoreCase))
+            if ((cur.GetString(2) == DocumentsContract.Document.MimeTypeDir) == folder && string.Equals(cur.GetString(1), name, StringComparison.OrdinalIgnoreCase))
                 return DocumentsContract.BuildDocumentUriUsingTree(tree, cur.GetString(0));
         return null;
     }

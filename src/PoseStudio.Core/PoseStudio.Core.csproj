@@ -9,6 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Posenerkennung (MediaPipe/RTMW3D) – läuft unter Windows und Android -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="PoseStudio" />
     <InternalsVisibleTo Include="PoseStudio.Mobile" />
     <InternalsVisibleTo Include="PoseStudio.Render" />

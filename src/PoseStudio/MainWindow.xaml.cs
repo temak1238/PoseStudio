@@ -22,6 +22,7 @@ using Microsoft.Win32;
 using PoseStudio.Model;
 using G = PoseStudio.Geometry;
 using PoseStudio.Rendering;
+using PoseStudio.Detection;
 
 namespace PoseStudio;
 
