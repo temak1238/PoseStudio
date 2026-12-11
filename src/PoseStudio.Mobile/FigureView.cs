@@ -41,6 +41,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     public OrbitCamera Camera { get; } = new();
     public GlSceneOptions Options { get; } = new() { Background = G.Color.FromRgb(0xEE, 0xEE, 0xEE) };
     public Func<Mannequin>? CreateFigure { get; set; }
+    /// <summary>Gelbe Sonne mit Strahl zeigt, woher das Licht kommt (nur in der Ansicht, nie im Export). GL-Thread.</summary>
+    public bool ShowLightMarker { get; set; }
 
     /// <summary>Figur fertig aufgebaut (einmalig).</summary>
     public event Action? FigureReady;
@@ -211,7 +213,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
                 {
                     var l = Options.Light.Clone();
                     l.Toon = look > 0; l.ToonStyle = Math.Max(0, look - 1);
-                    var o = new GlSceneOptions { Background = Options.Background, Floor = Options.Floor, Shadow = Options.Shadow, Light = l, Set = Options.Set };
+                    var o = new GlSceneOptions { Background = Options.Background, Floor = Options.Floor, Shadow = Options.Shadow, Light = l, Set = Options.Set,
+                        BackgroundImage = Options.BackgroundImage, BackgroundStretch = Options.BackgroundStretch };
                     looks[look] = _renderer.RenderImage(figs, Camera, o, w, h);
                 }
                 var pose = _renderer.RenderControl(figs, Camera, false, w, h);
@@ -257,8 +260,19 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         if (_renderer == null || _w == 0) return;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var figs = Figure != null ? new[] { Figure } : Array.Empty<Mannequin>();
+        Options.Extras = ShowLightMarker && Figure != null ? LightMarker(Figure) : Array.Empty<(G.MeshGeometry3D, G.Color)>();
         _renderer.DrawToScreen(figs, Camera, Options, _w, _h);
         FrameDrawn?.Invoke(sw.Elapsed.TotalMilliseconds, _chip);
+    }
+
+    private (G.MeshGeometry3D, G.Color)[] LightMarker(Mannequin m)
+    {
+        var from = Options.Light.FromDirection(Camera);
+        var pel = m.PelvisWorld;
+        var center = new G.Point3D(pel.X, Math.Max(0.5, pel.Y), pel.Z);
+        var sun = center + from * 1.05;
+        var glow = G.Color.FromRgb(0xFF, 0xD2, 0x30);
+        return new[] { (MeshFactory.Sphere(sun, 0.06), glow), (MeshFactory.Tube(sun - from * 0.08, center + from * 0.45, 0.009, 0.004), glow) };
     }
 
     // ================================================================= Gesten

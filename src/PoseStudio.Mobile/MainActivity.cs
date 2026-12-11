@@ -5,6 +5,7 @@ using Android.Views;
 using Android.Widget;
 using PoseStudio.Model;
 using PoseStudio.Rendering;
+using PoseStudio.Render;
 using PoseStudio.Swarm;
 using G = PoseStudio.Geometry;
 
@@ -68,6 +69,11 @@ public partial class MainActivity : Activity
             if (saved.Clothes != null) _clothes = saved.Clothes;
             if (saved.Hair != null) _hair = saved.Hair;
             if (saved.HairColor != null) _hairColor = saved.HairColor;
+            if (saved.Light != null) _light = saved.Light;
+            if (saved.Background != null) _bgColor = saved.Background;
+            _floor = saved.Floor; _shadow = saved.Shadow;
+            if (saved.Set != null) _set = saved.Set;
+            _bgImageUri = saved.BackgroundImage; _bgStretch = saved.Stretch;
         }
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -116,7 +122,8 @@ public partial class MainActivity : Activity
         _frame = new AspectFrame(this);
         _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]), StartCamera = saved?.Camera };
         _view.StateChanged += (pose, cam) => { _lastPose = pose; _lastCam = cam; SaveState(); };
-        if (_look > 0) { _view.Options.Light.Toon = true; _view.Options.Light.ToonStyle = _look - 1; }
+        ApplyScene();
+        if (_bgImageUri != null) LoadBackgroundImage();
         _view.Collision = _collisionStart;
         _frame.AddView(_view);
         var viewColumn = _viewColumn = new FrameLayout(this);
@@ -264,7 +271,9 @@ public partial class MainActivity : Activity
         _clothBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
         _hairBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _hairBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
-        outer.AddView(_clothBox); outer.AddView(_hairBox);
+        _sceneBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        _sceneBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
+        outer.AddView(_clothBox); outer.AddView(_hairBox); outer.AddView(_sceneBox);
         var sv = new ScrollView(this);
         sv.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
         sv.AddView(outer);
@@ -370,6 +379,13 @@ public partial class MainActivity : Activity
         public ClothingSettings? Clothes { get; set; }
         public HairSettings? Hair { get; set; }
         public string? HairColor { get; set; }
+        public LightSettings? Light { get; set; }
+        public string? Background { get; set; }
+        public bool Floor { get; set; } = true;
+        public bool Shadow { get; set; } = true;
+        public SetSettings? Set { get; set; }
+        public string? BackgroundImage { get; set; }
+        public ImageStretch Stretch { get; set; } = ImageStretch.UniformToFill;
     }
 
     private PoseData? _savedPose, _lastPose;
@@ -391,7 +407,8 @@ public partial class MainActivity : Activity
         try
         {
             var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Pose = _lastPose, Camera = _lastCam,
-                Clothes = _clothes, Hair = _hair, HairColor = _hairColor };
+                Clothes = _clothes, Hair = _hair, HairColor = _hairColor, Light = _light, Background = _bgColor, Floor = _floor, Shadow = _shadow,
+                Set = _set, BackgroundImage = _bgImageUri, Stretch = _bgStretch };
             GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.Edit()?.PutString("zustand", System.Text.Json.JsonSerializer.Serialize(st))?.Apply();
         }
         catch { }
@@ -435,16 +452,9 @@ public partial class MainActivity : Activity
     private void StepLook()
     {
         _look = (_look + 1) % Looks.Length;
-        int look = _look;
-        _view.QueueEvent(() =>
-        {
-            var l = _view.Options.Light;
-            l.Toon = look > 0;
-            l.ToonStyle = Math.Max(0, look - 1);
-            _view.RequestRender();
-        });
+        ApplyScene();
         UpdateLabels();
-        SaveState();
+        if (_tab == 3) FillScene();   // Konturbreite nur im Cel-Shading
     }
 
     private void StepFormat()
@@ -477,6 +487,7 @@ public partial class MainActivity : Activity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode == PickImage && resultCode == Result.Ok && data?.Data is { } img) { OnImagePicked(img); return; }
         if (requestCode != PickFolder || resultCode != Result.Ok || data?.Data is not { } uri) return;
         try { ContentResolver?.TakePersistableUriPermission(uri, ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission); }
         catch { }

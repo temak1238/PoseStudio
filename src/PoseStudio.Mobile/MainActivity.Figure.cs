@@ -30,7 +30,8 @@ public partial class MainActivity
         _tabPose = MakeButton("Pose", (_, _) => ShowTab(0));
         _tabCloth = MakeButton("Kleidung", (_, _) => ShowTab(1));
         _tabHair = MakeButton("Haare", (_, _) => ShowTab(2));
-        foreach (var b in new[] { _tabPose, _tabCloth, _tabHair })
+        _tabScene = MakeButton("Szene", (_, _) => ShowTab(3));
+        foreach (var b in new[] { _tabPose, _tabCloth, _tabHair, _tabScene })
             row.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
         return row;
     }
@@ -41,12 +42,16 @@ public partial class MainActivity
         _panelInner.Visibility = tab == 0 ? ViewStates.Visible : ViewStates.Gone;
         _clothBox.Visibility = tab == 1 ? ViewStates.Visible : ViewStates.Gone;
         _hairBox.Visibility = tab == 2 ? ViewStates.Visible : ViewStates.Gone;
+        _sceneBox.Visibility = tab == 3 ? ViewStates.Visible : ViewStates.Gone;
+        _tabScene.Background?.SetTint(tab == 3 ? Color.Rgb(0x2B, 0x7B, 0xD6) : Color.Rgb(0x50, 0x55, 0x5E));
         var on = Color.Rgb(0x2B, 0x7B, 0xD6);
         _tabPose.Background?.SetTint(tab == 0 ? on : Color.Rgb(0x50, 0x55, 0x5E));
         _tabCloth.Background?.SetTint(tab == 1 ? on : Color.Rgb(0x50, 0x55, 0x5E));
         _tabHair.Background?.SetTint(tab == 2 ? on : Color.Rgb(0x50, 0x55, 0x5E));
         if (tab == 1) FillClothes();
         if (tab == 2) FillHair();
+        if (tab == 3) FillScene();
+        _view.QueueEvent(() => { _view.ShowLightMarker = tab == 3; _view.RequestRender(); });   // Sonne nur im Reiter Szene
     }
 
     private FigureStyle CurrentStyle => Styles[_style].Style;
@@ -219,14 +224,21 @@ public partial class MainActivity
         dlg!.Show();
     }
 
-    private void Slider(LinearLayout box, string label, double min, double max, Func<double> get, Action<double> set)
+    private void Slider(LinearLayout box, string label, double min, double max, Func<double> get, Action<double> set, bool live = false, double step = 1)
     {
-        var t = Label($"{label}: {get():0}");
+        string Fmt(double v) => step < 1 ? $"{label}: {v:0.0}" : $"{label}: {v:0}";
+        var t = Label(Fmt(get()));
         box.AddView(t);
-        var sb = new SeekBar(this) { Max = (int)(max - min) };
-        sb.Progress = (int)Math.Round(get() - min);
-        sb.ProgressChanged += (_, e) => { if (e.FromUser) t.Text = $"{label}: {min + e.Progress:0}"; };
-        sb.StopTrackingTouch += (_, _) => set(min + sb.Progress);   // erst beim Loslassen (Neuaufbau kostet etwas)
+        var sb = new SeekBar(this) { Max = (int)Math.Round((max - min) / step) };
+        sb.Progress = (int)Math.Round((get() - min) / step);
+        sb.ProgressChanged += (_, e) =>
+        {
+            if (!e.FromUser) return;
+            double v = min + e.Progress * step;
+            t.Text = Fmt(v);
+            if (live) set(v);
+        };
+        sb.StopTrackingTouch += (_, _) => set(min + sb.Progress * step);   // ohne live erst beim Loslassen (Neuaufbau kostet etwas)
         box.AddView(sb);
     }
 }
