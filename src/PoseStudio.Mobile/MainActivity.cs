@@ -88,18 +88,19 @@ public class MainActivity : Activity
         root.AddView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
         // ---- Mitte: Ansicht im Exportformat + Seitenleiste
-        var middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var middle = _middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _frame = new AspectFrame(this);
         _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]) };
         _frame.AddView(_view);
-        var viewColumn = new FrameLayout(this);
+        var viewColumn = _viewColumn = new FrameLayout(this);
         viewColumn.AddView(_frame, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
         _info = new TextView(this) { Text = _status };
         _info.SetTextColor(Color.Argb(0xC0, 0xFF, 0xFF, 0xFF)); _info.TextSize = 12;
         _info.SetPadding(Dp(8), Dp(4), Dp(8), Dp(4));
         viewColumn.AddView(_info, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom | GravityFlags.Left));
-        middle.AddView(viewColumn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1));
-        middle.AddView(BuildPanel(), new LinearLayout.LayoutParams(Dp(250), ViewGroup.LayoutParams.MatchParent));
+        middle.AddView(viewColumn);
+        middle.AddView(BuildPanel());
+        ApplyOrientation();
         root.AddView(middle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1));
 
         _view.FrameDrawn += (ms, chip) =>
@@ -154,33 +155,69 @@ public class MainActivity : Activity
 
     // ================================================================= Seitenleiste
 
+    private LinearLayout _middle = null!, _panelInner = null!, _jointSection = null!, _poseSection = null!;
+    private FrameLayout _viewColumn = null!;
+    private View _panelScroll = null!, _help = null!;
+
+    /// <summary>Querformat: Leiste rechts (untereinander). Hochformat: Leiste unten, Gelenk-Regler links, Pose-Knöpfe rechts.</summary>
+    private void ApplyOrientation()
+    {
+        var dm = Resources!.DisplayMetrics!;
+        bool portrait = dm.HeightPixels > dm.WidthPixels;
+        _middle.Orientation = portrait ? Orientation.Vertical : Orientation.Horizontal;
+        _viewColumn.LayoutParameters = portrait
+            ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1)
+            : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1);
+        _panelScroll.LayoutParameters = portrait
+            ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(270))
+            : new LinearLayout.LayoutParams(Dp(250), ViewGroup.LayoutParams.MatchParent);
+        _panelInner.Orientation = portrait ? Orientation.Horizontal : Orientation.Vertical;
+        _jointSection.LayoutParameters = portrait
+            ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1.7f)
+            : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        var poseLp = portrait
+            ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { LeftMargin = Dp(14) }
+            : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent) { TopMargin = Dp(10) };
+        _poseSection.LayoutParameters = poseLp;
+        _poseSection.Orientation = Orientation.Vertical;
+        _help.Visibility = portrait ? ViewStates.Gone : ViewStates.Visible;
+    }
+
+    public override void OnConfigurationChanged(Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        ApplyOrientation();
+    }
+
     private View BuildPanel()
     {
-        var panel = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var panel = _panelInner = new LinearLayout(this) { Orientation = Orientation.Vertical };
         panel.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
         panel.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
+
+        var joint = _jointSection = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _jointTitle = new TextView(this);
         _jointTitle.SetTextColor(Color.White); _jointTitle.TextSize = 16;
-        panel.AddView(_jointTitle);
+        joint.AddView(_jointTitle);
         _axesBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        panel.AddView(_axesBox);
+        joint.AddView(_axesBox);
         _jointButtons = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _jointButtons.AddView(MakeButton("Zurücksetzen", (_, _) =>
         {
             var id = _joint?.Id; if (id == null) return;
             _view.Change(m => { _view.PushUndo(); m.ResetJoint(m[id]); m.GroundToFloor(); });
         }));
-        panel.AddView(_jointButtons);
+        joint.AddView(_jointButtons);
+        panel.AddView(joint);
 
-        var sep = new View(this); sep.SetBackgroundColor(Color.Argb(0x40, 0xFF, 0xFF, 0xFF));
-        panel.AddView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(1)) { TopMargin = Dp(10), BottomMargin = Dp(6) });
+        var pose = _poseSection = new LinearLayout(this) { Orientation = Orientation.Vertical };
         var poseLabel = new TextView(this) { Text = "Ganze Pose" };
         poseLabel.SetTextColor(Color.LightGray);
-        panel.AddView(poseLabel);
-        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        pose.AddView(poseLabel);
+        var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
         row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); m.Mirror(); m.Update(); m.GroundToFloor(); })));
         row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); m.ResetAll(); m.GroundToFloor(); })));
-        panel.AddView(row);
+        pose.AddView(row);
         var help = new TextView(this)
         {
             Text = "Antippen: Körperteil wählen\nAm Körper ziehen: bewegen (Hand/Fuß folgen dem Finger, Becken verschiebt die Figur)\n" +
@@ -188,9 +225,14 @@ public class MainActivity : Activity
         };
         help.SetTextColor(Color.Argb(0x90, 0xFF, 0xFF, 0xFF)); help.TextSize = 12;
         help.SetPadding(0, Dp(12), 0, 0);
-        panel.AddView(help);
+        _help = help;
+        pose.AddView(help);
+        panel.AddView(pose);
+
         var sv = new ScrollView(this);
+        sv.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
         sv.AddView(panel);
+        _panelScroll = sv;
         ShowJoint(null);
         return sv;
     }

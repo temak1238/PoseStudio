@@ -16,10 +16,13 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
   </PropertyGroup>
 
-  <!-- Laufzeit: Standard Mono; mit -p:PoseStudioCoreClr=true die (in .NET 10 experimentelle) CoreCLR-Laufzeit wie unter Windows.
+  <!-- Laufzeit: CoreCLR wie unter Windows (in .NET 10 für Android noch experimentell, aber auf dem iPlay ein Zieh-Schritt
+       31 ms statt 400–1000 ms mit Mono). Mono nur noch mit -p:PoseStudioMono=true.
        LLVM-Vorabübersetzung (EnableLLVM) rechnete auf dem Tablet falsch (Farben, Kamera, Treffer) – nicht verwenden. -->
-  <PropertyGroup Condition="'$(PoseStudioCoreClr)' == 'true'">
+  <PropertyGroup Condition="'$(PoseStudioMono)' != 'true'">
     <UseMonoRuntime>false</UseMonoRuntime>
+    <!-- Hinweis XA1040 „experimentell“ ist bekannt und gewollt -->
+    <NoWarn>$(NoWarn);XA1040</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup>
