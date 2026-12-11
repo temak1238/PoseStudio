@@ -10,25 +10,42 @@ using G = PoseStudio.Geometry;
 
 namespace PoseStudio.Mobile;
 
-/// <summary>3D-Ansicht der Figur. Zeichnet mit dem OpenGL-ES-Renderer aus PoseStudio.Render. Alle Änderungen an Figur
-/// und Kamera laufen über <see cref="Change"/> im GL-Thread, damit Zeichnen und Ändern sich nicht überschneiden.
-/// Gesten: ein Finger dreht die Kamera, zwei Finger zoomen (Spreizen) und verschieben.</summary>
+/// <summary>Achse eines Gelenks für die Regler (Schnappschuss aus dem GL-Thread).</summary>
+public sealed record AxisUi(string Key, string Label, double Min, double Max, double Value);
+
+/// <summary>Ausgewähltes Gelenk für die Seitenleiste.</summary>
+public sealed record JointUi(string Id, string Name, IReadOnlyList<AxisUi> Axes, bool Limb);
+
+/// <summary>3D-Ansicht der Figur mit dem OpenGL-ES-Renderer. Figur, Kamera und Auswahl gehören dem GL-Thread:
+/// Änderungen laufen über <see cref="Change"/>, Rückmeldungen an die Oberfläche über Ereignisse (im GL-Thread
+/// ausgelöst, der Empfänger wechselt selbst in den UI-Thread).
+/// Gesten: Körperteil antippen = auswählen; am Körper ziehen = Gelenk bewegen (Hand/Fuß per IK, Becken verschiebt die
+/// Figur); ins Leere ziehen = Kamera drehen; zwei Finger = zoomen und verschieben.</summary>
 public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
 {
     private SceneRenderer? _renderer;
     private int _w, _h;
+    private string _chip = "";
+    private readonly PoseDragger _drag;
+    private readonly List<PoseData> _undo = new(), _redo = new();
 
     public Mannequin? Figure { get; private set; }
     public OrbitCamera Camera { get; } = new();
     public GlSceneOptions Options { get; } = new() { Background = G.Color.FromRgb(0xEE, 0xEE, 0xEE) };
-    /// <summary>Wird im GL-Thread aufgerufen, sobald die Figur bereit ist (einmalig).</summary>
-    public event Action? FigureReady;
-    /// <summary>Zeit des letzten Bildes in ms und Name des Grafikchips (für die Anzeige).</summary>
-    public event Action<double, string>? FrameDrawn;
     public Func<Mannequin>? CreateFigure { get; set; }
+
+    /// <summary>Figur fertig aufgebaut (einmalig).</summary>
+    public event Action? FigureReady;
+    /// <summary>Zeit des letzten Bildes in ms und Name des Grafikchips.</summary>
+    public event Action<double, string>? FrameDrawn;
+    /// <summary>Auswahl oder Werte des gewählten Gelenks haben sich geändert (null = nichts gewählt).</summary>
+    public event Action<JointUi?>? SelectionChanged;
+    /// <summary>Rückgängig/Wiederholen möglich.</summary>
+    public event Action<bool, bool>? UndoChanged;
 
     public FigureView(Context context) : base(context)
     {
+        _drag = new PoseDragger { Camera = Camera };
         SetEGLContextClientVersion(3);
         SetEGLConfigChooser(8, 8, 8, 8, 24, 0);
         PreserveEGLContextOnPause = true;
@@ -37,12 +54,13 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     }
 
     /// <summary>Änderung im GL-Thread ausführen und neu zeichnen.</summary>
-    public void Change(Action<Mannequin> action)
+    public void Change(Action<Mannequin> action, bool notify = true)
     {
         QueueEvent(() =>
         {
             if (Figure == null) return;
             action(Figure);
+            if (notify) NotifySelection();
             RequestRender();
         });
     }
@@ -57,6 +75,83 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         double aspect = _w > 0 && _h > 0 ? (double)_w / _h : 1;
         double need = (top - bottom) * 0.6 / Math.Tan(fov / 2) / Math.Min(1, aspect);
         Camera.Distance = Math.Clamp(need, OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
+    }
+
+    // ================================================================= Rückgängig (GL-Thread)
+
+    /// <summary>Aktuelle Pose für „Rückgängig“ merken (vor einer Änderung aufrufen, im GL-Thread).</summary>
+    public void PushUndo()
+    {
+        if (Figure == null) return;
+        _undo.Add(Figure.GetPose());
+        if (_undo.Count > 60) _undo.RemoveAt(0);
+        _redo.Clear();
+        UndoChanged?.Invoke(true, false);
+    }
+
+    public void Undo() => Change(m =>
+    {
+        if (_undo.Count == 0) return;
+        _redo.Add(m.GetPose());
+        var p = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
+        m.SetPose(p);
+        UndoChanged?.Invoke(_undo.Count > 0, true);
+    });
+
+    public void Redo() => Change(m =>
+    {
+        if (_redo.Count == 0) return;
+        _undo.Add(m.GetPose());
+        var p = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
+        m.SetPose(p);
+        UndoChanged?.Invoke(true, _redo.Count > 0);
+    });
+
+    /// <summary>Werte des gewählten Gelenks an die Oberfläche melden (GL-Thread).</summary>
+    public void NotifySelection()
+    {
+        var j = Figure?.Selected;
+        if (j == null) { SelectionChanged?.Invoke(null); return; }
+        var axes = new List<AxisUi>();
+        if (j.Bend != null) axes.Add(new AxisUi("bend", j.Bend.Label, j.Bend.Min, j.Bend.Max, j.BendValue));
+        if (j.Side != null) axes.Add(new AxisUi("side", j.Side.Label, j.Side.Min, j.Side.Max, j.SideValue));
+        if (j.Twist != null) axes.Add(new AxisUi("twist", j.Twist.Label, j.Twist.Min, j.Twist.Max, j.TwistValue));
+        SelectionChanged?.Invoke(new JointUi(j.Id, j.Name, axes, Figure!.IsLimbJoint(j)));
+    }
+
+    // ================================================================= Export (GL-Thread)
+
+    /// <summary>Bilder der Tablet-Vorlage rendern (Init in allen Darstellungen, ControlNet, Maske, Horizont).
+    /// Die Kamera zeigt genau den sichtbaren Ausschnitt, das Format kommt vom Seitenverhältnis der Ansicht.</summary>
+    public void RenderTemplate(int w, int h, Action<TemplateImages?, Exception?> done)
+    {
+        QueueEvent(() =>
+        {
+            try
+            {
+                if (Figure == null || _renderer == null) throw new InvalidOperationException("Figur noch nicht bereit.");
+                var figs = new[] { Figure };
+                var sel = Figure.Selected; bool propSel = Figure.PropSelected;
+                Figure.Select(null); Figure.SelectProp(false);   // keine orangefarbene Hervorhebung im Bild
+                var looks = new byte[4][];
+                for (int look = 0; look < 4; look++)
+                {
+                    var l = Options.Light.Clone();
+                    l.Toon = look > 0; l.ToonStyle = Math.Max(0, look - 1);
+                    var o = new GlSceneOptions { Background = Options.Background, Floor = Options.Floor, Shadow = Options.Shadow, Light = l, Set = Options.Set };
+                    looks[look] = _renderer.RenderImage(figs, Camera, o, w, h);
+                }
+                var pose = _renderer.RenderControl(figs, Camera, false, w, h);
+                var regions = _renderer.RenderControl(figs, Camera, true, w, h);
+                var mask = _renderer.RenderMask(figs, Camera, Options.Light, w, h);
+                Figure.Select(sel); Figure.SelectProp(propSel);
+                double elev = Math.Asin(Math.Clamp(Camera.LookDirection.Y, -1, 1)) * 180 / Math.PI;
+                double horizon = PoseStudio.Swarm.NoiseMixer.HorizonRow(h, elev, Camera.VerticalFov) / h;
+                RequestRender();
+                done(new TemplateImages(w, h, looks, pose, regions, mask, horizon), null);
+            }
+            catch (Exception ex) { done(null, ex); }
+        });
     }
 
     // ================================================================= GL-Thread
@@ -74,12 +169,12 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
             FigureReady?.Invoke();
         }
     }
-    private string _chip = "";
 
     public void OnSurfaceChanged(IGL10? gl, int width, int height)
     {
         bool first = _w == 0;
         _w = width; _h = height;
+        _drag.Width = width; _drag.Height = height;
         if (first && Figure != null) FitCamera(Figure);
     }
 
@@ -92,10 +187,19 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         FrameDrawn?.Invoke(sw.Elapsed.TotalMilliseconds, _chip);
     }
 
-    // ================================================================= Gesten (UI-Thread → GL-Thread)
+    // ================================================================= Gesten
 
-    private float _lastX, _lastY, _lastSpan;
+    private enum Mode { None, Orbit, Joint, Figure }
+    // GL-Thread-Zustand einer Geste
+    private Mode _mode;
+    private Joint? _pressJoint;
+    private bool _dragStarted;
+    private G.Vector3D? _ikRel;
+    private G.Point3D? _ground;
+    // UI-Thread-Zustand
+    private float _downX, _downY, _lastX, _lastY, _lastSpan;
     private int _lastCount;
+    private bool _beyondSlop, _multi;
 
     public override bool OnTouchEvent(MotionEvent? e)
     {
@@ -105,34 +209,109 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         for (int i = 0; i < n; i++) { x += e.GetX(i); y += e.GetY(i); }
         x /= n; y /= n;
         float span = n >= 2 ? MathF.Sqrt(MathF.Pow(e.GetX(0) - e.GetX(1), 2) + MathF.Pow(e.GetY(0) - e.GetY(1), 2)) : 0;
-
         var action = e.ActionMasked;
-        if (action == MotionEventActions.Move && n == _lastCount)
+        float slop = 10 * (Resources?.DisplayMetrics?.Density ?? 1);
+
+        switch (action)
         {
-            float dx = x - _lastX, dy = y - _lastY;
-            float spanNow = span, spanBefore = _lastSpan;
-            QueueEvent(() =>
+            case MotionEventActions.Down:
+                _downX = x; _downY = y; _beyondSlop = false; _multi = false;
+                float px = x, py = y;
+                QueueEvent(() => GestureDown(px, py));
+                break;
+            case MotionEventActions.PointerDown:
+                _multi = true;
+                QueueEvent(() => _mode = Mode.None);       // zweiter Finger: Gelenk/Drehen abbrechen
+                break;
+            case MotionEventActions.Move when n == _lastCount:
             {
+                float dx = x - _lastX, dy = y - _lastY, sNow = span, sBefore = _lastSpan, cx = x, cy = y;
                 if (n == 1)
                 {
-                    Camera.Yaw -= dx * 0.25;
-                    Camera.Pitch = Math.Clamp(Camera.Pitch + dy * 0.25, -85, 85);
+                    if (!_beyondSlop && MathF.Abs(x - _downX) + MathF.Abs(y - _downY) > slop) _beyondSlop = true;
+                    if (_beyondSlop) QueueEvent(() => GestureMove(dx, dy, cx, cy));
                 }
                 else
-                {
-                    if (spanBefore > 10 && spanNow > 10)
-                        Camera.Distance = Math.Clamp(Camera.Distance * spanBefore / spanNow, OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
-                    // Verschieben: Pixel → Meter in Blickpunktentfernung
-                    double perPx = 2 * Camera.Distance * Math.Tan(Camera.VerticalFov * Math.PI / 360) / Math.Max(1, _h);
-                    Camera.Target = Camera.Target - Camera.Right * (dx * perPx) + Camera.Up * (dy * perPx);
-                }
-                RequestRender();
-            });
+                    QueueEvent(() =>
+                    {
+                        if (sBefore > 10 && sNow > 10)
+                            Camera.Distance = Math.Clamp(Camera.Distance * sBefore / sNow, OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
+                        double perPx = 2 * Camera.Distance * Math.Tan(Camera.VerticalFov * Math.PI / 360) / Math.Max(1, _h);
+                        Camera.Target = Camera.Target - Camera.Right * (dx * perPx) + Camera.Up * (dy * perPx);
+                        RequestRender();
+                    });
+                break;
+            }
+            case MotionEventActions.Up:
+                bool tap = !_beyondSlop && !_multi;
+                QueueEvent(() => GestureUp(tap));
+                break;
+            case MotionEventActions.Cancel:
+                QueueEvent(() => _mode = Mode.None);
+                break;
         }
         _lastX = x; _lastY = y; _lastSpan = span;
-        // Beim Anheben eines Fingers zählt der Zeiger in diesem Ereignis noch mit
-        _lastCount = action is MotionEventActions.PointerUp ? n - 1 : action is MotionEventActions.Up or MotionEventActions.Cancel ? 0 : n;
-        if (action is MotionEventActions.PointerUp or MotionEventActions.PointerDown) _lastCount = -1; // nächste Bewegung nur Startpunkt
+        _lastCount = action is MotionEventActions.PointerUp or MotionEventActions.PointerDown ? -1   // nächste Bewegung nur Startpunkt
+            : action is MotionEventActions.Up or MotionEventActions.Cancel ? 0 : n;
+        if (action == MotionEventActions.Up) _lastCount = 0;
         return true;
     }
+
+    private void GestureDown(float x, float y)
+    {
+        _dragStarted = false; _ikRel = null; _ground = null; _pressJoint = null;
+        if (Figure == null) { _mode = Mode.Orbit; return; }
+        var hit = _drag.Pick(new[] { Figure }, x, y);
+        if (hit == null || hit.IsProp || hit.Joint == null) { _mode = Mode.Orbit; return; }
+        _pressJoint = hit.Joint;
+        _mode = hit.Joint.Id == "pelvis" ? Mode.Figure : Mode.Joint;
+        if (_mode == Mode.Figure) _ground = _drag.GroundHit(x, y);
+    }
+
+    private void GestureMove(float dx, float dy, float x, float y)
+    {
+        var m = Figure;
+        switch (_mode)
+        {
+            case Mode.Orbit:
+                Camera.Yaw -= dx * 0.25;
+                Camera.Pitch = Math.Clamp(Camera.Pitch + dy * 0.25, -85, 85);
+                break;
+            case Mode.Joint when m != null && _pressJoint is { } j:
+                if (!_dragStarted)
+                {
+                    _dragStarted = true;
+                    PushUndo();
+                    if (!ReferenceEquals(m.Selected, j)) m.Select(j);
+                }
+                if (PoseDragger.IsLimbEnd(j) && !m.HandHoldsProp(j)) _drag.DragLimbEnd(m, j, dx, dy, ref _ikRel);
+                else _drag.FollowPointer(m, j, dx, dy);
+                m.Update();
+                m.GroundToFloor();
+                NotifySelection();
+                break;
+            case Mode.Figure when m != null:
+                if (!_dragStarted) { _dragStarted = true; PushUndo(); }
+                _drag.DragFigure(m, x, y, ref _ground);
+                m.Update();
+                break;
+            default:
+                return;
+        }
+        RequestRender();
+    }
+
+    private void GestureUp(bool tap)
+    {
+        if (tap && Figure != null)
+        {
+            Figure.Select(_pressJoint);   // Körperteil antippen = auswählen, ins Leere = Auswahl aufheben
+            NotifySelection();
+            RequestRender();
+        }
+        _mode = Mode.None;
+    }
 }
+
+/// <summary>Gerenderte Bilder einer Tablet-Vorlage (RGBA, Zeile 0 oben).</summary>
+public sealed record TemplateImages(int W, int H, byte[][] Looks, byte[] Pose, byte[] Regions, byte[] Mask, double Horizon);

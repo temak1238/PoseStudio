@@ -1,19 +1,23 @@
+using Android.Content;
 using Android.Graphics;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
 using PoseStudio.Model;
 using PoseStudio.Rendering;
+using PoseStudio.Swarm;
 using G = PoseStudio.Geometry;
 
 namespace PoseStudio.Mobile;
 
-/// <summary>Erste Ausbaustufe der Tablet-App: Figur ansehen, Kamera per Gesten, Posenvorlagen, Figurenstil und
-/// Darstellung (normal, Cel-Shading, 2D, Strichzeichnung). Das Posieren einzelner Gelenke folgt in Stufe 3.</summary>
+/// <summary>Pose Studio Posieren: Figur posieren (antippen, ziehen, Regler), Vorlagen, Figurenstil, Darstellung und
+/// Format; „Speichern“ legt eine Tablet-Vorlage für die Swarm-App ab.</summary>
 [Activity(Label = "@string/app_name", MainLauncher = true, ScreenOrientation = Android.Content.PM.ScreenOrientation.Unspecified,
     ConfigurationChanges = Android.Content.PM.ConfigChanges.Orientation | Android.Content.PM.ConfigChanges.ScreenSize | Android.Content.PM.ConfigChanges.ScreenLayout)]
 public class MainActivity : Activity
 {
+    private const int PickFolder = 41;
+
     private static readonly (FigureStyle Style, string? Face, string Name)[] Styles =
     {
         (FigureStyle.RealFemale, FaceKinds.Real, "Realistisch w"),
@@ -26,13 +30,23 @@ public class MainActivity : Activity
         (FigureStyle.Mannequin, null, "Gliederpuppe"),
     };
     private static readonly string[] Looks = { "Normal", "Cel-Shading", "2D flach", "Strichzeichnung" };
+    private static readonly (string Name, double Aspect)[] Formats =
+    {
+        ("2:3 hoch", 2.0 / 3), ("3:4 hoch", 3.0 / 4), ("9:16 hoch", 9.0 / 16), ("1:1", 1), ("4:3 quer", 4.0 / 3), ("3:2 quer", 3.0 / 2), ("16:9 quer", 16.0 / 9),
+    };
 
     private FigureView _view = null!;
-    private TextView _poseName = null!, _info = null!;
-    private Button _styleBtn = null!, _lookBtn = null!;
+    private AspectFrame _frame = null!;
+    private TextView _poseName = null!, _info = null!, _jointTitle = null!;
+    private Button _styleBtn = null!, _lookBtn = null!, _formatBtn = null!, _undoBtn = null!, _redoBtn = null!;
+    private LinearLayout _axesBox = null!, _jointButtons = null!;
     private IReadOnlyList<PosePreset> _poses = Array.Empty<PosePreset>();
-    private int _pose, _style, _look;
+    private int _pose, _style, _look, _format;
     private long _lastInfo;
+    private string _status = "Figur wird geladen …";
+    private JointUi? _joint;
+    private bool _updatingSliders;
+    private bool _saveAfterPick;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -40,44 +54,185 @@ public class MainActivity : Activity
         _poses = Presets.All;
         _pose = Math.Max(0, _poses.ToList().FindIndex(p => p.Name == "Neutral stehen (A-Pose)"));
 
-        var root = new FrameLayout(this);
-        _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]) };
-        root.AddView(_view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        root.SetBackgroundColor(Color.Rgb(0x2A, 0x30, 0x3A));
 
-        // Leiste oben
+        // ---- Kopfleiste (waagrecht verschiebbar, falls zu schmal)
         var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        bar.SetBackgroundColor(Color.Argb(0xD8, 0x1E, 0x26, 0x33));
-        bar.SetPadding(Dp(8), Dp(6), Dp(8), Dp(6));
         bar.SetGravity(GravityFlags.CenterVertical);
+        bar.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
         bar.AddView(MakeButton("◀", (_, _) => StepPose(-1)));
         _poseName = new TextView(this) { Gravity = GravityFlags.Center };
-        _poseName.SetTextColor(Color.White); _poseName.TextSize = 16;
+        _poseName.SetTextColor(Color.White); _poseName.TextSize = 15;
         _poseName.SetSingleLine(true); _poseName.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
-        bar.AddView(_poseName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+        bar.AddView(_poseName, new LinearLayout.LayoutParams(Dp(220), ViewGroup.LayoutParams.WrapContent));
         bar.AddView(MakeButton("▶", (_, _) => StepPose(1)));
-        _styleBtn = MakeButton("", (_, _) => StepStyle());
-        bar.AddView(_styleBtn);
-        _lookBtn = MakeButton("", (_, _) => StepLook());
-        bar.AddView(_lookBtn);
-        bar.AddView(MakeButton("Ansicht", (_, _) => _view.QueueEvent(() => { if (_view.Figure != null) { _view.Camera.Yaw = 0; _view.Camera.Pitch = 5; _view.FitCamera(_view.Figure); } _view.RequestRender(); })));
-        root.AddView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top));
+        _undoBtn = MakeButton("↶", (_, _) => _view.Undo()); _undoBtn.Enabled = false; bar.AddView(_undoBtn);
+        _redoBtn = MakeButton("↷", (_, _) => _view.Redo()); _redoBtn.Enabled = false; bar.AddView(_redoBtn);
+        _styleBtn = MakeButton("", (_, _) => StepStyle()); bar.AddView(_styleBtn);
+        _lookBtn = MakeButton("", (_, _) => StepLook()); bar.AddView(_lookBtn);
+        _formatBtn = MakeButton("", (_, _) => StepFormat()); bar.AddView(_formatBtn);
+        bar.AddView(MakeButton("Ansicht", (_, _) => _view.QueueEvent(() =>
+        {
+            if (_view.Figure != null) { _view.Camera.Yaw = 0; _view.Camera.Pitch = 5; _view.FitCamera(_view.Figure); }
+            _view.RequestRender();
+        })));
+        bar.AddView(MakeButton("Speichern", (_, _) => Save()));
+        bar.AddView(MakeButton("Ordner …", (_, _) => { _saveAfterPick = false; ChooseFolder(); }));
+        var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
+        scroll.SetBackgroundColor(Color.Rgb(0x1E, 0x26, 0x33));
+        scroll.AddView(bar);
+        root.AddView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-        // Anzeige unten links: Zeit je Bild und Grafikchip
-        _info = new TextView(this) { Text = "Figur wird geladen …" };
-        _info.SetTextColor(Color.Argb(0xB0, 0x30, 0x30, 0x30)); _info.TextSize = 12;
-        _info.SetPadding(Dp(10), Dp(6), Dp(10), Dp(8));
-        root.AddView(_info, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom | GravityFlags.Left));
+        // ---- Mitte: Ansicht im Exportformat + Seitenleiste
+        var middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _frame = new AspectFrame(this);
+        _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]) };
+        _frame.AddView(_view);
+        var viewColumn = new FrameLayout(this);
+        viewColumn.AddView(_frame, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        _info = new TextView(this) { Text = _status };
+        _info.SetTextColor(Color.Argb(0xC0, 0xFF, 0xFF, 0xFF)); _info.TextSize = 12;
+        _info.SetPadding(Dp(8), Dp(4), Dp(8), Dp(4));
+        viewColumn.AddView(_info, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom | GravityFlags.Left));
+        middle.AddView(viewColumn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1));
+        middle.AddView(BuildPanel(), new LinearLayout.LayoutParams(Dp(250), ViewGroup.LayoutParams.MatchParent));
+        root.AddView(middle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1));
 
         _view.FrameDrawn += (ms, chip) =>
         {
             long now = System.Environment.TickCount64;
-            if (now - _lastInfo < 300) return;
+            if (now - _lastInfo < 400) return;
             _lastInfo = now;
-            RunOnUiThread(() => _info.Text = $"{chip} · {ms:F1} ms je Bild · Version {PackageManager?.GetPackageInfo(PackageName!, 0)?.VersionName}");
+            RunOnUiThread(() => _info.Text = $"{_status}   ·   {chip}, {ms:F1} ms");
         };
+        _view.FigureReady += () => { _status = "Körperteil antippen oder ziehen"; _view.NotifySelection(); };
+        _view.SelectionChanged += j => RunOnUiThread(() => ShowJoint(j));
+        _view.UndoChanged += (u, r) => RunOnUiThread(() => { _undoBtn.Enabled = u; _redoBtn.Enabled = r; });
         SetContentView(root);
+        _frame.Aspect = Formats[_format].Aspect;
         UpdateLabels();
     }
+
+    // ================================================================= Seitenleiste
+
+    private View BuildPanel()
+    {
+        var panel = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        panel.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
+        panel.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
+        _jointTitle = new TextView(this);
+        _jointTitle.SetTextColor(Color.White); _jointTitle.TextSize = 16;
+        panel.AddView(_jointTitle);
+        _axesBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        panel.AddView(_axesBox);
+        _jointButtons = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _jointButtons.AddView(MakeButton("Zurücksetzen", (_, _) =>
+        {
+            var id = _joint?.Id; if (id == null) return;
+            _view.Change(m => { _view.PushUndo(); m.ResetJoint(m[id]); m.GroundToFloor(); });
+        }));
+        panel.AddView(_jointButtons);
+
+        var sep = new View(this); sep.SetBackgroundColor(Color.Argb(0x40, 0xFF, 0xFF, 0xFF));
+        panel.AddView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(1)) { TopMargin = Dp(10), BottomMargin = Dp(6) });
+        var poseLabel = new TextView(this) { Text = "Ganze Pose" };
+        poseLabel.SetTextColor(Color.LightGray);
+        panel.AddView(poseLabel);
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); m.Mirror(); m.Update(); m.GroundToFloor(); })));
+        row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); m.ResetAll(); m.GroundToFloor(); })));
+        panel.AddView(row);
+        var help = new TextView(this)
+        {
+            Text = "Antippen: Körperteil wählen\nAm Körper ziehen: bewegen (Hand/Fuß folgen dem Finger, Becken verschiebt die Figur)\n" +
+                   "Ins Leere ziehen: Kamera drehen\nZwei Finger: zoomen und verschieben"
+        };
+        help.SetTextColor(Color.Argb(0x90, 0xFF, 0xFF, 0xFF)); help.TextSize = 12;
+        help.SetPadding(0, Dp(12), 0, 0);
+        panel.AddView(help);
+        var sv = new ScrollView(this);
+        sv.AddView(panel);
+        ShowJoint(null);
+        return sv;
+    }
+
+    private void ShowJoint(JointUi? j)
+    {
+        bool same = j != null && _joint != null && j.Id == _joint.Id;
+        _joint = j;
+        if (j == null)
+        {
+            _jointTitle.Text = "Kein Körperteil gewählt";
+            _axesBox.RemoveAllViews();
+            _jointButtons.Visibility = ViewStates.Gone;
+            return;
+        }
+        _jointTitle.Text = j.Name;
+        _jointButtons.Visibility = ViewStates.Visible;
+        if (same && _axesBox.ChildCount > 0)
+        {
+            // Nur Werte nachführen (beim Ziehen)
+            _updatingSliders = true;
+            int k = 0;
+            foreach (var a in j.Axes)
+            {
+                if (_axesBox.FindViewWithTag(a.Key) is SeekBar sb) sb.Progress = (int)Math.Round((a.Value - a.Min) * 2);
+                if (_axesBox.FindViewWithTag(a.Key + "_v") is TextView tv) tv.Text = $"{a.Label}: {a.Value:0.#}°";
+                k++;
+            }
+            _updatingSliders = false;
+            return;
+        }
+        _axesBox.RemoveAllViews();
+        foreach (var a in j.Axes)
+        {
+            var label = new TextView(this) { Text = $"{a.Label}: {a.Value:0.#}°", Tag = a.Key + "_v" };
+            label.SetTextColor(Color.LightGray);
+            label.SetPadding(0, Dp(8), 0, 0);
+            _axesBox.AddView(label);
+            var sb = new SeekBar(this) { Max = (int)Math.Round((a.Max - a.Min) * 2), Tag = a.Key };
+            sb.Progress = (int)Math.Round((a.Value - a.Min) * 2);
+            var axis = a;
+            sb.StartTrackingTouch += (_, _) => _view.QueueEvent(_view.PushUndo);
+            sb.ProgressChanged += (_, e) =>
+            {
+                if (_updatingSliders || !e.FromUser || _joint == null) return;
+                double v = axis.Min + e.Progress / 2.0;
+                label.Text = $"{axis.Label}: {v:0.#}°";
+                string id = _joint.Id;
+                _view.Change(m =>
+                {
+                    var jj = m[id];
+                    if (axis.Key == "bend") jj.BendValue = v; else if (axis.Key == "side") jj.SideValue = v; else jj.TwistValue = v;
+                    m.Update(); m.GroundToFloor();
+                }, notify: false);
+            };
+            _axesBox.AddView(sb);
+        }
+        if (j.Limb)
+        {
+            // Ellbogen/Knie um die Achse Schulter–Hand bzw. Hüfte–Fuß schwenken (Hand/Fuß bleiben stehen)
+            var label = new TextView(this) { Text = "Schwenken (Ellbogen/Knie)" };
+            label.SetTextColor(Color.LightGray); label.SetPadding(0, Dp(8), 0, 0);
+            _axesBox.AddView(label);
+            var sb = new SeekBar(this) { Max = 180 };
+            sb.Progress = 90;
+            int last = 90;
+            sb.StartTrackingTouch += (_, _) => { last = 90; _view.QueueEvent(_view.PushUndo); };
+            sb.StopTrackingTouch += (_, _) => { _updatingSliders = true; sb.Progress = 90; _updatingSliders = false; };
+            sb.ProgressChanged += (_, e) =>
+            {
+                if (_updatingSliders || !e.FromUser || _joint == null) return;
+                int d = e.Progress - last; last = e.Progress;
+                string id = _joint.Id;
+                _view.Change(m => { m.SwivelLimb(m[id], d); m.Update(); m.GroundToFloor(); });
+            };
+            _axesBox.AddView(sb);
+        }
+    }
+
+    // ================================================================= Kopfleiste
 
     private Mannequin BuildFigure((FigureStyle Style, string? Face, string Name) s)
     {
@@ -100,7 +255,7 @@ public class MainActivity : Activity
     {
         _pose = (_pose + d + _poses.Count) % _poses.Count;
         var preset = _poses[_pose];
-        _view.Change(m => { m.SetPose(preset.ToPose()); m.GroundToFloor(); });
+        _view.Change(m => { _view.PushUndo(); m.SetPose(preset.ToPose()); m.GroundToFloor(); });
         UpdateLabels();
     }
 
@@ -108,14 +263,15 @@ public class MainActivity : Activity
     {
         _style = (_style + 1) % Styles.Length;
         var s = Styles[_style];
-        _info.Text = "Figur wird geladen …";
         _view.Change(m =>
         {
             var pose = m.GetPose();
+            var sel = m.Selected?.Id;
             m.SetFace(s.Face ?? FaceKinds.Real);
             m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, new Proportions { HeightCm = s.Style.IsFemale() ? 168 : 180 });
             ApplyColors(m, s.Style);
             m.SetPose(pose);
+            m.Select(sel != null && m.Joints.Any(j => j.Id == sel) ? m[sel] : null);
             m.GroundToFloor();
         });
         UpdateLabels();
@@ -135,20 +291,81 @@ public class MainActivity : Activity
         UpdateLabels();
     }
 
+    private void StepFormat()
+    {
+        _format = (_format + 1) % Formats.Length;
+        _frame.Aspect = Formats[_format].Aspect;
+        UpdateLabels();
+    }
+
     private void UpdateLabels()
     {
         var p = _poses[_pose];
         _poseName.Text = $"{p.Name}  ({_pose + 1}/{_poses.Count})";
         _styleBtn.Text = Styles[_style].Name;
         _lookBtn.Text = Looks[_look];
+        _formatBtn.Text = Formats[_format].Name;
     }
+
+    // ================================================================= Speichern
+
+    private void ChooseFolder()
+    {
+        var intent = new Intent(Intent.ActionOpenDocumentTree);
+        intent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission | ActivityFlags.GrantPersistableUriPermission);
+        StartActivityForResult(intent, PickFolder);
+        Toast.MakeText(this, "Den Ordner wählen, den auch „Pose Studio Swarm“ als Vorlagen-Ordner nutzt.", ToastLength.Long)?.Show();
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode != PickFolder || resultCode != Result.Ok || data?.Data is not { } uri) return;
+        try { ContentResolver?.TakePersistableUriPermission(uri, ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission); }
+        catch { }
+        TemplateStore.SetFolder(this, uri.ToString()!);
+        Toast.MakeText(this, "Vorlagen-Ordner: " + TemplateStore.FolderLabel(this, uri.ToString()!), ToastLength.Short)?.Show();
+        if (_saveAfterPick) { _saveAfterPick = false; Save(); }
+    }
+
+    private void Save()
+    {
+        var folder = TemplateStore.Folder(this);
+        if (folder == null) { _saveAfterPick = true; ChooseFolder(); return; }
+        var (w, h) = new SwarmSettings { SideLength = 1280 }.SizeFor(Formats[_format].Aspect);
+        string name = _poses[_pose].Name;
+        _status = "Vorlage wird gespeichert …";
+        _info.Text = _status;
+        _view.RenderTemplate(w, h, (img, ex) =>
+        {
+            if (img == null) { RunOnUiThread(() => Done("Speichern fehlgeschlagen: " + ex?.Message)); return; }
+            Task.Run(() =>
+            {
+                try
+                {
+                    var dir = TemplateStore.Save(this, folder, name, img);
+                    RunOnUiThread(() => Done($"Gespeichert: {dir} ({w}×{h})"));
+                }
+                catch (Exception e2) { RunOnUiThread(() => Done("Speichern fehlgeschlagen: " + e2.Message)); }
+            });
+        });
+    }
+
+    private void Done(string msg)
+    {
+        _status = msg;
+        _info.Text = msg;
+        Toast.MakeText(this, msg, ToastLength.Long)?.Show();
+    }
+
+    // ================================================================= Hilfen
 
     private Button MakeButton(string text, EventHandler click)
     {
         var b = new Button(this) { Text = text };
         b.SetAllCaps(false);
-        b.TextSize = 15;
-        b.SetMinWidth(Dp(56));
+        b.TextSize = 14;
+        b.SetMinWidth(Dp(48));
         b.Click += click;
         return b;
     }

@@ -161,6 +161,24 @@ internal static class GlCompareTest
             int diff = 0;
             for (int i = 0; i < mask.Length; i++) if (Math.Abs(mask[i] - wmask[i]) > 128) diff++;
             log.AppendLine($"Maske: {diff * 100.0 / mask.Length:F2} % der Pixel weichen ab (Figur {mask.Count(v => v > 128) * 100.0 / mask.Length:F1} % des Bildes)");
+
+            // Treffer: Mitte zwischen zwei Gelenken antippen → erwartetes Gelenk (Kleidung trifft das Gelenk darunter)
+            var drag = new PoseDragger { Camera = cam, Width = W, Height = H };
+            var sb = new System.Text.StringBuilder("Treffer:");
+            int bad = 0;
+            foreach (var (a, bj, want) in new[] { ("knee_l", "ankle_l", "knee_l"), ("hip_r", "knee_r", "hip_r"), ("elbow_l", "wrist_l", "elbow_l"), ("neck", "head", "neck|head"), ("spine", "chest", "spine") })
+            {
+                if (!m.Joints.Any(j => j.Id == a) || !m.Joints.Any(j => j.Id == bj)) continue;
+                var pa = m[a].World.Transform(new PoseStudio.Geometry.Point3D(0, 0, 0));
+                var pb = m[bj].World.Transform(new PoseStudio.Geometry.Point3D(0, 0, 0));
+                var sp = drag.ToScreen(new PoseStudio.Geometry.Point3D((pa.X + pb.X) / 2, (pa.Y + pb.Y) / 2, (pa.Z + pb.Z) / 2));
+                var sw2 = System.Diagnostics.Stopwatch.StartNew();
+                var hit = drag.Pick(figs, sp.X, sp.Y);
+                string got = hit?.Joint?.Id ?? "nichts";
+                if (!want.Split('|').Contains(got)) bad++;
+                sb.Append($" {want}→{got} ({sw2.ElapsedMilliseconds} ms)");
+            }
+            log.AppendLine(sb + (bad > 0 ? " FEHLER" : " OK"));
         }
         var rtb = new RenderTargetBitmap(2 * W, rows * H, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(dv);
