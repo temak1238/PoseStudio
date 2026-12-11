@@ -6,7 +6,18 @@ using G = PoseStudio.Geometry;
 
 namespace PoseStudio.Render;
 
-/// <summary>Einstellungen eines Bildes (wie SceneOptions im Windows-Programm, ohne Kulissen).</summary>
+/// <summary>Wie ein Hintergrundbild in das Bild eingepasst wird (wie WPF-Stretch).</summary>
+public enum ImageStretch { None, Fill, Uniform, UniformToFill }
+
+/// <summary>Bild im Speicher (RGBA, Zeile 0 oben), z. B. Hintergrundbild.</summary>
+public sealed class GlImage
+{
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    public required byte[] Rgba { get; init; }
+}
+
+/// <summary>Einstellungen eines Bildes (wie SceneOptions im Windows-Programm).</summary>
 public sealed class GlSceneOptions
 {
     public G.Color Background { get; set; } = G.Color.FromRgb(0xEE, 0xEE, 0xEE);
@@ -15,26 +26,36 @@ public sealed class GlSceneOptions
     public bool Floor { get; set; } = true;
     public bool Shadow { get; set; } = true;
     public LightSettings Light { get; set; } = new();
-    /// <summary>Durchsichtiger Hintergrund (PNG).</summary>
+    /// <summary>3D-Kulisse (Studio, Landschaft, Raum, Straße).</summary>
+    public SetSettings Set { get; set; } = new();
+    /// <summary>Durchsichtiger Hintergrund (PNG): kein Himmel, keine Hintergrundfarbe.</summary>
     public bool Transparent { get; set; }
+    public GlImage? BackgroundImage { get; set; }
+    public ImageStretch BackgroundStretch { get; set; } = ImageStretch.UniformToFill;
     /// <summary>Mehrfachabtastung gegen Treppenkanten (0 = aus).</summary>
     public int Samples { get; set; } = 4;
 }
 
 /// <summary>Zeichnet Figuren aus dem Kern mit OpenGL ES 3.0: je Pixel beleuchtet, Eigen- und Bodenschatten über eine
-/// Schattenkarte aus Sicht des Hauptlichts, Cel-Shading/2D/Strichzeichnung mit Konturen. Läuft unter Android und – über
-/// ANGLE – unter Windows. Netze werden nur bei Änderung neu hochgeladen (Änderungszähler der Kern-Netze).</summary>
+/// Schattenkarte aus Sicht des Hauptlichts, Cel-Shading/2D/Strichzeichnung mit Konturen, Kulissen, Himmel und
+/// Hintergrundbild, dazu ControlNet-Bilder und Figurmasken. Läuft unter Android und – über ANGLE – unter Windows.
+/// Netze werden nur bei Änderung neu hochgeladen (Änderungszähler der Kern-Netze).</summary>
 public sealed unsafe class SceneRenderer : IDisposable
 {
     private const int ShadowRes = 2048;
     private readonly GL _gl;
-    private readonly uint _figProg, _depthProg, _floorProg;
-    private readonly uint _floorVao, _floorVbo;
+    private readonly uint _figProg, _depthProg, _floorProg, _setProg, _backProg;
+    private readonly uint _floorVao, _floorVbo, _emptyVao;
     private readonly uint _shadowFbo, _shadowTex;
     private readonly Dictionary<Part, GpuMesh> _meshes = new();
     private readonly Dictionary<(uint, string), int> _uni = new();
+    private readonly Dictionary<object, uint> _textures = new(ReferenceEqualityComparer.Instance);
+    private SetScene3D? _setScene;
+    private readonly List<(GpuMesh Mesh, SetPart Part)> _setMeshes = new();
     private uint _fbo, _msFbo, _colorRb, _msColorRb, _depthRb, _msDepthRb;
     private int _fbW, _fbH, _fbSamples = -1;
+
+    private enum Kind { Scene, Mask, ControlPose, ControlRegions }
 
     private sealed class GpuMesh
     {
@@ -50,6 +71,9 @@ public sealed unsafe class SceneRenderer : IDisposable
         _figProg = Program(Shaders.FigureVs, Shaders.FigureFs);
         _depthProg = Program(Shaders.FigureVs, Shaders.DepthFs);
         _floorProg = Program(Shaders.FloorVs, Shaders.FloorFs);
+        _setProg = Program(Shaders.SetVs, Shaders.SetFs);
+        _backProg = Program(Shaders.BackVs, Shaders.BackFs);
+        _emptyVao = _gl.GenVertexArray();
 
         // Boden: 40 × 40 m bei y = 0
         const float h = 20;
@@ -80,14 +104,57 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
     }
 
-    // ================================================================= Zeichnen
+    // ================================================================= Öffentliche Aufrufe
 
-    /// <summary>Bild ohne Fenster rendern; Ergebnis RGBA, Zeilen von oben nach unten.</summary>
-    public byte[] RenderImage(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height)
+    /// <summary>Bild ohne Fenster rendern; Ergebnis RGBA (nicht vormultipliziert), Zeilen von oben nach unten.</summary>
+    public byte[] RenderImage(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height) =>
+        Offscreen(width, height, o.Samples, o.Transparent, () => DrawScene(figures, cam, o, width, height, Kind.Scene, false));
+
+    /// <summary>ControlNet-Eingabebild: Figuren einfarbig (je Figur eigene Farbe) auf Schwarz. Pose = glänzend
+    /// schattiert (anima_3dpose), Regionen = flache Farbflächen (anima_regional). Ohne Boden, Kulisse, Schatten,
+    /// Haare, Kleidung und Objekte.</summary>
+    public byte[] RenderControl(IReadOnlyList<Mannequin> figures, OrbitCamera cam, bool regions, int width, int height, bool includeProps = false) =>
+        Offscreen(width, height, 4, false, () => DrawScene(figures, cam, new GlSceneOptions { Background = G.Colors.Black, Floor = false, Shadow = false },
+            width, height, regions ? Kind.ControlRegions : Kind.ControlPose, includeProps));
+
+    /// <summary>Maske der Figuren (mit Haaren und Objekten, ohne Boden, Schatten und Kulisse): 1 Byte Deckung je Pixel.</summary>
+    public byte[] RenderMask(IReadOnlyList<Mannequin> figures, OrbitCamera cam, LightSettings light, int width, int height)
     {
+        var o = new GlSceneOptions { Transparent = true, Floor = false, Shadow = false, Light = light };
+        var rgba = Offscreen(width, height, 4, true, () => DrawScene(figures, cam, o, width, height, Kind.Mask, true));
+        var a = new byte[width * height];
+        for (int i = 0; i < a.Length; i++) a[i] = rgba[i * 4 + 3];
+        return a;
+    }
+
+    /// <summary>Auf den Bildschirm (Framebuffer <paramref name="screenFbo"/>) zeichnen – mit Kantenglättung über einen
+    /// eigenen Mehrfachabtastungs-Puffer, da Fensterpuffer auf Android meist ohne MSAA kommen.</summary>
+    public void DrawToScreen(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height, uint screenFbo = 0)
+    {
+        if (o.Samples <= 0)
+        {
+            _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
+            DrawScene(figures, cam, o, width, height, Kind.Scene, false);
+            return;
+        }
         EnsureTarget(width, height, o.Samples);
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
-        Draw(figures, cam, o, width, height);
+        DrawScene(figures, cam, o, width, height, Kind.Scene, false);
+        _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _fbSamples > 0 ? _msFbo : _fbo);
+        _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, screenFbo);
+        _gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
+    }
+
+    /// <summary>Szene in den aktuell gebundenen Framebuffer zeichnen.</summary>
+    public void Draw(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height) =>
+        DrawScene(figures, cam, o, width, height, Kind.Scene, false);
+
+    private byte[] Offscreen(int width, int height, int samples, bool unpremultiply, Action draw)
+    {
+        EnsureTarget(width, height, samples);
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
+        draw();
         if (_fbSamples > 0)
         {
             _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msFbo);
@@ -102,51 +169,58 @@ public sealed unsafe class SceneRenderer : IDisposable
         var flipped = new byte[px.Length];
         int row = width * 4;
         for (int y = 0; y < height; y++) System.Buffer.BlockCopy(px, y * row, flipped, (height - 1 - y) * row, row);
+        if (unpremultiply)
+            for (int i = 0; i < flipped.Length; i += 4)
+            {
+                int a = flipped[i + 3];
+                if (a is 0 or 255) continue;
+                if (a >= 250) { flipped[i + 3] = 255; continue; }   // Rundung an Kanten: voll deckend (wie WPF-Export)
+                flipped[i] = (byte)Math.Min(255, flipped[i] * 255 / a);
+                flipped[i + 1] = (byte)Math.Min(255, flipped[i + 1] * 255 / a);
+                flipped[i + 2] = (byte)Math.Min(255, flipped[i + 2] * 255 / a);
+            }
         return flipped;
     }
 
-    /// <summary>Auf den Bildschirm (Framebuffer <paramref name="screenFbo"/>) zeichnen – mit Kantenglättung über einen
-    /// eigenen Mehrfachabtastungs-Puffer, da Fensterpuffer auf Android meist ohne MSAA kommen.</summary>
-    public void DrawToScreen(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height, uint screenFbo = 0)
-    {
-        if (o.Samples <= 0)
-        {
-            _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
-            Draw(figures, cam, o, width, height);
-            return;
-        }
-        EnsureTarget(width, height, o.Samples);
-        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
-        Draw(figures, cam, o, width, height);
-        _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _fbSamples > 0 ? _msFbo : _fbo);
-        _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, screenFbo);
-        _gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
-        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
-    }
+    // ================================================================= Zeichnen
 
-    /// <summary>Szene in den aktuell gebundenen Framebuffer zeichnen (Bildschirm oder Bild).</summary>
-    public void Draw(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height)
+    private void DrawScene(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height, Kind kind, bool includeProps)
     {
         var l = o.Light;
-        bool toon = l.Toon;
+        bool control = kind is Kind.ControlPose or Kind.ControlRegions;
+        bool toon = !control && l.Toon;
         bool flat = toon && l.ToonStyle >= 1;
         bool lineart = toon && l.ToonStyle == 2;
-        bool shadows = o.Shadow && l.CastShadow && l.ShadowStrength > 0 && l.Intensity > 0;
+        bool shadows = kind == Kind.Scene && o.Shadow && l.CastShadow && l.ShadowStrength > 0 && l.Intensity > 0;
+        var set = kind == Kind.Scene && o.Set.Type != SetType.None ? SetGeometry.Get(o.Set) : null;
 
         // ---- Netze aktualisieren
         foreach (var m in _meshes.Values) m.Used = false;
         foreach (var fig in figures)
             foreach (var p in fig.Parts) Sync(p).Used = true;
         foreach (var (p, m) in _meshes.Where(kv => !kv.Value.Used).ToList()) { Delete(m); _meshes.Remove(p); }
+        if (set != null) SyncSet(set);
 
         // ---- Licht (wie im Windows-Programm: Hauptlicht, Aufheller von der Kamera, Kantenlicht, Umgebung)
         var look = V(cam.LookDirection); var right = V(cam.Right); var up = V(cam.Up);
-        var keyDir = V(l.FromDirection(cam));
-        var fillDir = Vector3.Normalize(-(look - right * 0.9f + up * 0.1f));
-        var rimDir = Vector3.Normalize(look + up * 0.5f);
-        float k = Math.Clamp((float)(225 * l.Intensity / 100), 0, 255) / 255f, a = Math.Clamp((float)(2.2 * l.Ambient), 0, 255) / 255f;
-        var keyCol = new Vector3(k); var amb = new Vector3(a);
-        var fillCol = new Vector3(0x38, 0x38, 0x40) / 255f; var rimCol = new Vector3(0x28) / 255f;
+        Vector3 keyDir, fillDir, rimDir, keyCol, fillCol, rimCol, amb;
+        if (kind == Kind.ControlPose)
+        {
+            // Studiolicht relativ zur Kamera (wie SceneFactory.RenderControl): oben links, Aufheller, Kante
+            keyDir = Vector3.Normalize(-(look + right * 0.55f - up * 0.75f)); keyCol = new Vector3(0xC8 / 255f);
+            fillDir = Vector3.Normalize(-(look - right * 0.8f + up * 0.2f)); fillCol = new Vector3(0x50 / 255f);
+            rimDir = Vector3.Normalize(look + up * 0.3f); rimCol = new Vector3(0x38 / 255f);
+            amb = new Vector3(0x46 / 255f);
+        }
+        else
+        {
+            keyDir = V(l.FromDirection(cam));
+            fillDir = Vector3.Normalize(-(look - right * 0.9f + up * 0.1f));
+            rimDir = Vector3.Normalize(look + up * 0.5f);
+            float k = Math.Clamp((float)(225 * l.Intensity / 100), 0, 255) / 255f, a = Math.Clamp((float)(2.2 * l.Ambient), 0, 255) / 255f;
+            keyCol = new Vector3(k); amb = new Vector3(a);
+            fillCol = new Vector3(0x38, 0x38, 0x40) / 255f; rimCol = new Vector3(0x28) / 255f;
+        }
         float toonShadow = (float)(0.6 + 0.3 * l.Ambient / 100);
 
         // ---- Schattenkarte aus Sicht des Hauptlichts
@@ -154,23 +228,82 @@ public sealed unsafe class SceneRenderer : IDisposable
         float texel = 0.001f;
         int radius = 1 + (int)Math.Round(l.Softness / 100 * 3);
         if (shadows) (lightVP, texel) = DrawShadowMap(figures, keyDir);
+        // Weichheit in Metern (Halbschatten 2–14 cm), umgerechnet in Kartenzellen je Probenschritt
+        float spread = (float)Math.Max(1, (0.02 + l.Softness / 100 * 0.12) / 2 / Math.Max(1e-4, texel));
+        float groundStrength = (float)Math.Clamp(l.ShadowStrength / 100 * 0.8, 0, 1);
+        int blobs = kind == Kind.Scene && o.Shadow ? Math.Min(8, figures.Count) : 0;
+        float blobOpacity = l.CastShadow ? 0.45f : 1f;
 
-        // ---- Hauptbild
+        // ---- Hintergrund
         _gl.Viewport(0, 0, (uint)width, (uint)height);
         var bg = o.Background;
-        _gl.ClearColor(bg.R / 255f, bg.G / 255f, bg.B / 255f, o.Transparent ? 0f : 1f);
+        if (o.Transparent) _gl.ClearColor(0, 0, 0, 0);
+        else _gl.ClearColor(bg.R / 255f, bg.G / 255f, bg.B / 255f, 1f);
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
+        _gl.Disable(EnableCap.DepthTest);
+        _gl.BindVertexArray(_emptyVao);
+        if (set != null && !o.Transparent)
+        {
+            if (set.Sky is { } sky)
+            {
+                _gl.UseProgram(_backProg);
+                Int(_backProg, "uMode", 0);
+                _gl.Uniform4(Loc(_backProg, "uRect"), -1f, -1f, 1f, 1f);
+                Vec(_backProg, "uTop", C(sky.Top)); Vec(_backProg, "uHorizon", C(sky.Horizon));
+                Flt(_backProg, "uH", (float)Math.Clamp(SetGeometry.HorizonFraction(cam), 0.02, 1.5));
+                _gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
+            }
+            else if (set.Backdrop is { } bd)
+            {
+                _gl.ClearColor(bd.R / 255f, bd.G / 255f, bd.B / 255f, 1f);
+                _gl.Clear(ClearBufferMask.ColorBufferBit);
+            }
+        }
+        if (kind == Kind.Scene && o.BackgroundImage is { } img) DrawImage(img, o.BackgroundStretch, width, height);
+
         _gl.Enable(EnableCap.DepthTest);
         _gl.DepthFunc(DepthFunction.Lequal);
         var view = Matrix4x4.CreateLookAt(V(cam.Position), V(cam.Position) + look, Vector3.UnitY);
-        var proj = Perspective((float)(cam.VerticalFov * Math.PI / 180), (float)width / height, 0.05f, 400f);
+        var proj = Perspective((float)(cam.VerticalFov * Math.PI / 180), (float)width / height, 0.05f, 800f);
         var viewProj = view * proj;
-
         _gl.ActiveTexture(TextureUnit.Texture0);
         _gl.BindTexture(TextureTarget.Texture2D, _shadowTex);
 
-        // Boden (mit Schatten und Kontaktschatten)
-        if (o.Floor || o.Shadow)
+        // ---- Kulisse
+        if (set != null)
+        {
+            _gl.UseProgram(_setProg);
+            Mat(_setProg, "uViewProj", viewProj);
+            Lights(_setProg, amb, keyDir, keyCol, fillDir, fillCol, rimDir, rimCol);
+            Int(_setProg, "uShadowMap", 0);
+            Int(_setProg, "uTex", 1);
+            Mat(_setProg, "uLightVP", lightVP);
+            Flt(_setProg, "uShadowOn", shadows ? 1 : 0);
+            Flt(_setProg, "uShadowStrength", (float)Math.Clamp(l.ShadowStrength / 100, 0, 1));
+            Flt(_setProg, "uShadowSpread", spread);
+            Blobs(_setProg, figures, blobs, blobOpacity);
+            _gl.Enable(EnableCap.CullFace); _gl.CullFace(TriangleFace.Back);
+            foreach (var (gm, part) in _setMeshes)
+            {
+                var mat = part.Material;
+                Vec(_setProg, "uColor", C(mat.Color));
+                if (mat.Texture is { } tex)
+                {
+                    _gl.ActiveTexture(TextureUnit.Texture1);
+                    _gl.BindTexture(TextureTarget.Texture2D, Texture(tex, tex.Width, tex.Height, tex.Rgba, tex.Repeat));
+                    _gl.ActiveTexture(TextureUnit.Texture0);
+                    Flt(_setProg, "uHasTex", 1);
+                    _gl.Uniform2(Loc(_setProg, "uRepeat"), (float)mat.RepeatU, (float)mat.RepeatV);
+                }
+                else Flt(_setProg, "uHasTex", 0);
+                _gl.BindVertexArray(gm.Vao);
+                _gl.DrawElements(PrimitiveType.Triangles, (uint)gm.Count, DrawElementsType.UnsignedInt, null);
+            }
+            _gl.Disable(EnableCap.CullFace);
+        }
+
+        // ---- Boden (ohne Kulisse): Raster, Schatten, Kontaktschatten
+        if (set == null && kind == Kind.Scene && (o.Floor || o.Shadow))
         {
             _gl.UseProgram(_floorProg);
             Mat(_floorProg, "uViewProj", viewProj);
@@ -185,19 +318,18 @@ public sealed unsafe class SceneRenderer : IDisposable
             Int(_floorProg, "uShadowMap", 0);
             Mat(_floorProg, "uLightVP", lightVP);
             Flt(_floorProg, "uShadowOn", shadows ? 1 : 0);
-            Flt(_floorProg, "uShadowStrength", (float)Math.Clamp(l.ShadowStrength / 100 * 0.8, 0, 1));
+            Flt(_floorProg, "uShadowStrength", groundStrength);
             Int(_floorProg, "uShadowRadius", 2);
-            // Weichheit in Metern (Halbschatten 2–14 cm), umgerechnet in Kartenzellen je Probenschritt
-            Flt(_floorProg, "uShadowSpread", (float)Math.Max(1, (0.02 + l.Softness / 100 * 0.12) / 2 / Math.Max(1e-4, texel)));
-            int blobs = o.Shadow ? Math.Min(8, figures.Count) : 0;
-            Int(_floorProg, "uBlobCount", blobs);
-            for (int i = 0; i < blobs; i++)
+            Flt(_floorProg, "uShadowSpread", spread);
+            Blobs(_floorProg, figures, blobs, blobOpacity);
+            bool alphaOut = !o.Floor && o.Transparent;
+            Flt(_floorProg, "uAlphaOut", alphaOut ? 1 : 0);
+            if (alphaOut)
             {
-                var pel = figures[i].PelvisWorld;
-                _gl.Uniform2(Loc(_floorProg, $"uBlobs[{i}]"), (float)pel.X, (float)pel.Z);
+                _gl.Enable(EnableCap.Blend);
+                _gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.One, BlendingFactor.OneMinusSrcAlpha);
             }
-            Flt(_floorProg, "uBlobOpacity", l.CastShadow ? 0.45f : 1f);
-            if (!o.Floor) { _gl.Enable(EnableCap.Blend); _gl.BlendFunc(BlendingFactor.Zero, BlendingFactor.SrcColor); }
+            else if (!o.Floor) { _gl.Enable(EnableCap.Blend); _gl.BlendFunc(BlendingFactor.Zero, BlendingFactor.SrcColor); }
             _gl.DepthMask(o.Floor);
             _gl.BindVertexArray(_floorVao);
             _gl.DrawArrays(PrimitiveType.Triangles, 0, 6);
@@ -205,7 +337,7 @@ public sealed unsafe class SceneRenderer : IDisposable
             _gl.Disable(EnableCap.Blend);
         }
 
-        // Figuren
+        // ---- Figuren
         _gl.UseProgram(_figProg);
         Mat(_figProg, "uViewProj", viewProj);
         Flt(_figProg, "uExtrude", 0);
@@ -219,12 +351,24 @@ public sealed unsafe class SceneRenderer : IDisposable
         Flt(_figProg, "uShadowTexel", texel);
         Int(_figProg, "uShadowRadius", radius);
         Flt(_figProg, "uToonShadow", toonShadow);
-        foreach (var fig in figures)
+        Flt(_figProg, "uSpecPower", kind == Kind.ControlPose ? 22 : 40);
+        for (int fi = 0; fi < figures.Count; fi++)
         {
-            var sel = fig.Selected;
+            var fig = figures[fi];
+            var sel = kind == Kind.Scene ? fig.Selected : null;
             foreach (var p in fig.Parts)
             {
-                bool hl = (sel != null && ReferenceEquals(p.Joint, sel)) || (fig.PropSelected && fig.IsPropPart(p));
+                if (control)
+                {
+                    if (p.Kind is MaterialKind.Hair or MaterialKind.Seat || Mannequin.IsCloth(p.Kind)) continue;
+                    if (fig.IsPropPart(p) && !includeProps) continue;
+                    Vec(_figProg, "uColor", C(ControlPalette.Figures[fi % ControlPalette.Figures.Length]));
+                    Flt(_figProg, "uSpec", 0xB0 / 255f);
+                    Int(_figProg, "uMode", kind == Kind.ControlRegions ? 2 : 0);
+                    DrawPart(_figProg, p, cull: !p.TwoSided);
+                    continue;
+                }
+                bool hl = kind == Kind.Scene && ((sel != null && ReferenceEquals(p.Joint, sel)) || (fig.PropSelected && fig.IsPropPart(p)));
                 var col = hl ? Mannequin.HighlightColor : fig.ColorOf(p.Kind);
                 if (lineart && !hl && !Mannequin.KeepsColorInLineArt(p.Kind)) col = G.Colors.White;
                 Vec(_figProg, "uColor", C(col));
@@ -234,7 +378,7 @@ public sealed unsafe class SceneRenderer : IDisposable
             }
         }
 
-        // Konturen (Cel-Shading): aufgeblähte Rückseiten in Tinte
+        // ---- Konturen (Cel-Shading): aufgeblähte Rückseiten in Tinte
         if (toon && l.OutlineWidth > 0)
         {
             double perMeter = l.OutlineWidth * (l.ToonStyle == 2 ? 1.4 : 1.0) / 1000 * 2 * Math.Tan(cam.VerticalFov * Math.PI / 360);
@@ -253,10 +397,46 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gl.BindVertexArray(0);
     }
 
+    private void Blobs(uint prog, IReadOnlyList<Mannequin> figures, int count, float opacity)
+    {
+        Int(prog, "uBlobCount", count);
+        for (int i = 0; i < count; i++)
+        {
+            var pel = figures[i].PelvisWorld;
+            _gl.Uniform2(Loc(prog, $"uBlobs[{i}]"), (float)pel.X, (float)pel.Z);
+        }
+        Flt(prog, "uBlobOpacity", opacity);
+    }
+
+    /// <summary>Hintergrundbild eingepasst und mittig (wie WPF-Image im Hintergrund des Exports).</summary>
+    private void DrawImage(GlImage img, ImageStretch stretch, int width, int height)
+    {
+        double w = img.Width, h = img.Height;
+        double sx = width / w, sy = height / h;
+        (double dw, double dh) = stretch switch
+        {
+            ImageStretch.Fill => (width, height),
+            ImageStretch.Uniform => (w * Math.Min(sx, sy), h * Math.Min(sx, sy)),
+            ImageStretch.UniformToFill => (w * Math.Max(sx, sy), h * Math.Max(sx, sy)),
+            _ => (w, h),
+        };
+        float x0 = (float)(-dw / width), x1 = (float)(dw / width), y0 = (float)(-dh / height), y1 = (float)(dh / height);
+        _gl.UseProgram(_backProg);
+        Int(_backProg, "uMode", 1);
+        Int(_backProg, "uTex", 1);
+        _gl.Uniform4(Loc(_backProg, "uRect"), x0, y0, x1, y1);
+        _gl.ActiveTexture(TextureUnit.Texture1);
+        _gl.BindTexture(TextureTarget.Texture2D, Texture(img, img.Width, img.Height, img.Rgba, false));
+        _gl.ActiveTexture(TextureUnit.Texture0);
+        _gl.Enable(EnableCap.Blend);
+        _gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha, BlendingFactor.One, BlendingFactor.OneMinusSrcAlpha);
+        _gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
+        _gl.Disable(EnableCap.Blend);
+    }
+
     /// <summary>Tiefe aller Figuren aus Lichtrichtung; orthografischer Ausschnitt um Figuren und ihre Bodenschatten.</summary>
     private (Matrix4x4 VP, float Texel) DrawShadowMap(IReadOnlyList<Mannequin> figures, Vector3 toLight)
     {
-        // Umgebende Box der Figuren (jeder vierte Punkt genügt)
         var min = new Vector3(float.MaxValue); var max = new Vector3(float.MinValue);
         foreach (var fig in figures)
             foreach (var p in fig.Parts)
@@ -272,7 +452,6 @@ public sealed unsafe class SceneRenderer : IDisposable
         var center = (min + max) / 2;
         var upv = MathF.Abs(toLight.Y) < 0.95f ? Vector3.UnitY : Vector3.UnitX;
         var lightView = Matrix4x4.CreateLookAt(center + toLight * 50, center, upv);
-        // Ecken der Box + ihre Schatten auf dem Boden (y = 0) im Lichtsystem
         var lo = new Vector3(float.MaxValue); var hi = new Vector3(float.MinValue);
         for (int c = 0; c < 8; c++)
         {
@@ -324,33 +503,48 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gl.DrawElements(PrimitiveType.Triangles, (uint)m.Count, DrawElementsType.UnsignedInt, null);
     }
 
-    // ================================================================= Netze
+    // ================================================================= Netze und Bilder
 
     private GpuMesh Sync(Part p)
     {
         if (!_meshes.TryGetValue(p, out var m))
         {
-            m = new GpuMesh { Vao = _gl.GenVertexArray(), Vbo = _gl.GenBuffer(), Ibo = _gl.GenBuffer() };
-            _gl.BindVertexArray(m.Vao);
-            _gl.BindBuffer(BufferTargetARB.ArrayBuffer, m.Vbo);
-            _gl.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 24, (void*)0);
-            _gl.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 24, (void*)12);
-            _gl.EnableVertexAttribArray(0); _gl.EnableVertexAttribArray(1);
-            _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, m.Ibo);
-            _gl.BindVertexArray(0);
+            m = NewMesh(false);
             _meshes[p] = m;
         }
-        var mesh = p.Mesh;
+        Upload(m, p.Mesh, false);
+        return m;
+    }
+
+    private GpuMesh NewMesh(bool withUv)
+    {
+        var m = new GpuMesh { Vao = _gl.GenVertexArray(), Vbo = _gl.GenBuffer(), Ibo = _gl.GenBuffer() };
+        uint stride = withUv ? 32u : 24u;
+        _gl.BindVertexArray(m.Vao);
+        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, m.Vbo);
+        _gl.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, stride, (void*)0);
+        _gl.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, stride, (void*)12);
+        _gl.EnableVertexAttribArray(0); _gl.EnableVertexAttribArray(1);
+        if (withUv) { _gl.VertexAttribPointer(2, 2, VertexAttribPointerType.Float, false, stride, (void*)24); _gl.EnableVertexAttribArray(2); }
+        _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, m.Ibo);
+        _gl.BindVertexArray(0);
+        return m;
+    }
+
+    private void Upload(GpuMesh m, G.MeshGeometry3D mesh, bool withUv)
+    {
         if (mesh.ShapeVersion != m.Shape)
         {
-            var pos = mesh.Positions; var nrm = mesh.Normals;
-            int n = pos.Count;
-            var data = new float[n * 6];
+            var pos = mesh.Positions; var nrm = mesh.Normals; var uv = mesh.TextureCoordinates;
+            int n = pos.Count, f = withUv ? 8 : 6;
+            var data = new float[n * f];
             for (int i = 0; i < n; i++)
             {
                 var q = pos[i]; var v = i < nrm.Count ? nrm[i] : new G.Vector3D(0, 1, 0);
-                data[i * 6] = (float)q.X; data[i * 6 + 1] = (float)q.Y; data[i * 6 + 2] = (float)q.Z;
-                data[i * 6 + 3] = (float)v.X; data[i * 6 + 4] = (float)v.Y; data[i * 6 + 5] = (float)v.Z;
+                int o = i * f;
+                data[o] = (float)q.X; data[o + 1] = (float)q.Y; data[o + 2] = (float)q.Z;
+                data[o + 3] = (float)v.X; data[o + 4] = (float)v.Y; data[o + 5] = (float)v.Z;
+                if (withUv && i < uv.Count) { data[o + 6] = (float)uv[i].X; data[o + 7] = (float)uv[i].Y; }
             }
             _gl.BindBuffer(BufferTargetARB.ArrayBuffer, m.Vbo);
             fixed (float* d = data) _gl.BufferData(BufferTargetARB.ArrayBuffer, (nuint)(data.Length * 4), d, BufferUsageARB.DynamicDraw);
@@ -366,7 +560,48 @@ public sealed unsafe class SceneRenderer : IDisposable
             m.Count = idx.Length;
             m.Index = mesh.IndexVersion;
         }
-        return m;
+    }
+
+    private void SyncSet(SetScene3D set)
+    {
+        if (ReferenceEquals(set, _setScene)) return;
+        foreach (var (m, part) in _setMeshes)
+        {
+            Delete(m);
+            if (part.Material.Texture is { } t && _textures.Remove(t, out var id)) _gl.DeleteTexture(id);
+        }
+        _setMeshes.Clear();
+        foreach (var part in set.Parts)
+        {
+            var m = NewMesh(true);
+            Upload(m, part.Mesh, true);
+            _setMeshes.Add((m, part));
+        }
+        _setScene = set;
+    }
+
+    /// <summary>Bild als Textur (einmal hochgeladen, Schlüssel = Objekt); Muster wiederholt, sonst Rand festgehalten.</summary>
+    private uint Texture(object key, int w, int h, byte[] rgba, bool repeat)
+    {
+        if (_textures.TryGetValue(key, out var id)) return id;
+        id = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture2D, id);
+        _gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+        fixed (byte* p = rgba) _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, (uint)w, (uint)h, 0, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+        _gl.GenerateMipmap(TextureTarget.Texture2D);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.LinearMipmapLinear);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+        var wrap = (int)(repeat ? TextureWrapMode.Repeat : TextureWrapMode.ClampToEdge);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, wrap);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, wrap);
+        _textures[key] = id;
+        return id;
+    }
+
+    /// <summary>Hintergrundbild freigeben (z. B. wenn ein neues gewählt wurde).</summary>
+    public void ForgetImage(GlImage img)
+    {
+        if (_textures.Remove(img, out var id)) _gl.DeleteTexture(id);
     }
 
     private void Delete(GpuMesh m)
@@ -416,10 +651,14 @@ public sealed unsafe class SceneRenderer : IDisposable
     {
         foreach (var m in _meshes.Values) Delete(m);
         _meshes.Clear();
+        foreach (var (m, _) in _setMeshes) Delete(m);
+        _setMeshes.Clear();
+        foreach (var id in _textures.Values) _gl.DeleteTexture(id);
+        _textures.Clear();
         DeleteTarget();
         _gl.DeleteFramebuffer(_shadowFbo); _gl.DeleteTexture(_shadowTex);
-        _gl.DeleteVertexArray(_floorVao); _gl.DeleteBuffer(_floorVbo);
-        _gl.DeleteProgram(_figProg); _gl.DeleteProgram(_depthProg); _gl.DeleteProgram(_floorProg);
+        _gl.DeleteVertexArray(_floorVao); _gl.DeleteBuffer(_floorVbo); _gl.DeleteVertexArray(_emptyVao);
+        foreach (var p in new[] { _figProg, _depthProg, _floorProg, _setProg, _backProg }) _gl.DeleteProgram(p);
     }
 
     // ================================================================= Hilfen
@@ -438,7 +677,6 @@ public sealed unsafe class SceneRenderer : IDisposable
         uint v = Compile(ShaderType.VertexShader, vs), f = Compile(ShaderType.FragmentShader, fs);
         uint p = _gl.CreateProgram();
         _gl.AttachShader(p, v); _gl.AttachShader(p, f);
-        _gl.BindAttribLocation(p, 0, "aPos");
         _gl.LinkProgram(p);
         _gl.GetProgram(p, ProgramPropertyARB.LinkStatus, out int linked);
         if (linked == 0) throw new InvalidOperationException($"Shader-Programm: {_gl.GetProgramInfoLog(p)}");
