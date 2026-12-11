@@ -62,6 +62,12 @@ public sealed class PoseDragger
         m.UpdateJoints();
     }
 
+    /// <summary>Gelenkwert setzen (Regler), mit Kollision: bleibt am Körper stehen statt hineinzugehen.</summary>
+    public void SetAxis(Mannequin fig, Joint j, int axis, double value) => Step(fig, () =>
+    {
+        if (axis == 0) j.BendValue = value; else if (axis == 1) j.SideValue = value; else j.TwistValue = value;
+    });
+
     /// <summary>Ellbogen/Knie schwenken (Hand/Fuß bleiben stehen), mit Kollision.</summary>
     public void Swivel(Mannequin fig, Joint j, double degrees) => Step(fig, () => fig.SwivelLimb(j, degrees));
 

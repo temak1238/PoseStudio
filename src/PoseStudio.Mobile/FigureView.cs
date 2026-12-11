@@ -110,6 +110,31 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         });
     }
 
+    /// <summary>Regler: Gelenkwert setzen (mit Kollision); wurde er begrenzt, meldet die Ansicht den echten Wert zurück.</summary>
+    public void SetAxis(string jointId, int axis, double value) => QueueEvent(() =>
+    {
+        if (Figure == null || Figure.Joints.FirstOrDefault(j => j.Id == jointId) is not { } jj) return;
+        Safe(() =>
+        {
+            _drag.SetAxis(Figure, jj, axis, value);
+            Figure.Update(); Figure.GroundToFloor();
+        });
+        double now = axis == 0 ? jj.BendValue : axis == 1 ? jj.SideValue : jj.TwistValue;
+        if (Math.Abs(now - value) > 0.05) NotifySelection();
+        RaiseState();
+        RequestRender();
+    });
+
+    /// <summary>Ellbogen/Knie schwenken (mit Kollision).</summary>
+    public void Swivel(string jointId, double degrees) => QueueEvent(() =>
+    {
+        if (Figure == null || Figure.Joints.FirstOrDefault(j => j.Id == jointId) is not { } jj) return;
+        Safe(() => { _drag.Swivel(Figure, jj, degrees); Figure.Update(); Figure.GroundToFloor(); });
+        NotifySelection();
+        RaiseState();
+        RequestRender();
+    });
+
     /// <summary>Laufende Geste abbrechen (z. B. nach neuem Figurenstil: Gelenke sind dann neue Objekte). GL-Thread.</summary>
     public void CancelGesture() { _mode = Mode.None; _pressJoint = null; }
 

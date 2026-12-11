@@ -52,6 +52,10 @@ public sealed class BodyCollider
         double Radius(Joint j, Point3D a, Point3D b, double quantile, double fallback)
         {
             if (!pts.TryGetValue(j, out var list) || list.Count < 8) return fallback * height;
+            // nur der mittlere Abschnitt des Knochens zählt – an den Enden hängen Gelenkbereiche (Gesäß, Schulter, Knie)
+            var ab = b - a; double l2 = Math.Max(1e-9, ab.LengthSquared);
+            var mid = list.Where(q => { double t = Vector3D.DotProduct(q - a, ab) / l2; return t > 0.2 && t < 0.85; }).ToList();
+            if (mid.Count >= 8) list = mid;
             var d = list.Select(q => SegmentDistance(q, a, b)).OrderBy(x => x).ToList();
             return Math.Clamp(d[(int)(quantile * (d.Count - 1))], 0.01 * height, 0.2 * height);
         }
@@ -112,8 +116,8 @@ public sealed class BodyCollider
                 double hr = Math.Clamp(0.022 * height, 0.012, 0.05);
                 _caps.Add(new Capsule("Hand" + s, armG, w, new Point3D(0, 0, 0), w, end, hr));
             }
-            Seg("Oberschenkel" + s, legG, J("hip" + s), J("knee" + s), 0.5, 0.05);
-            Seg("Unterschenkel" + s, legG, J("knee" + s), J("ankle" + s), 0.5, 0.035);
+            Seg("Oberschenkel" + s, legG, J("hip" + s), J("knee" + s), 0.7, 0.05);
+            Seg("Unterschenkel" + s, legG, J("knee" + s), J("ankle" + s), 0.75, 0.035);
             if (J("ankle" + s) is { } an)
                 _caps.Add(new Capsule("Fuß" + s, legG, an, new Point3D(0, -0.03, 0.02), an, new Point3D(0, -0.04, 0.15), Math.Clamp(0.025 * height, 0.015, 0.05)));
         }
@@ -161,10 +165,14 @@ public sealed class BodyCollider
         var now = Penetrations();
         for (int n = 0; n < now.Length; n++)
         {
-            // leichte Berührung ist erlaubt (Haut gibt nach): bis 30 % der beiden Radien
+            // leichte Berührung ist erlaubt (Haut gibt nach)
             var (i, k) = _pairs[n];
-            double soft = 0.3 * (_caps[i].Radius + _caps[k].Radius);
-            if (now[n] > Math.Max(baseline[n], soft) + tolerance) return false;
+            // zwischen zwei Gliedmaßen weniger (Beine/Arme sollen sich nur berühren), am Rumpf mehr (weiches Gewebe)
+            bool limbs = _caps[i].Group >= Group.ArmL && _caps[k].Group >= Group.ArmL;
+            double soft = (limbs ? 0.15 : 0.3) * (_caps[i].Radius + _caps[k].Radius);
+            // Toleranz nur bis zur Berührungsgrenze – sonst wandert ein Paar Schritt für Schritt tiefer
+            double allowed = baseline[n] > soft ? baseline[n] + 1e-5 : soft + tolerance;
+            if (now[n] > allowed) return false;
         }
         return true;
     }

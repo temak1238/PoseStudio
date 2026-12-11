@@ -1686,11 +1686,11 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         }
         SelectedJointText.Text = j.Name;
         if (j.Bend != null)
-            _axes.Add(new AxisViewModel(j.Bend.Label, j.Bend.Min, j.Bend.Max, () => j.BendValue, v => { j.BendValue = v; PoseChanged(false); }));
+            _axes.Add(new AxisViewModel(j.Bend.Label, j.Bend.Min, j.Bend.Max, () => j.BendValue, v => { Dragger().SetAxis(_figure, j, 0, v); PoseChanged(false); }));
         if (j.Side != null)
-            _axes.Add(new AxisViewModel(j.Side.Label, j.Side.Min, j.Side.Max, () => j.SideValue, v => { j.SideValue = v; PoseChanged(false); }));
+            _axes.Add(new AxisViewModel(j.Side.Label, j.Side.Min, j.Side.Max, () => j.SideValue, v => { Dragger().SetAxis(_figure, j, 1, v); PoseChanged(false); }));
         if (j.Twist != null)
-            _axes.Add(new AxisViewModel(j.Twist.Label, j.Twist.Min, j.Twist.Max, () => j.TwistValue, v => { j.TwistValue = v; PoseChanged(false); }));
+            _axes.Add(new AxisViewModel(j.Twist.Label, j.Twist.Min, j.Twist.Max, () => j.TwistValue, v => { Dragger().SetAxis(_figure, j, 2, v); PoseChanged(false); }));
     }
 
     private void JointList_SelectionChanged(object sender, SelectionChangedEventArgs e)

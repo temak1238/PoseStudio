@@ -304,13 +304,7 @@ public class MainActivity : Activity
                 if (_updatingSliders || !e.FromUser || _joint == null) return;
                 double v = axis.Min + e.Progress / 2.0;
                 label.Text = $"{axis.Label}: {v:0.#}°";
-                string id = _joint.Id;
-                _view.Change(m =>
-                {
-                    var jj = m[id];
-                    if (axis.Key == "bend") jj.BendValue = v; else if (axis.Key == "side") jj.SideValue = v; else jj.TwistValue = v;
-                    m.Update(); m.GroundToFloor();
-                }, notify: false);
+                _view.SetAxis(_joint.Id, axis.Key == "bend" ? 0 : axis.Key == "side" ? 1 : 2, v);
             };
             _axesBox.AddView(sb);
         }
@@ -329,8 +323,7 @@ public class MainActivity : Activity
             {
                 if (_updatingSliders || !e.FromUser || _joint == null) return;
                 int d = e.Progress - last; last = e.Progress;
-                string id = _joint.Id;
-                _view.Change(m => { m.SwivelLimb(m[id], d); m.Update(); m.GroundToFloor(); });
+                _view.Swivel(_joint.Id, d);
             };
             _axesBox.AddView(sb);
         }

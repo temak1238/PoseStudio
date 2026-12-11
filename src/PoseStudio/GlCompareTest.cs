@@ -244,6 +244,12 @@ internal static class DragFuzzTest
                         if (j.Id == "pelvis") drag.DragFigure(fig, x += dx, y += dy, ref ground);
                         else if (PoseDragger.IsLimbEnd(j) && !fig.HandHoldsProp(j)) drag.DragLimbEnd(fig, j, dx, dy, ref ik);
                         else if (rnd.Next(6) == 0 && fig.IsLimbJoint(j)) drag.Swivel(fig, j, dx);
+                        else if (rnd.Next(5) == 0 && (j.Bend ?? j.Side ?? j.Twist) is { } ax)
+                        {
+                            int axis = j.Bend != null ? rnd.Next(3) : j.Side != null ? 1 : 2;
+                            var def = axis == 0 ? j.Bend : axis == 1 ? j.Side : j.Twist;
+                            if (def != null) drag.SetAxis(fig, j, axis, def.Min + rnd.NextDouble() * (def.Max - def.Min));
+                        }
                         else drag.FollowPointer(fig, j, dx, dy);
                         fig.Update(); fig.GroundToFloor();
                         fig.UpdateJoints();
@@ -298,6 +304,30 @@ internal static class DragFuzzTest
                 var with = Run(true); var without = Run(false);
                 log.AppendLine($"  Hand zum Bauch: Abstand zur Rumpfhülle mit Kollision {with.clear * 100:F1} cm (Eindringen gesamt {with.pen0 * 100:F1} → {with.pen1 * 100:F1} cm), ohne {without.clear * 100:F1} cm" +
                                (without.clear >= -0.02 ? " (ohne Kollision nicht erreichbar)" : with.clear > -0.3 * 0.12 && with.clear < 0.04 ? " OK" : " FEHLER"));
+            }
+            // Bein über das andere drehen (wie mit den Reglern): Knie beugen, Oberschenkel nach innen drehen und heben
+            if (style != FigureStyle.Mannequin)
+            {
+                (string Name, double Start, double End)[] Legs(bool collision)
+                {
+                    var lf = Make();
+                    var ld = new PoseDragger { Camera = cam, Width = 800, Height = 1000, Collision = collision };
+                    var hip = lf["hip_l"]; var knee = lf["knee_l"];
+                    var pairs = new[] { ("Unterschenkel_l", "Unterschenkel_r"), ("Unterschenkel_l", "Oberschenkel_r"), ("Fuß_l", "Unterschenkel_r"), ("Oberschenkel_l", "Oberschenkel_r") };
+                    var c0 = BodyCollider.For(lf); lf.UpdateJoints();
+                    var start = pairs.Select(pp => c0.Clearance(pp.Item1, pp.Item2)).ToArray();
+                    for (double v = 0; v <= 90; v += 3) { ld.SetAxis(lf, knee, 0, v); }
+                    for (double v = 0; v <= 22; v += 2) { ld.SetAxis(lf, hip, 0, v); }
+                    for (double v = 0; v >= -15; v -= 1.5) { ld.SetAxis(lf, hip, 1, v); }
+                    for (double v = 0; v <= 45; v += 1.5) { ld.SetAxis(lf, hip, 2, v); }
+                    lf.Update();
+                    var c = BodyCollider.For(lf); lf.UpdateJoints();
+                    return pairs.Select((pp, i) => ($"{pp.Item1}/{pp.Item2}", start[i], c.Clearance(pp.Item1, pp.Item2))).ToArray();
+                }
+                var lw = Legs(true); var lo = Legs(false);
+                bool okLegs = lw.All(x => x.End > Math.Min(x.Start, 0) - 0.03);   // erlaubte Berührung: 15 % der beiden Radien
+                log.AppendLine("  Bein über Bein (Regler), Abstand Start → mit/ohne Kollision: " +
+                    string.Join("; ", lw.Zip(lo).Select(z => $"{z.First.Name} {z.First.Start * 100:F1} → {z.First.End * 100:F1}/{z.Second.End * 100:F1} cm")) + (okLegs ? " OK" : " FEHLER"));
             }
             log.AppendLine($"  {steps} Schritte in {ms} ms ({(steps > 0 ? ms / (double)steps : 0):F1} ms/Schritt), zu tief eingedrungen {deeper} (max {maxDeeper * 100:F2} cm), Ausnahmen {errors}, NaN {nan}; " +
                            $"nach Grundstellung: max. Abweichung {maxDiff * 1000:F2} mm, Teile verschieden {partsDiff}, Gelenke verschieden {jd.Count} {string.Join(",", jd.Take(8))}");
