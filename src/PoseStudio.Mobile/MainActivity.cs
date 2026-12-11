@@ -74,6 +74,8 @@ public partial class MainActivity : Activity
             _floor = saved.Floor; _shadow = saved.Shadow;
             if (saved.Set != null) _set = saved.Set;
             _bgImageUri = saved.BackgroundImage; _bgStretch = saved.Stretch;
+            if (saved.Body != null) _props = saved.Body;
+            _bodyColor = saved.BodyColor;
         }
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -121,7 +123,7 @@ public partial class MainActivity : Activity
         var middle = _middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _frame = new AspectFrame(this);
         _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]), StartCamera = saved?.Camera };
-        _view.StateChanged += (pose, cam) => { _lastPose = pose; _lastCam = cam; SaveState(); };
+        _view.StateChanged += (pose, cam) => { _lastPose = pose; _lastCam = cam; SaveState(); RunOnUiThread(RefreshFingers); };
         ApplyScene();
         if (_bgImageUri != null) LoadBackgroundImage();
         _view.Collision = _collisionStart;
@@ -252,6 +254,7 @@ public partial class MainActivity : Activity
         row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); m.Mirror(); m.Update(); m.GroundToFloor(); })));
         row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); m.ResetAll(); m.GroundToFloor(); })));
         pose.AddView(row);
+        pose.AddView(BuildHands());
         var help = new TextView(this)
         {
             Text = "Antippen: Körperteil wählen\nAm Körper ziehen: bewegen (Hand/Fuß folgen dem Finger, Becken verschiebt die Figur)\n" +
@@ -357,7 +360,7 @@ public partial class MainActivity : Activity
     {
         var m = new Mannequin();
         if (s.Face != null) m.SetFace(s.Face);
-        m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, new Proportions { HeightCm = s.Style.IsFemale() ? 168 : 180 });
+        m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, _props.Clone());
         ApplyColors(m, s.Style);
         ApplyLook(m);
         m.SetPose(_savedPose ?? _poses[_pose].ToPose());
@@ -386,6 +389,8 @@ public partial class MainActivity : Activity
         public SetSettings? Set { get; set; }
         public string? BackgroundImage { get; set; }
         public ImageStretch Stretch { get; set; } = ImageStretch.UniformToFill;
+        public Proportions? Body { get; set; }
+        public string? BodyColor { get; set; }
     }
 
     private PoseData? _savedPose, _lastPose;
@@ -408,15 +413,15 @@ public partial class MainActivity : Activity
         {
             var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Pose = _lastPose, Camera = _lastCam,
                 Clothes = _clothes, Hair = _hair, HairColor = _hairColor, Light = _light, Background = _bgColor, Floor = _floor, Shadow = _shadow,
-                Set = _set, BackgroundImage = _bgImageUri, Stretch = _bgStretch };
+                Set = _set, BackgroundImage = _bgImageUri, Stretch = _bgStretch, Body = _props, BodyColor = _bodyColor };
             GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.Edit()?.PutString("zustand", System.Text.Json.JsonSerializer.Serialize(st))?.Apply();
         }
         catch { }
     }
 
-    private static void ApplyColors(Mannequin m, FigureStyle st)
+    private void ApplyColors(Mannequin m, FigureStyle st)
     {
-        m.BodyColor = st == FigureStyle.Mannequin ? G.Color.FromRgb(0xD9, 0xB8, 0x8F) : st.IsSmooth() ? G.Color.FromRgb(0xE4, 0xE3, 0xE9) : G.Color.FromRgb(0xE3, 0xBE, 0xA2);
+        m.BodyColor = BodyColorFor(st);
         m.HairColor = G.Color.FromRgb(0x5A, 0x3A, 0x2A);
     }
 
@@ -430,21 +435,12 @@ public partial class MainActivity : Activity
 
     private void StepStyle()
     {
+        bool wasFemale = Styles[_style].Style.IsFemale();
         _style = (_style + 1) % Styles.Length;
-        var s = Styles[_style];
-        _view.Change(m =>
-        {
-            _view.CancelGesture();
-            var pose = m.GetPose();
-            var sel = m.Selected?.Id;
-            m.SetFace(s.Face ?? FaceKinds.Real);
-            m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, new Proportions { HeightCm = s.Style.IsFemale() ? 168 : 180 });
-            ApplyColors(m, s.Style);
-            ApplyLook(m);
-            m.SetPose(pose);
-            m.Select(sel != null && m.Joints.Any(j => j.Id == sel) ? m[sel] : null);
-            m.GroundToFloor();
-        });
+        bool female = Styles[_style].Style.IsFemale();
+        // Standardgröße an das Geschlecht anpassen, eigene Größe behalten
+        if (wasFemale != female && Math.Abs(_props.HeightCm - (wasFemale ? 168 : 180)) < 0.5) _props.HeightCm = female ? 168 : 180;
+        RebuildFigure();
         UpdateLabels();
         if (_tab != 0) ShowTab(_tab);   // Listen hängen vom Stil ab
     }

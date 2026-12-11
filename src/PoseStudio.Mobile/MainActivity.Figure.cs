@@ -28,7 +28,7 @@ public partial class MainActivity
     {
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _tabPose = MakeButton("Pose", (_, _) => ShowTab(0));
-        _tabCloth = MakeButton("Kleidung", (_, _) => ShowTab(1));
+        _tabCloth = MakeButton("Figur", (_, _) => ShowTab(1));
         _tabHair = MakeButton("Haare", (_, _) => ShowTab(2));
         _tabScene = MakeButton("Szene", (_, _) => ShowTab(3));
         foreach (var b in new[] { _tabPose, _tabCloth, _tabHair, _tabScene })
@@ -62,6 +62,7 @@ public partial class MainActivity
     {
         _clothBox.RemoveAllViews();
         var st = CurrentStyle;
+        FillBody(_clothBox);
         if (st == FigureStyle.Mannequin) { _clothBox.AddView(Note("Die Gliederpuppe trägt keine Kleidung.")); return; }
         if (st.IsReal())
         {
