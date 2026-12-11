@@ -77,6 +77,13 @@ public partial class MainActivity : Activity
             if (saved.Body != null) _props = saved.Body;
             _bodyColor = saved.BodyColor;
         }
+        if (saved?.Figures is { Count: > 0 } figs)
+        {
+            _specs = figs;
+            _active = Math.Clamp(saved.ActiveFigure, 0, figs.Count - 1);
+            LoadSpec(_specs[_active]);
+        }
+        else _specs = new List<FigureSpec> { CaptureSpecWithPose(_savedPose) };
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
         root.SetBackgroundColor(Color.Rgb(0x2A, 0x30, 0x3A));
@@ -98,7 +105,7 @@ public partial class MainActivity : Activity
         _formatBtn = MakeButton("", (_, _) => StepFormat()); bar.AddView(_formatBtn);
         bar.AddView(MakeButton("Ansicht", (_, _) => _view.QueueEvent(() =>
         {
-            if (_view.Figure != null) { _view.Camera.Yaw = 0; _view.Camera.Pitch = 5; _view.FitCamera(_view.Figure); }
+            if (_view.Figures.Count > 0) { _view.Camera.Yaw = 0; _view.Camera.Pitch = 5; _view.FitCamera(_view.Figures); }
             _view.RequestRender();
         })));
         var prefs = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private);
@@ -122,8 +129,15 @@ public partial class MainActivity : Activity
         // ---- Mitte: Ansicht im Exportformat + Seitenleiste
         var middle = _middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _frame = new AspectFrame(this);
-        _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]), StartCamera = saved?.Camera };
-        _view.StateChanged += (pose, cam) => { _lastPose = pose; _lastCam = cam; SaveState(); RunOnUiThread(() => { RefreshFingers(); RefreshProp(); }); };
+        var startSpecs = _specs.Select(sp => sp.Clone()).ToList();
+        var startPose = _poses[_pose].ToPose();
+        _view = new FigureView(this)
+        {
+            CreateFigures = () => startSpecs.Select(sp => BuildFrom(sp, sp.Pose ?? startPose)).ToList(),
+            StartActive = _active, StartCamera = saved?.Camera,
+        };
+        _view.StateChanged += (poses, active, cam) => RunOnUiThread(() => { _lastPoses = poses; _lastCam = cam; SaveState(); RefreshFingers(); RefreshProp(); });
+        _view.ActiveChanged += OnActiveChanged;
         ApplyScene();
         if (_bgImageUri != null) LoadBackgroundImage();
         _view.Collision = _collisionStart;
@@ -357,18 +371,7 @@ public partial class MainActivity : Activity
 
     // ================================================================= Kopfleiste
 
-    private Mannequin BuildFigure((FigureStyle Style, string? Face, string Name) s)
-    {
-        var m = new Mannequin();
-        if (s.Face != null) m.SetFace(s.Face);
-        m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, _props.Clone());
-        ApplyColors(m, s.Style);
-        ApplyLook(m);
-        m.SetPose(_savedPose ?? _poses[_pose].ToPose());
-        _savedPose = null;
-        m.GroundToFloor();
-        return m;
-    }
+    private FigureSpec CaptureSpecWithPose(PoseData? pose) { var sp = CaptureSpec(); sp.Pose = pose; return sp; }
 
     // ================================================================= Zustand behalten
 
@@ -392,9 +395,11 @@ public partial class MainActivity : Activity
         public ImageStretch Stretch { get; set; } = ImageStretch.UniformToFill;
         public Proportions? Body { get; set; }
         public string? BodyColor { get; set; }
+        public List<FigureSpec>? Figures { get; set; }
+        public int ActiveFigure { get; set; }
     }
 
-    private PoseData? _savedPose, _lastPose;
+    private PoseData? _savedPose;
     private CameraData? _lastCam;
 
     private TabletState? LoadState()
@@ -412,7 +417,9 @@ public partial class MainActivity : Activity
     {
         try
         {
-            var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Pose = _lastPose, Camera = _lastCam,
+            if (_active >= 0 && _active < _specs.Count) _specs[_active] = CaptureSpec();
+            var figs = _specs.Select((sp, i) => { var c = sp.Clone(); c.Pose = _lastPoses != null && i < _lastPoses.Count ? _lastPoses[i] : sp.Pose; return c; }).ToList();
+            var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Camera = _lastCam, Figures = figs, ActiveFigure = Math.Max(0, _active),
                 Clothes = _clothes, Hair = _hair, HairColor = _hairColor, Light = _light, Background = _bgColor, Floor = _floor, Shadow = _shadow,
                 Set = _set, BackgroundImage = _bgImageUri, Stretch = _bgStretch, Body = _props, BodyColor = _bodyColor };
             GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.Edit()?.PutString("zustand", System.Text.Json.JsonSerializer.Serialize(st))?.Apply();
@@ -422,7 +429,7 @@ public partial class MainActivity : Activity
 
     private void ApplyColors(Mannequin m, FigureStyle st)
     {
-        m.BodyColor = BodyColorFor(st);
+        m.BodyColor = BodyColorFor(st, _bodyColor);
         m.HairColor = G.Color.FromRgb(0x5A, 0x3A, 0x2A);
     }
 

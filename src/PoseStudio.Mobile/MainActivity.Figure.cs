@@ -62,6 +62,7 @@ public partial class MainActivity
     {
         _clothBox.RemoveAllViews();
         var st = CurrentStyle;
+        FillFigureList(_clothBox);
         FillBody(_clothBox);
         _clothSec = Section(_clothBox, "Kleidung");
         if (st == FigureStyle.Mannequin) { _clothSec.AddView(Note("Die Gliederpuppe trägt keine Kleidung.")); return; }

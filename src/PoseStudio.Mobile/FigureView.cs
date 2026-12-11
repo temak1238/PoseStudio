@@ -27,9 +27,62 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     private int _w, _h;
     private string _chip = "";
     private readonly PoseDragger _drag;
-    private readonly List<PoseData> _undo = new(), _redo = new();
+    private readonly List<(Mannequin Fig, PoseData Pose)> _undo = new(), _redo = new();
 
-    public Mannequin? Figure { get; private set; }
+    /// <summary>Alle Figuren der Szene; bearbeitet wird die aktive (<see cref="Figure"/>). Nur im GL-Thread ändern.</summary>
+    public List<Mannequin> Figures { get; } = new();
+    public int ActiveIndex { get; private set; }
+    public Mannequin? Figure => Figures.Count > 0 ? Figures[Math.Clamp(ActiveIndex, 0, Figures.Count - 1)] : null;
+    /// <summary>Andere Figur ist aktiv geworden (GL-Thread).</summary>
+    public event Action<int>? ActiveChanged;
+    /// <summary>Startfiguren (beim ersten GL-Kontext erzeugt) und die anfangs aktive.</summary>
+    public Func<List<Mannequin>>? CreateFigures { get; set; }
+    public int StartActive { get; set; }
+
+    /// <summary>Figur aktiv machen (GL-Thread): Auswahl der bisherigen Figur aufheben.</summary>
+    public void SetActive(int i)
+    {
+        if (Figures.Count == 0) return;
+        i = Math.Clamp(i, 0, Figures.Count - 1);
+        if (i == ActiveIndex) return;
+        Figure?.Select(null); Figure?.SelectProp(false);
+        ActiveIndex = i;
+        ActiveChanged?.Invoke(i);
+        NotifySelection();
+        RequestRender();
+    }
+
+    /// <summary>Figur hinzufügen (neben die anderen gestellt) und aktiv machen.</summary>
+    public void AddFigure(Func<Mannequin> make) => QueueEvent(() =>
+    {
+        Safe(() =>
+        {
+            var m = make();
+            if (Figures.Count > 0)
+            {
+                double maxX = Figures.Max(f => f.PelvisWorld.X);
+                m.RootPosition = new G.Vector3D(maxX + 0.75, m.RootPosition.Y, Figure!.RootPosition.Z);
+                m.Update(); m.GroundToFloor();
+            }
+            Figure?.Select(null);
+            Figures.Add(m);
+            ActiveIndex = Figures.Count - 1;
+            ActiveChanged?.Invoke(ActiveIndex);
+        });
+        NotifySelection(); RaiseState(); RequestRender();
+    });
+
+    /// <summary>Aktive Figur entfernen (die letzte bleibt).</summary>
+    public void RemoveActive() => QueueEvent(() =>
+    {
+        if (Figures.Count <= 1) return;
+        var gone = Figure!;
+        Figures.RemoveAt(ActiveIndex);
+        _undo.RemoveAll(u => ReferenceEquals(u.Fig, gone)); _redo.RemoveAll(u => ReferenceEquals(u.Fig, gone));
+        ActiveIndex = Math.Max(0, ActiveIndex - 1);
+        ActiveChanged?.Invoke(ActiveIndex);
+        NotifySelection(); RaiseState(); RequestRender();
+    });
     /// <summary>Selbstkollision beim Ziehen (Arme/Beine gleiten am Körper entlang).</summary>
     public bool Collision
     {
@@ -40,7 +93,6 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     public double LastStepMs { get; private set; }
     public OrbitCamera Camera { get; } = new();
     public GlSceneOptions Options { get; } = new() { Background = G.Color.FromRgb(0xEE, 0xEE, 0xEE) };
-    public Func<Mannequin>? CreateFigure { get; set; }
     /// <summary>Objekt wurde in der Ansicht verschoben (GL-Thread).</summary>
     public event Action? PropMoved;
 
@@ -63,7 +115,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
             Camera.Distance = Math.Clamp(0.42 / Math.Tan(Camera.VerticalFov * Math.PI / 360), OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
             Camera.Pitch = 0;
         }
-        else { FitCamera(Figure); Camera.Pitch = 5; }
+        else { FitCamera(Figures); Camera.Pitch = 5; }
         RaiseState(); RequestRender();
     });
 
@@ -88,8 +140,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     /// <summary>Rückgängig/Wiederholen möglich.</summary>
     public event Action<bool, bool>? UndoChanged;
     /// <summary>Pose oder Kamera haben sich geändert (GL-Thread; zum Speichern des Zustands).</summary>
-    public event Action<PoseData, CameraData>? StateChanged;
-    private void RaiseState() { if (Figure != null) StateChanged?.Invoke(Figure.GetPose(), Camera.ToData()); }
+    public event Action<List<PoseData>, int, CameraData>? StateChanged;
+    private void RaiseState() { if (Figures.Count > 0) StateChanged?.Invoke(Figures.Select(f => f.GetPose()).ToList(), ActiveIndex, Camera.ToData()); }
     /// <summary>Gespeicherte Kamera, die nach dem Aufbau der Figur übernommen wird.</summary>
     public CameraData? StartCamera { get; set; }
 
@@ -176,14 +228,20 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     public void CancelGesture() { _mode = Mode.None; _pressJoint = null; }
 
     /// <summary>Kamera so setzen, dass die ganze Figur ins Bild passt.</summary>
-    public void FitCamera(Mannequin m)
+    public void FitCamera(Mannequin m) => FitCamera(new[] { m });
+
+    /// <summary>Kamera so setzen, dass alle Figuren ins Bild passen.</summary>
+    public void FitCamera(IReadOnlyList<Mannequin> figs)
     {
-        double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
-        var pel = m.PelvisWorld;
+        if (figs.Count == 0) return;
+        double top = figs.Max(f => f.ComputeMaxY()), bottom = figs.Min(f => f.ComputeMinY());
+        double minX = figs.Min(f => f.PelvisWorld.X), maxX = figs.Max(f => f.PelvisWorld.X);
+        var pel = new G.Point3D((minX + maxX) / 2, 0, figs.Average(f => f.PelvisWorld.Z));
         Camera.Target = new G.Point3D(pel.X, (top + bottom) / 2, pel.Z);
+        double span = Math.Max(top - bottom, (maxX - minX + 0.8) * (_w > 0 && _h > 0 ? (double)_h / _w : 1));
         double fov = Camera.VerticalFov * Math.PI / 180;
         double aspect = _w > 0 && _h > 0 ? (double)_w / _h : 1;
-        double need = (top - bottom) * 0.6 / Math.Tan(fov / 2) / Math.Min(1, aspect);
+        double need = span * 0.6 / Math.Tan(fov / 2) / Math.Min(1, aspect);
         Camera.Distance = Math.Clamp(need, OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
     }
 
@@ -193,27 +251,27 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     public void PushUndo()
     {
         if (Figure == null) return;
-        _undo.Add(Figure.GetPose());
+        _undo.Add((Figure, Figure.GetPose()));
         if (_undo.Count > 60) _undo.RemoveAt(0);
         _redo.Clear();
         UndoChanged?.Invoke(true, false);
     }
 
-    public void Undo() => Change(m =>
+    public void Undo() => Change(_ =>
     {
         if (_undo.Count == 0) return;
-        _redo.Add(m.GetPose());
-        var p = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
-        m.SetPose(p);
+        var (fig, p) = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
+        _redo.Add((fig, fig.GetPose()));
+        fig.SetPose(p);
         UndoChanged?.Invoke(_undo.Count > 0, true);
     });
 
-    public void Redo() => Change(m =>
+    public void Redo() => Change(_ =>
     {
         if (_redo.Count == 0) return;
-        _undo.Add(m.GetPose());
-        var p = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
-        m.SetPose(p);
+        var (fig, p) = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
+        _undo.Add((fig, fig.GetPose()));
+        fig.SetPose(p);
         UndoChanged?.Invoke(true, _redo.Count > 0);
     });
 
@@ -240,9 +298,9 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
             try
             {
                 if (Figure == null || _renderer == null) throw new InvalidOperationException("Figur noch nicht bereit.");
-                var figs = new[] { Figure };
+                var figs = Figures.ToArray();
                 var sel = Figure.Selected; bool propSel = Figure.PropSelected;
-                Figure.Select(null); Figure.SelectProp(false);   // keine orangefarbene Hervorhebung im Bild
+                foreach (var f in figs) { f.Select(null); f.SelectProp(false); }   // keine orangefarbene Hervorhebung im Bild
                 var looks = new byte[4][];
                 for (int look = 0; look < 4; look++)
                 {
@@ -273,10 +331,11 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         var api = GlLoader.ForAndroid();
         _renderer = new SceneRenderer(api);
         _chip = api.GetStringS(Silk.NET.OpenGLES.StringName.Renderer) ?? "?";
-        if (Figure == null && CreateFigure != null)
+        if (Figures.Count == 0 && CreateFigures != null)
         {
-            Figure = CreateFigure();
-            FitCamera(Figure);
+            Figures.AddRange(CreateFigures());
+            ActiveIndex = Math.Clamp(StartActive, 0, Math.Max(0, Figures.Count - 1));
+            FitCamera(Figures);
             if (StartCamera != null) Camera.FromData(StartCamera);
             FigureReady?.Invoke();
         }
@@ -287,14 +346,14 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         bool first = _w == 0;
         _w = width; _h = height;
         _drag.Width = width; _drag.Height = height;
-        if (first && Figure != null) FitCamera(Figure);
+        if (first && Figures.Count > 0 && StartCamera == null) FitCamera(Figures);
     }
 
     public void OnDrawFrame(IGL10? gl)
     {
         if (_renderer == null || _w == 0) return;
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var figs = Figure != null ? new[] { Figure } : Array.Empty<Mannequin>();
+        var figs = Figures;
         Options.Extras = ShowLightMarker && Figure != null ? LightMarker(Figure) : Array.Empty<(G.MeshGeometry3D, G.Color)>();
         _renderer.DrawToScreen(figs, Camera, Options, _w, _h);
         FrameDrawn?.Invoke(sw.Elapsed.TotalMilliseconds, _chip);
@@ -408,7 +467,8 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     {
         _dragStarted = false; _ikRel = null; _ground = null; _pressJoint = null;
         if (Figure == null) { _mode = Mode.Orbit; return; }
-        var hit = _drag.Pick(new[] { Figure }, x, y);
+        var hit = _drag.Pick(Figures, x, y);
+        if (hit != null && !ReferenceEquals(hit.Figure, Figure)) SetActive(Figures.IndexOf(hit.Figure));   // andere Figur antippen = aktiv
         if (hit is { IsProp: true }) { _mode = Mode.Prop; return; }   // Objekt ziehen: verschieben, die Hände folgen
         if (hit == null || hit.Joint == null) { _mode = Mode.Orbit; return; }
         _pressJoint = hit.Joint;

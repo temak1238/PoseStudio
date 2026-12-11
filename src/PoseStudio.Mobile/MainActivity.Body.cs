@@ -17,11 +17,6 @@ public partial class MainActivity
 
     private static readonly string[] BodyPresets = { "#E3BEA2", "#F8E2D4", "#C68E6A", "#8D5A3B", "#5A3A28", "#D9B88F", "#E4E3E9", "#BDBDBD", "#7A7A7A", "#5C8DD6" };
 
-    private G.Color BodyColorFor(FigureStyle st) =>
-        _bodyColor != null ? G.Color.Parse(_bodyColor, G.Colors.Gray)
-        : st == FigureStyle.Mannequin ? G.Color.FromRgb(0xD9, 0xB8, 0x8F) : st.IsSmooth() ? G.Color.FromRgb(0xE4, 0xE3, 0xE9)
-        : st.IsAnime() ? G.Color.FromRgb(0xF8, 0xE2, 0xD4) : G.Color.FromRgb(0xE3, 0xBE, 0xA2);
-
     // ================================================================= Körper (Reiter Figur, oben)
 
     private void FillBody(LinearLayout parent)
@@ -32,11 +27,11 @@ public partial class MainActivity
         {
             var sw = new View(this);
             sw.SetBackgroundColor(Color.ParseColor(hex));
-            sw.Click += (_, _) => { _bodyColor = hex; var c = BodyColorFor(CurrentStyle); _view.Change(m => m.BodyColor = c); SaveState(); };
+            sw.Click += (_, _) => { _bodyColor = hex; var c = BodyColorFor(CurrentStyle, _bodyColor); _view.Change(m => m.BodyColor = c); SaveState(); };
             row.AddView(sw, new LinearLayout.LayoutParams(Dp(22), Dp(22)) { RightMargin = Dp(3) });
         }
         b.AddView(row);
-        b.AddView(MakeButton("Standardfarbe", (_, _) => { _bodyColor = null; var c = BodyColorFor(CurrentStyle); _view.Change(m => m.BodyColor = c); SaveState(); }));
+        b.AddView(MakeButton("Standardfarbe", (_, _) => { _bodyColor = null; var c = BodyColorFor(CurrentStyle, _bodyColor); _view.Change(m => m.BodyColor = c); SaveState(); }));
         void P(string label, double min, double max, Func<Proportions, double> get, Action<Proportions, double> set) =>
             Slider(b, label, min, max, () => get(_props), v => { set(_props, v); RebuildFigure(); });
         P("Körpergröße (cm)", 50, 230, p => p.HeightCm, (p, v) => p.HeightCm = v);
