@@ -24,6 +24,8 @@ SOFTWARE.
 Third-party components (not covered by the MIT license above)
 
 - ONNX Runtime (Microsoft.ML.OnnxRuntime) – MIT License
+- Silk.NET.OpenGLES – MIT License
+- ANGLE (av_libglesv2.dll from Avalonia.Angle.Windows.Natives) – BSD 3-Clause License
 - MediaPipe person detection / pose estimation models from the OpenCV Model Zoo
   (src/PoseStudio/Models/*_mediapipe_2023mar.onnx) – Apache License 2.0
 - Optional, not included: RTMW3D-x and YOLOX-m (Human-Art) from OpenMMLab –

@@ -109,10 +109,11 @@ Generiert über SwarmUI vom Tablet aus (`publish\PoseStudioSwarm-<Version>.apk`,
 - SwarmUI hat keine Anmeldung – die App erreicht den Server nur im Heimnetz (unterwegs per VPN).
 
 ## Entwicklung
-- .NET 10, WPF; einziges Paket: Microsoft.ML.OnnxRuntime (MIT) für die Posenerkennung. Modelle in `src/PoseStudio/Models` (siehe README-Modelle.txt)
+- .NET 10, WPF; Pakete: Microsoft.ML.OnnxRuntime (MIT) für die Posenerkennung, Silk.NET.OpenGLES (MIT) und ANGLE (BSD) für den OpenGL-Renderer. Modelle in `src/PoseStudio/Models` (siehe README-Modelle.txt)
 - Paket bauen: `build\Build-Package.ps1` (vorher Version in `Directory.Build.props` hochzählen)
 - Projekte:
   - `src/PoseStudio.Core` – plattformunabhängiger Kern ohne WPF: Figur, Skelett, IK, Skinning, MakeHuman (Körper, Kleidung, Frisuren, Posen), Haar- und Stoffsimulation, Eigenschatten-Berechnung, eigene Geometrietypen (`PoseStudio.Geometry`, rechnen wie die WPF-3D-Typen). Gedacht für das Windows-Programm und die geplante Tablet-App zum Posieren.
+  - `src/PoseStudio.Render` – OpenGL-ES-3-Renderer für Figuren aus dem Kern (je Pixel beleuchtet, Eigen- und Bodenschatten über Schattenkarte, Cel-Shading/2D/Strichzeichnung mit Konturen, Auswahl, Bild-Export ohne Fenster). Für die Tablet-App (System-EGL) und unter Windows über ANGLE (Direct3D 11, ohne Grafikkarte WARP). Vergleich mit dem WPF-Renderer: `PoseStudio.exe --gl-compare <Ordner>`.
   - `src/PoseStudio` (WPF) – Oberfläche und Darstellung; `Rendering/FigureVisual` gleicht die Figur aus dem Kern in WPF-3D-Modelle ab (Materialien, Auswahl, Cel-Shading).
   - `src/PoseStudio.SwarmCore` (SwarmUI-Client, Einstellungen, Ergebnisliste – gemeinsam), `src/PoseStudio.Tablet` (.NET MAUI, nur Android)
 - Tablet-APK bauen: `build\Build-Tablet.ps1` (Version kommt aus `Directory.Build.props`, wie beim Windows-Programm; braucht Workload `maui-android`, Android SDK unter `C:\Android\Sdk`, JDK 17; signiert immer mit demselben eigenen Schlüssel, damit Updates über die alte Version installierbar sind – Schlüssel und Kennwort liegen nicht im Repo, Pfad zur props-Datei per `-p:PoseStudioSigningProps=…`; ohne Schlüssel bricht der Release-Build ab)

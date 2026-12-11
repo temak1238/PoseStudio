@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\PoseStudio.SwarmCore\PoseStudio.SwarmCore.csproj" />
     <ProjectReference Include="..\PoseStudio.Core\PoseStudio.Core.csproj" />
+    <ProjectReference Include="..\PoseStudio.Render\PoseStudio.Render.csproj" />
   </ItemGroup>
 
 

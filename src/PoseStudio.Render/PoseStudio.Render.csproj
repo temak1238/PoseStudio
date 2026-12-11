@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- OpenGL-ES-3-Renderer für Figuren aus PoseStudio.Core: Tablet-App (Android) und – über ANGLE – Windows. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PoseStudio.Render</AssemblyName>
+    <RootNamespace>PoseStudio.Render</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PoseStudio.Core\PoseStudio.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.OpenGLES" Version="2.23.0" />
+    <!-- ANGLE (BSD-Lizenz): OpenGL ES über Direct3D 11 unter Windows; unter Android nutzt der Renderer das System-EGL. -->
+    <PackageReference Include="Avalonia.Angle.Windows.Natives" Version="2.1.27548.20260419" />
+  </ItemGroup>
+
+</Project>

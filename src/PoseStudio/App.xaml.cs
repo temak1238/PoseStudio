@@ -276,6 +276,15 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--gl-compare")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            try { GlCompareTest.Run(e.Args[1]); }
+            catch (Exception ex) { Directory.CreateDirectory(e.Args[1]); File.WriteAllText(Path.Combine(e.Args[1], "fehler.txt"), ex.ToString()); }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--real")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
