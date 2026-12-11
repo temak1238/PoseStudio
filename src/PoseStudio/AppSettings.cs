@@ -63,6 +63,8 @@ public sealed class AppSettings
     public bool ControlNetRegions { get; set; }
     public bool ControlNetOnly { get; set; }
     public bool ClickSelectsFigure { get; set; }
+    /// <summary>Selbstkollision beim Ziehen (Standard an).</summary>
+    public bool Collision { get; set; } = true;
     /// <summary>Haare und Stoff: 0 = immer live, 1 = beim Ziehen einfrieren, 2 = eingefroren.</summary>
     public int DynamicsMode { get; set; } = 1;
     /// <summary>SwarmUI-Fenster: Server, Einstellungen, Profile.</summary>

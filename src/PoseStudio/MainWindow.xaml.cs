@@ -1448,6 +1448,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         CnRegionCheck.IsChecked = s.ControlNetRegions;
         CnOnlyCheck.IsChecked = s.ControlNetOnly;
         ClickSelectsFigureCheck.IsChecked = s.ClickSelectsFigure;
+        CollisionCheck.IsChecked = s.Collision;
         RefOpacitySlider.Value = Math.Clamp(s.ReferenceOpacity, 10, 90);
         PhotoBodyCombo.SelectedIndex = s.PhotoBodyRtmw3d ? 1 : 0;
         PhotoFingersCheck.IsChecked = s.PhotoFingers;
@@ -1508,6 +1509,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         s.ControlNetRegions = CnRegionCheck.IsChecked == true;
         s.ControlNetOnly = CnOnlyCheck.IsChecked == true;
         s.ClickSelectsFigure = ClickSelectsFigureCheck.IsChecked == true;
+        s.Collision = CollisionCheck.IsChecked == true;
         s.ReferenceImage = null; // Referenzfotos stehen jetzt je Figur in s.Figures
         s.ReferenceOpacity = RefOpacitySlider.Value;
         s.PhotoBodyRtmw3d = PhotoBodyCombo.SelectedIndex == 1;
@@ -2057,12 +2059,12 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             // Kopf mit der Maus: Blickpunkt folgt der Maus, waagerecht = drehen, senkrecht = nicken, kein Neigen
             var head = _figure["head"];
             double b0 = head.BendValue, s0 = head.SideValue, t0 = head.TwistValue;
-            var probe = ProbePoint(head);
+            var probe = PoseDragger.ProbePoint(_figure, head);
             var a = ToScreen(head.World.Transform(probe));
-            for (int i = 0; i < 10; i++) { FollowMouse(head, new Vector(4, 0)); _figure.Update(); }
+            for (int i = 0; i < 10; i++) { Dragger().FollowPointer(_figure, head, 4, 0); _figure.Update(); }
             var b = ToScreen(head.World.Transform(probe));
             double turned = head.TwistValue - t0, nodH = head.BendValue - b0;
-            for (int i = 0; i < 10; i++) { FollowMouse(head, new Vector(0, 4)); _figure.Update(); }
+            for (int i = 0; i < 10; i++) { Dragger().FollowPointer(_figure, head, 0, 4); _figure.Update(); }
             var c = ToScreen(head.World.Transform(probe));
             double nod = head.BendValue - b0 - nodH;
             bool ok = Math.Abs(turned) > 3 && b.X - a.X > 20 && Math.Abs(b.Y - a.Y) < 10 && Math.Abs(nod) > 3 && c.Y - b.Y > 20
@@ -2860,6 +2862,15 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         PoseChanged(false);
     }
 
+    /// <summary>Gemeinsame Zieh-Logik (Kern) für die aktuelle Ansicht.</summary>
+    private PoseDragger Dragger() => new()
+    {
+        Camera = _cam,
+        Width = View.ActualHeight >= 1 ? View.ActualWidth : 1280,
+        Height = View.ActualHeight >= 1 ? View.ActualHeight : 720,
+        Collision = CollisionCheck.IsChecked == true,
+    };
+
     private static bool IsLimbEnd(Joint j) => j.Id.StartsWith("wrist") || j.Id.StartsWith("ankle");
 
     /// <summary>Hand/Fuß mit der Maus führen: der Zielpunkt folgt der Maus in der Bildebene, Arm bzw. Bein per IK.</summary>
@@ -2870,15 +2881,9 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             StatusText.Text = "Diese Hand hält ein Objekt – bitte das Objekt bewegen (Strg + ziehen am Objekt).";
             return;
         }
-        var root = _figure.RootPosition;
-        if (_ikTargetRel == null)
-            _ikTargetRel = (Vector3D)j.World.Transform(new Point3D(0, 0, 0)) - root;
-        var cur = (Point3D)(_ikTargetRel.Value + root);
-        double z = Math.Max(0.2, Vector3D.DotProduct(cur - _cam.Position, _cam.LookDirection));
-        double px = z * Math.Tan(_cam.VerticalFov * Math.PI / 360) * 2 / Math.Max(1, View.ActualHeight);
-        var target = cur + _cam.Right * d.X * px - _cam.Up * d.Y * px;
-        _ikTargetRel = (Vector3D)target - root;
-        _figure.ReachTo(j, target);
+        G.Vector3D? rel = _ikTargetRel;
+        Dragger().DragLimbEnd(_figure, j, d.X, d.Y, ref rel);
+        _ikTargetRel = rel;
     }
 
     private void DragJoint(Joint j, Vector d)
@@ -2895,7 +2900,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 var wrist = _figure["wrist" + j.Id[^2..]];
                 if (_figure.HandHoldsProp(wrist)) { StatusText.Text = "Diese Hand hält ein Objekt – das Objekt steuert den Arm."; return; }
             }
-            _figure.SwivelLimb(j, d.X * 0.6);
+            Dragger().Swivel(_figure, j, d.X * 0.6);
         }
         else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
@@ -2904,65 +2909,9 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         }
         else
         {
-            FollowMouse(j, d);
+            Dragger().FollowPointer(_figure, j, d.X, d.Y);
         }
         PoseChanged();
-    }
-
-    /// <summary>Bewegt das Körperteil so, dass sein Ende der Maus folgt (gedämpfte kleinste Quadrate
-    /// über die Achsen Beugen/Seitlich) – funktioniert dadurch aus jeder Kameraperspektive.</summary>
-    private void FollowMouse(Joint j, Vector mouse)
-    {
-        var axes = new List<(Func<double> get, Action<double> set, AxisDef def)>();
-        if (j.Bend != null) axes.Add((() => j.BendValue, v => j.BendValue = v, j.Bend));
-        // Kopf: Blick folgt der Maus – waagerecht drehen, senkrecht nicken (seitlich neigen per Umschalt)
-        if (j.Id == "head" && j.Twist != null) axes.Add((() => j.TwistValue, v => j.TwistValue = v, j.Twist));
-        else if (j.Side != null) axes.Add((() => j.SideValue, v => j.SideValue = v, j.Side));
-        if (axes.Count == 0) return;
-
-        var probe = ProbePoint(j);
-        var p0 = ToScreen(j.World.Transform(probe));
-        var jac = new Vector[axes.Count];
-        for (int i = 0; i < axes.Count; i++)
-        {
-            var (get, set, _) = axes[i];
-            double old = get();
-            set(old + 1);
-            _figure.Update();
-            jac[i] = ToScreen(j.World.Transform(probe)) - p0; // Pixel pro Grad
-            set(old);
-        }
-        _figure.Update();
-
-        const double damping = 0.3;
-        double[] delta;
-        if (axes.Count == 1)
-        {
-            delta = new[] { (jac[0] * mouse) / (jac[0].LengthSquared + damping) };
-        }
-        else
-        {
-            double a = jac[0].LengthSquared + damping, b = jac[0] * jac[1], c = jac[1].LengthSquared + damping;
-            double r0 = jac[0] * mouse, r1 = jac[1] * mouse;
-            double det = a * c - b * b;
-            if (Math.Abs(det) < 1e-9) return;
-            delta = new[] { (c * r0 - b * r1) / det, (a * r1 - b * r0) / det };
-        }
-        for (int i = 0; i < axes.Count; i++)
-        {
-            var (get, set, def) = axes[i];
-            set(Math.Clamp(get() + Math.Clamp(delta[i], -8, 8), def.Min, def.Max));
-        }
-    }
-
-    private Point3D ProbePoint(Joint j)
-    {
-        if (j.Parent == null) return new Point3D(0, 0.5, 0);
-        if (j.Id == "head") return new Point3D(0, 0.09, 0.35);   // Punkt vor dem Gesicht: der Blick folgt der Maus
-        var child = _figure.Joints.FirstOrDefault(c => ReferenceEquals(c.Parent, j));
-        if (child != null) return (Point3D)child.Offset;
-        if (j.IsFinger) return new Point3D(0, -0.02, 0);
-        return j.Id.StartsWith("ankle") ? new Point3D(0, -0.04, 0.15) : new Point3D(0, -0.15, 0); // Hand: Richtung Fingerspitzen
     }
 
     private Point ToScreen(Point3D p)

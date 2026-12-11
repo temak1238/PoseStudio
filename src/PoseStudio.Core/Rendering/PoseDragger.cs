@@ -14,6 +14,56 @@ public sealed class PoseDragger
     public required OrbitCamera Camera { get; init; }
     public double Width { get; set; } = 1280;
     public double Height { get; set; } = 720;
+    /// <summary>Selbstkollision: Arme und Beine gleiten am Körper entlang statt einzutauchen.</summary>
+    public bool Collision { get; set; } = true;
+
+    /// <summary>Einen Zieh-Schritt ausführen; mit Kollision wird er nur so weit übernommen, wie die Körperhülle nicht
+    /// tiefer eindringt als vorher (Halbierungssuche über die Gelenkwerte). Rechnet nur Gelenke; danach Update aufrufen.</summary>
+    public void Step(Mannequin fig, Action step)
+    {
+        if (!Collision) { step(); fig.UpdateJoints(); return; }
+        var col = BodyCollider.For(fig);
+        fig.UpdateJoints();
+        var p0 = col.Penetrations();
+        var before = Snapshot(fig);
+        step();
+        fig.UpdateJoints();
+        var after = Snapshot(fig);
+        // auch Zwischenstände prüfen, damit ein großer Schritt nicht durch den Körper hindurchspringt
+        double lo = 0, hi = -1;
+        foreach (var t in new[] { 0.34, 0.67, 1.0 })
+        {
+            Apply(fig, before, after, t);
+            if (!col.NoDeeper(p0)) { hi = t; break; }
+            lo = t;
+        }
+        if (hi < 0) return;   // alles frei, Endstand ist gesetzt
+        for (int i = 0; i < 7; i++)
+        {
+            double mid = (lo + hi) / 2;
+            Apply(fig, before, after, mid);
+            if (!col.NoDeeper(p0)) hi = mid; else lo = mid;
+        }
+        Apply(fig, before, after, lo);
+    }
+
+    private static (double B, double S, double T)[] Snapshot(Mannequin m) =>
+        m.Joints.Select(j => (j.BendValue, j.SideValue, j.TwistValue)).ToArray();
+
+    private static void Apply(Mannequin m, (double B, double S, double T)[] a, (double B, double S, double T)[] b, double t)
+    {
+        for (int i = 0; i < m.Joints.Count; i++)
+        {
+            var j = m.Joints[i];
+            j.BendValue = a[i].B + (b[i].B - a[i].B) * t;
+            j.SideValue = a[i].S + (b[i].S - a[i].S) * t;
+            j.TwistValue = a[i].T + (b[i].T - a[i].T) * t;
+        }
+        m.UpdateJoints();
+    }
+
+    /// <summary>Ellbogen/Knie schwenken (Hand/Fuß bleiben stehen), mit Kollision.</summary>
+    public void Swivel(Mannequin fig, Joint j, double degrees) => Step(fig, () => fig.SwivelLimb(j, degrees));
 
     private double Focal => Height / 2 / Math.Tan(Camera.VerticalFov * Math.PI / 360);
 
@@ -140,8 +190,9 @@ public sealed class PoseDragger
         var cur = (Point3D)(targetRel.Value + root);
         double px = MetersPerPixel(cur);
         var target = cur + Camera.Right * dx * px - Camera.Up * dy * px;
+        if (Collision) target = BodyCollider.For(fig).PushOut(j, target);   // Ziel an die Körperoberfläche statt hinein
         targetRel = (Vector3D)target - root;
-        fig.ReachTo(j, target);
+        Step(fig, () => fig.ReachTo(j, target));
     }
 
     /// <summary>Figur folgt dem Zeiger auf dem Boden (lastGround = vorheriger Bodenpunkt).</summary>
@@ -204,10 +255,13 @@ public sealed class PoseDragger
             if (Math.Abs(det) < 1e-9) return;
             delta = new[] { (c * r0 - b * r1) / det, (a * r1 - b * r0) / det };
         }
-        for (int i = 0; i < axes.Count; i++)
+        Step(fig, () =>
         {
-            var (get, set, def) = axes[i];
-            set(Math.Clamp(get() + Math.Clamp(delta[i], -8, 8), def.Min, def.Max));
-        }
+            for (int i = 0; i < axes.Count; i++)
+            {
+                var (get, set, def) = axes[i];
+                set(Math.Clamp(get() + Math.Clamp(delta[i], -8, 8), def.Min, def.Max));
+            }
+        });
     }
 }

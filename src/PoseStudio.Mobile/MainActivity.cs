@@ -47,6 +47,7 @@ public class MainActivity : Activity
     private JointUi? _joint;
     private bool _updatingSliders;
     private bool _saveAfterPick;
+    private bool _collisionStart = true;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -80,6 +81,17 @@ public class MainActivity : Activity
             if (_view.Figure != null) { _view.Camera.Yaw = 0; _view.Camera.Pitch = 5; _view.FitCamera(_view.Figure); }
             _view.RequestRender();
         })));
+        var prefs = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private);
+        bool collision = _collisionStart = prefs?.GetBoolean("kollision", true) ?? true;
+        Button? colBtn = null;
+        colBtn = MakeButton(collision ? "Kollision an" : "Kollision aus", (_, _) =>
+        {
+            collision = !collision;
+            _view.Collision = collision;
+            colBtn!.Text = collision ? "Kollision an" : "Kollision aus";
+            prefs?.Edit()?.PutBoolean("kollision", collision)?.Apply();
+        });
+        bar.AddView(colBtn);
         bar.AddView(MakeButton("Speichern", (_, _) => Save()));
         bar.AddView(MakeButton("Ordner …", (_, _) => { _saveAfterPick = false; ChooseFolder(); }));
         var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
@@ -91,6 +103,7 @@ public class MainActivity : Activity
         var middle = _middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         _frame = new AspectFrame(this);
         _view = new FigureView(this) { CreateFigure = () => BuildFigure(Styles[_style]) };
+        _view.Collision = _collisionStart;
         _frame.AddView(_view);
         var viewColumn = _viewColumn = new FrameLayout(this);
         viewColumn.AddView(_frame, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));

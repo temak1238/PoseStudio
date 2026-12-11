@@ -30,6 +30,12 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
     private readonly List<PoseData> _undo = new(), _redo = new();
 
     public Mannequin? Figure { get; private set; }
+    /// <summary>Selbstkollision beim Ziehen (Arme/Beine gleiten am Körper entlang).</summary>
+    public bool Collision
+    {
+        get => _drag.Collision;
+        set => QueueEvent(() => _drag.Collision = value);
+    }
     /// <summary>Dauer des letzten Zieh-Schritts (Pose + Figur neu berechnen) in ms.</summary>
     public double LastStepMs { get; private set; }
     public OrbitCamera Camera { get; } = new();

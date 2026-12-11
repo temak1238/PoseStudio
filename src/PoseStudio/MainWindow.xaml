@@ -83,6 +83,8 @@
                             </UniformGrid>
                             <CheckBox x:Name="ClickSelectsFigureCheck" Content="Figur per Klick in der Ansicht wählen" Margin="0,4,0,0" FontSize="11"
                                       ToolTip="Aus: In der Ansicht lässt sich nur die in der Liste markierte Figur anklicken und bewegen – andere Figuren sind gesperrt." />
+                            <CheckBox x:Name="CollisionCheck" Content="Körper nicht durchdringen (Kollision)" Margin="0,2,0,0" FontSize="11" IsChecked="True"
+                                      ToolTip="Beim Ziehen gleiten Arme, Hände und Beine am Körper entlang, statt hineinzutauchen. Regler und eingetippte Werte bleiben frei." />
                         </StackPanel>
                     </GroupBox>
 

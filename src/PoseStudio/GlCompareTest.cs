@@ -221,7 +221,10 @@ internal static class DragFuzzTest
             var fig = Make();
             var cam = new OrbitCamera { Yaw = 20, Pitch = 8, Distance = 3.6, Target = new P3(0, 0.9, 0) };
             var drag = new PoseDragger { Camera = cam, Width = 800, Height = 1000 };
-            int steps = 0, errors = 0, nan = 0;
+            int steps = 0, errors = 0, nan = 0, deeper = 0;
+            double maxDeeper = 0;
+            var col = BodyCollider.For(fig);
+            log.AppendLine($"{style}: Hülle " + string.Join(", ", col.Capsules.Select(c => $"{c.Name} {c.Radius * 100:F1}")) + $" cm, {col.PairCount} Paare");
             string? firstError = null;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             for (int g = 0; g < 120; g++)
@@ -236,11 +239,16 @@ internal static class DragFuzzTest
                     double dx = (rnd.NextDouble() - 0.5) * 80, dy = (rnd.NextDouble() - 0.5) * 80;
                     try
                     {
+                        fig.UpdateJoints();
+                        var pBefore = BodyCollider.For(fig).Penetrations();
                         if (j.Id == "pelvis") drag.DragFigure(fig, x += dx, y += dy, ref ground);
                         else if (PoseDragger.IsLimbEnd(j) && !fig.HandHoldsProp(j)) drag.DragLimbEnd(fig, j, dx, dy, ref ik);
-                        else if (rnd.Next(6) == 0 && fig.IsLimbJoint(j)) fig.SwivelLimb(j, dx);
+                        else if (rnd.Next(6) == 0 && fig.IsLimbJoint(j)) drag.Swivel(fig, j, dx);
                         else drag.FollowPointer(fig, j, dx, dy);
                         fig.Update(); fig.GroundToFloor();
+                        fig.UpdateJoints();
+                        if (j.Id != "pelvis" && !BodyCollider.For(fig).NoDeeper(pBefore, 0.002))
+                        { deeper++; maxDeeper = Math.Max(maxDeeper, BodyCollider.For(fig).Penetrations().Zip(pBefore).Max(z => z.First - z.Second)); }
                         steps++;
                         if (Bad(fig, out var what)) { nan++; firstError ??= $"NaN nach {j.Id}: {what}"; fig.ResetAll(); }
                     }
@@ -265,7 +273,33 @@ internal static class DragFuzzTest
                 }
             }
             var jd = fig.Joints.Zip(fresh.Joints).Where(p => Math.Abs(p.First.BendValue - p.Second.BendValue) + Math.Abs(p.First.SideValue - p.Second.SideValue) + Math.Abs(p.First.TwistValue - p.Second.TwistValue) > 1e-9).Select(p => p.First.Id).ToList();
-            log.AppendLine($"{style}: {steps} Schritte in {ms} ms ({(steps > 0 ? ms / (double)steps : 0):F1} ms/Schritt), Ausnahmen {errors}, NaN {nan}; " +
+            // Hand zum Bauch ziehen: mit Kollision bleibt sie an der Rumpfhülle, ohne steckt sie darin
+            {
+                (double clear, double pen0, double pen1) Run(bool collision)
+                {
+                    var hf = Make();
+                    var hd = new PoseDragger { Camera = new OrbitCamera { Yaw = 0, Pitch = 5, Distance = 3, Target = new P3(0, 1.0, 0) }, Width = 800, Height = 1000, Collision = collision };
+                    var wr = hf["wrist_r"];
+                    var belly = hf["spine"].World.Transform(new G.Point3D(0, 0.05, 0));
+                    G.Vector3D? ik2 = null;
+                    var c0 = BodyCollider.For(hf); hf.UpdateJoints(); double pa = c0.Penetration();
+                    for (int s2 = 0; s2 < 80; s2++)
+                    {
+                        var hand = wr.World.Transform(new G.Point3D(0, 0, 0));
+                        var a2 = hd.ToScreen(hand); var b2 = hd.ToScreen(belly);
+                        double len = Math.Max(1, Math.Sqrt((b2.X - a2.X) * (b2.X - a2.X) + (b2.Y - a2.Y) * (b2.Y - a2.Y)));
+                        if (len < 2) break;
+                        hd.DragLimbEnd(hf, wr, (b2.X - a2.X) / Math.Max(len, 12) * 12, (b2.Y - a2.Y) / Math.Max(len, 12) * 12, ref ik2);
+                        hf.Update();
+                    }
+                    var c1 = BodyCollider.For(hf); hf.UpdateJoints();
+                    return (Math.Min(c1.Clearance("Hand_r", "Bauch"), c1.Clearance("Hand_r", "Becken")), pa, c1.Penetration());
+                }
+                var with = Run(true); var without = Run(false);
+                log.AppendLine($"  Hand zum Bauch: Abstand zur Rumpfhülle mit Kollision {with.clear * 100:F1} cm (Eindringen gesamt {with.pen0 * 100:F1} → {with.pen1 * 100:F1} cm), ohne {without.clear * 100:F1} cm" +
+                               (without.clear >= -0.02 ? " (ohne Kollision nicht erreichbar)" : with.clear > -0.3 * 0.12 && with.clear < 0.04 ? " OK" : " FEHLER"));
+            }
+            log.AppendLine($"  {steps} Schritte in {ms} ms ({(steps > 0 ? ms / (double)steps : 0):F1} ms/Schritt), zu tief eingedrungen {deeper} (max {maxDeeper * 100:F2} cm), Ausnahmen {errors}, NaN {nan}; " +
                            $"nach Grundstellung: max. Abweichung {maxDiff * 1000:F2} mm, Teile verschieden {partsDiff}, Gelenke verschieden {jd.Count} {string.Join(",", jd.Take(8))}");
             if (firstError != null) log.AppendLine("  erster Fehler: " + firstError);
         }
