@@ -6,7 +6,8 @@ public enum ViewerAction { None, Refine, Inpaint, UseSeed, UseAsImage, ToggleSta
 /// Aktionen Nachbessern, Seed, als Bild verwenden, Galerie, Teilen, aus Liste entfernen beziehen sich auf das gerade angezeigte Bild.</summary>
 public sealed class ViewerPage : ContentPage
 {
-    private readonly TaskCompletionSource<(ViewerAction, ResultItem)> _done = new();
+    private readonly TaskCompletionSource<(ViewerAction, ResultItem)> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _closing;
     private readonly IReadOnlyList<ResultItem> _items;
     private int _index;
     private readonly Image _img = new() { Aspect = Aspect.AspectFit };
@@ -109,9 +110,13 @@ public sealed class ViewerPage : ContentPage
 
     private async Task CloseAsync(ViewerAction a)
     {
-        if (_done.Task.IsCompleted) return;
-        _done.TrySetResult((a, Item));
-        await Navigation.PopModalAsync();
+        // erst schließen, dann melden: die Aktion (z. B. Bearbeiten) öffnet evtl. selbst eine Seite,
+        // die sonst vom Schließen des Viewers getroffen würde
+        if (_closing) return;
+        _closing = true;
+        var item = Item;
+        try { await Navigation.PopModalAsync(); }
+        finally { _done.TrySetResult((a, item)); }
     }
 
     protected override bool OnBackButtonPressed() { _ = CloseAsync(ViewerAction.None); return true; }

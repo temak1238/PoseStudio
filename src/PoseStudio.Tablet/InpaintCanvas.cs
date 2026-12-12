@@ -65,7 +65,6 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     {
         var bmp = ABitmapFactory.DecodeFile(path) ?? throw new InvalidOperationException("Bild lässt sich nicht lesen: " + Path.GetFileName(path));
         bool same = _base != null && bmp.Width == ImageWidth && bmp.Height == ImageHeight;
-        _base?.Recycle();
         _base = bmp;
         _baseImg = new PlatformImage(bmp);
         ImagePath = path;
@@ -212,7 +211,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         int w = Math.Max(1, (int)Math.Round(ImageWidth * _work)), h = Math.Max(1, (int)Math.Round(ImageHeight * _work));
         if (_mask == null || _mask.Width != w || _mask.Height != h)
         {
-            _mask?.Recycle(); _color?.Recycle(); _color = null; _colorImg = null;
+            _color = null; _colorImg = null;
             _mask = ABitmap.CreateBitmap(w, h, ABitmap.Config.Argb8888!)!;
             _maskImg = new PlatformImage(_mask);
         }
@@ -333,8 +332,9 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     /// <summary>Speicher freigeben, wenn die Seite geschlossen wird.</summary>
     public void Release()
     {
+        // nicht Recycle(): die Seite kann während der Schließen-Animation noch einmal zeichnen – der GC räumt auf
         _baseImg = _maskImg = _colorImg = null;
-        _base?.Recycle(); _mask?.Recycle(); _color?.Recycle();
         _base = _mask = _color = null;
+        _strokes.Clear(); _redo.Clear();
     }
 }

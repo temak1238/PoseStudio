@@ -35,7 +35,8 @@ public sealed class InpaintPage : ContentPage
     private bool? _landscape;
     private int _pending;
     private IDispatcherTimer? _timer;
-    private readonly TaskCompletionSource _closed = new();
+    private bool _closing;
+    private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static readonly string[] SwatchColors = { "#E53935", "#FB8C00", "#FDD835", "#43A047", "#1E88E5", "#8E24AA", "#F48FB1", "#8D6E63", "#FFFFFF", "#212121" };
 
@@ -346,13 +347,14 @@ public sealed class InpaintPage : ContentPage
 
     private async Task CloseAsync()
     {
-        if (_closed.Task.IsCompleted) return;
+        if (_closing) return;
         if (_canvas.HasStrokes && _results.Count == 0 && _pending == 0
             && !await DisplayAlertAsync("Bearbeiten", "Die Maske geht verloren. Trotzdem schließen?", "Schließen", "Weiter malen")) return;
-        _closed.TrySetResult();
+        if (_closing) return;
+        _closing = true;
         _timer?.Stop();
-        await Navigation.PopModalAsync();
-        _canvas.Release();
+        try { await Navigation.PopModalAsync(); }
+        finally { _closed.TrySetResult(); _canvas.Release(); }
     }
 
     protected override bool OnBackButtonPressed() { _ = CloseAsync(); return true; }
