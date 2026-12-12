@@ -273,6 +273,7 @@ public partial class MainActivity : Activity
         pose.AddView(row);
         pose.AddView(MakeButton("Vorlage wählen …", (_, _) => ChooseTemplate()));
         pose.AddView(MakeButton("Pose aus Foto …", (_, _) => ChoosePhoto()));
+        pose.AddView(BuildModelButton());
         pose.AddView(MakeButton("Als eigene Vorlage speichern …", (_, _) => SaveUserTemplate()));
         pose.AddView(BuildHands());
         pose.AddView(BuildProp());
@@ -506,6 +507,7 @@ public partial class MainActivity : Activity
         base.OnActivityResult(requestCode, resultCode, data);
         if (requestCode == PickImage && resultCode == Result.Ok && data?.Data is { } img) { OnImagePicked(img); return; }
         if (requestCode == PickPhoto && resultCode == Result.Ok && data?.Data is { } photo) { OnPhotoPicked(photo); return; }
+        if (requestCode == PickModels && resultCode == Result.Ok && data?.Data is { } models) { OnModelFolderPicked(models); return; }
         if (requestCode != PickFolder || resultCode != Result.Ok || data?.Data is not { } uri) return;
         try { ContentResolver?.TakePersistableUriPermission(uri, ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission); }
         catch { }
