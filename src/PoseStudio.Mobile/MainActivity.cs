@@ -240,6 +240,7 @@ public partial class MainActivity : Activity
     private LinearLayout _middle = null!, _panelInner = null!, _jointSection = null!, _poseSection = null!;
     private FrameLayout _viewColumn = null!;
     private View _panelScroll = null!, _help = null!;
+    private ScrollView? _contentScroll;
 
     /// <summary>Querformat: Leiste rechts (untereinander). Hochformat: Leiste unten, Gelenk-Regler links, Pose-Knöpfe rechts.</summary>
     private void ApplyOrientation()
@@ -333,7 +334,6 @@ public partial class MainActivity : Activity
 
         var outer = new LinearLayout(this) { Orientation = Orientation.Vertical };
         outer.SetBackgroundColor(Color.Transparent);
-        outer.AddView(BuildTabs());
         outer.AddView(panel);
         _clothBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _clothBox.SetPadding(Dp(16), 0, Dp(16), Dp(16)); _clothBox.Gap(this, 6);
@@ -345,10 +345,14 @@ public partial class MainActivity : Activity
         var sv = new ScrollView(this);
         sv.SetBackgroundColor(Color.Transparent);
         sv.AddView(outer);
-        _panelScroll = sv;
+        // Reiter bleiben oben stehen, nur der Inhalt scrollt
+        var box = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        box.AddView(BuildTabs());
+        box.AddView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1));
+        _panelScroll = box; _contentScroll = sv;
         ShowJoint(null);
         ShowTab(0);
-        return sv;
+        return box;
     }
 
     private void ShowJoint(JointUi? j)

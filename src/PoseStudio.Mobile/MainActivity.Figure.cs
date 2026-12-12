@@ -24,6 +24,7 @@ public partial class MainActivity
 
     private void ShowTab(int tab)
     {
+        if (_tab != tab) _contentScroll?.ScrollTo(0, 0);
         _tab = tab;
         _panelInner.Visibility = tab == 0 ? ViewStates.Visible : ViewStates.Gone;
         _clothBox.Visibility = tab == 1 ? ViewStates.Visible : ViewStates.Gone;
@@ -85,10 +86,11 @@ public partial class MainActivity
     private void Row(string label, List<(string Id, string Name)> items, Func<string> get, Action<string> set, Func<string> getColor, Action<string> setColor)
     {
         _clothSec.AddView(Label(label));
-        var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var line = new LinearLayout(this) { Orientation = Orientation.Horizontal }.Gap(this, 8);
+        line.SetGravity(GravityFlags.CenterVertical);
         var spin = MakeSpinner(items.Select(i => i.Name).ToList(), Math.Max(0, items.FindIndex(i => i.Id == get())), i => { set(items[i].Id); ApplyClothes(); });
-        line.AddView(spin, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
-        line.AddView(ColorButton(getColor, c => { setColor(c); ApplyClothes(); }));
+        line.AddView(spin, new LinearLayout.LayoutParams(0, Dp(48), 1));
+        line.AddView(ColorButton(getColor, c => { setColor(c); ApplyClothes(); }), new LinearLayout.LayoutParams(Dp(56), Dp(48)));
         _clothSec.AddView(line);
     }
 
@@ -116,7 +118,7 @@ public partial class MainActivity
         }));
         _hairBox.AddView(Label("Haarfarbe"));
         var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        line.AddView(ColorButton(() => _hairColor, c => { _hairColor = c; ApplyHair(); }));
+        line.AddView(ColorButton(() => _hairColor, c => { _hairColor = c; ApplyHair(); }), new LinearLayout.LayoutParams(Dp(56), Dp(48)));
         _hairBox.AddView(line);
         // Eigene Strähnen-Frisuren (alle Stile außer realistisch, dort nur die beweglichen Zöpfe): Pony, Länge, Fülle, Wind
         bool strands = !st.IsReal() || _hair.MhHair == "none";
