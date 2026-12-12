@@ -75,3 +75,8 @@ Tablet – Querformat, Tablet – Hochformat, Stil und Bausteine; Windows und Ta
    parallel – deren neue Schalter und Optionen in den Umbau übernehmen, nichts zurückdrehen.
 5. Nach jedem Schritt Test auf dem Gerät bzw. Fenstertests (inkl. `--turbo-test` für das Nachbessern), dann
    Release mit der nächsten freien Version (zuletzt vergeben: 0.23.11).
+
+## Danach besprechen
+
+- https://github.com/ertyased/comfyui-anima-studio – nach dem Design-Umbau mit dem Benutzer besprechen
+  (noch nicht angesehen, keine Arbeit daran vor dem Gespräch).
