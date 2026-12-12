@@ -78,26 +78,12 @@ public partial class MainActivity
 
     // ================================================================= Hände (Reiter Pose)
 
-    /// <summary>Abschnitt „Hände“ im Reiter Figur (wird mit dem Reiter neu aufgebaut).</summary>
-    private void AddHands(LinearLayout parent)
-    {
-        _handBox = Section(parent, "Hände");
-        FillHands();
-    }
-
     private void FillHands()
     {
         var b = _handBox;
         b.RemoveAllViews();
         _fingerBars.Clear();
-        var sides = new LinearLayout(this) { Orientation = Orientation.Horizontal }.Gap(this, 8);
-        var right = MakeButton("Rechte Hand", (_, _) => { _handSide = -1; FillHands(); });
-        var left = MakeButton("Linke Hand", (_, _) => { _handSide = 1; FillHands(); });
-        right.Background?.SetTint(_handSide < 0 ? Ds.AccentSoft : Ds.Field);
-        left.Background?.SetTint(_handSide > 0 ? Ds.AccentSoft : Ds.Field);
-        sides.AddView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
-        sides.AddView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
-        b.AddView(sides);
+        b.AddView(Ds.Caption(this, _handSide < 0 ? "Rechte Hand – Haltung und Finger" : "Linke Hand – Haltung und Finger"));
         var gestures = HandGesture.All.ToList();
         var names = new List<string> { "Handhaltung wählen …" };
         names.AddRange(gestures.Select(g => g.Name));

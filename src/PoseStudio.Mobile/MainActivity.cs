@@ -303,6 +303,10 @@ public partial class MainActivity : Activity
             _view.Change(m => { _view.PushUndo(); m.ResetJoint(m[id]); m.GroundToFloor(); });
         }));
         joint.AddView(_jointButtons);
+        // Handhaltung + Finger erscheinen unter den Reglern, sobald eine Hand gewählt ist
+        _handBox = new LinearLayout(this) { Orientation = Orientation.Vertical, Visibility = ViewStates.Gone }.Gap(this, 6);
+        _handBox.SetPadding(0, Dp(8), 0, 0);
+        joint.AddView(_handBox);
         panel.AddView(joint);
 
         var pose = _poseSection = new LinearLayout(this) { Orientation = Orientation.Vertical }.Gap(this, 8);
@@ -330,7 +334,6 @@ public partial class MainActivity : Activity
         help.SetTextColor(Color.Argb(0x90, 0xFF, 0xFF, 0xFF)); help.TextSize = 12;
         help.SetPadding(0, Dp(12), 0, 0);
         _help = help;
-        AddHands(pose);
         pose.AddView(help);
         panel.AddView(pose);
 
@@ -362,6 +365,12 @@ public partial class MainActivity : Activity
         bool same = j != null && _joint != null && j.Id == _joint.Id;
         _joint = j;
         MarkPicker(j?.Id);
+        int hand = j?.Id switch { "wrist_r" => -1, "wrist_l" => 1, _ => 0 };
+        if (hand == 0) _handBox.Visibility = ViewStates.Gone;
+        else if (_handBox.Visibility != ViewStates.Visible || _handSide != hand)
+        {
+            _handSide = hand; _handBox.Visibility = ViewStates.Visible; FillHands();
+        }
         if (j == null)
         {
             _jointTitle.Text = "Kein Körperteil gewählt";
