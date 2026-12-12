@@ -820,8 +820,11 @@ public partial class SwarmWindow : Window
         ReadUi();
         if (_client == null) await ConnectAsync();
         if (_client == null) return;
-        Enqueue(_s.BuildRefine(sent, item.Seed, FamilyOf), 1, $"Nachgebessert (Seed {item.Seed}, ×{F(_s.RefinerUpscale)}, Refiner {F(_s.RefinerControl * 100)} %"
-                                                                + (_s.RefinerModel != "" ? $", Modell {Path.GetFileName(_s.RefinerModel)}" : "") + ")");
+        var turbo = TurboModels.Lookup(_models);
+        var p = _s.BuildRefine(sent, item.Seed, FamilyOf, turbo);
+        Enqueue(p, 1, $"Nachgebessert (Seed {item.Seed}, ×{F(_s.RefinerUpscale)}, Refiner {F(_s.RefinerControl * 100)} %"
+                      + (_s.RefinerModel != "" ? $", Modell {Path.GetFileName(_s.RefinerModel)}" : "")
+                      + (_s.RefineTurbo(sent, turbo) ? _s.RefineTurboNote(p) : "") + ")");
     }
 
     private async Task RunAsync(JsonObject p, int count, string what)

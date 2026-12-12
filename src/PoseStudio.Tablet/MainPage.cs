@@ -246,7 +246,7 @@ public sealed partial class MainPage : ContentPage
                     Row("Steps / CFG (0 = Standard)", Cols(_steps, _cfg)), Row("Sampler", _sampler), Row("Scheduler", _scheduler), Row("VAE", _vae)),
                 Section("Nachbessern (Refiner)",
                     Row("Refiner-Anteil / Faktor", Cols(_refControl, _refUpscale)), Row("Hochskalieren mit", _refUpMethod), Row("Methode", _refMethod), Row("Modell", _refModel),
-                    Row("Steps / CFG (0 = wie oben)", Cols(_refSteps, _refCfg))),
+                    Row("Steps / CFG (0 = wie oben, Turbo-Modell: 8 / max. 3)", Cols(_refSteps, _refCfg))),
                 Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()),
                 Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
                     Btn("Nach Updates suchen", () => CheckUpdatesAsync(true))),
@@ -987,8 +987,11 @@ public sealed partial class MainPage : ContentPage
         ReadUi();
         if (!await EnsureClientAsync()) return;
         string? Fam(string id) => _models.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase) || m.Name.Equals(id, StringComparison.OrdinalIgnoreCase))?.Family;
-        await RunAsync(S.BuildRefine(sentNow, item.Seed, Fam), 1, $"Nachgebessert (Seed {item.Seed}, ×{Ui.F(S.RefinerUpscale)}, Refiner {Ui.F(S.RefinerControl * 100)} %"
-                                                                  + (S.RefinerModel != "" ? $", Modell {Path.GetFileName(S.RefinerModel)}" : "") + ")");
+        var turbo = TurboModels.Lookup(_models);
+        var p = S.BuildRefine(sentNow, item.Seed, Fam, turbo);
+        await RunAsync(p, 1, $"Nachgebessert (Seed {item.Seed}, ×{Ui.F(S.RefinerUpscale)}, Refiner {Ui.F(S.RefinerControl * 100)} %"
+                             + (S.RefinerModel != "" ? $", Modell {Path.GetFileName(S.RefinerModel)}" : "")
+                             + (S.RefineTurbo(sentNow, turbo) ? S.RefineTurboNote(p) : "") + ")");
     }
 
     // ------------------------------------------------------------------ Warteschlange

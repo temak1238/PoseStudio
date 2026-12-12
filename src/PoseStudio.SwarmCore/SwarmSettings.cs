@@ -407,7 +407,10 @@ public sealed class SwarmSettings
     /// <summary>Nachbessern: dieselben Parameter (mit dem tatsächlichen Seed des Bildes) plus Refiner-Durchgang.</summary>
     /// <param name="familyOf">Modellfamilie zu einer Modell-Id (aus der Modellliste des Servers), für die passende VAE
     /// des Nachbesser-Modells, wenn es zu einer anderen Familie gehört als das Bild (z. B. Anima-Bild mit Illustrious nachbessern).</param>
-    public JsonObject BuildRefine(JsonObject sent, long seed, Func<string, string?>? familyOf = null)
+    /// <param name="isTurbo">Prüft, ob ein Modell ein Turbo-Modell ist (<see cref="TurboModels.Lookup"/>). Dann werden, solange
+    /// Schritte bzw. CFG des Nachbesserns auf 0 (automatisch) stehen, <see cref="TurboModels.RefineSteps"/> Schritte und höchstens
+    /// <see cref="TurboModels.RefineMaxCfg"/> CFG gesendet – sonst zeigt das Bild ein feines Raster.</param>
+    public JsonObject BuildRefine(JsonObject sent, long seed, Func<string, string?>? familyOf = null, Func<string, bool>? isTurbo = null)
     {
         var p = (JsonObject)sent.DeepClone();
         p["images"] = 1;
@@ -418,6 +421,12 @@ public sealed class SwarmSettings
         if (!string.IsNullOrWhiteSpace(RefinerUpscaleMethod)) p["refinerupscalemethod"] = RefinerUpscaleMethod;
         if (RefinerSteps > 0) p["refinersteps"] = RefinerSteps;
         if (RefinerCfg > 0) p["refinercfgscale"] = RefinerCfg;
+        if (RefineTurbo(sent, isTurbo))
+        {
+            if (RefinerSteps <= 0) p["refinersteps"] = TurboModels.RefineSteps;
+            double cfg = p["cfgscale"] is JsonValue cv && cv.TryGetValue<double>(out var c) ? c : 7;
+            if (RefinerCfg <= 0 && cfg > TurboModels.RefineMaxCfg) p["refinercfgscale"] = TurboModels.RefineMaxCfg;
+        }
         if (!string.IsNullOrWhiteSpace(RefinerModel))
         {
             p["refinermodel"] = RefinerModel;
@@ -428,4 +437,16 @@ public sealed class SwarmSettings
         }
         return p;
     }
+
+    /// <summary>Wird beim Nachbessern dieses Bildes die Turbo-Vorgabe genutzt (Turbo-Modell, Schritte oder CFG auf automatisch)?</summary>
+    public bool RefineTurbo(JsonObject sent, Func<string, bool>? isTurbo)
+    {
+        if (isTurbo == null || RefinerSteps > 0 && RefinerCfg > 0) return false;
+        string model = !string.IsNullOrWhiteSpace(RefinerModel) ? RefinerModel : sent["model"]?.ToString() ?? "";
+        return model != "" && isTurbo(model);
+    }
+
+    /// <summary>Kurztext für die Bildunterschrift, wenn die Turbo-Vorgabe greift.</summary>
+    public string RefineTurboNote(JsonObject refineParams)
+        => $", Turbo-Modell: {refineParams["refinersteps"]} Schritte" + (refineParams["refinercfgscale"] is { } c ? $", CFG {c}" : "");
 }

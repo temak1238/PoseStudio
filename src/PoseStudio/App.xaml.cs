@@ -492,6 +492,56 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--turbo-test")
+        {
+            // --turbo-test <ausgabe.txt> [swarm-url]: Turbo-Erkennung und Nachbesser-Parameter prüfen; mit Adresse auch die Modelle des Servers
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                var sb = new System.Text.StringBuilder(); bool ok = true;
+                try
+                {
+                    void Check(string what, bool got, bool want) { sb.AppendLine($"{(got == want ? "ok    " : "FEHLER")} {what}: {got}"); ok &= got == want; }
+                    Check("animaV5turbo", Swarm.TurboModels.IsTurbo("Anima/One obsession_animaV5turbo.safetensors"), true);
+                    Check("nonturboghostmangoV2", Swarm.TurboModels.IsTurbo("Anima/nonturboghostmangoV2.safetensors", "", "removed the baked in turbo lora from the merge setting: CFG:3-6 steps 30-40"), false);
+                    Check("Beschreibung CFG 1", Swarm.TurboModels.IsTurbo("x", "", "Fast Generation CFG 1 Steps under 20"), true);
+                    Check("Beschreibung CFG 1 und CFG 4-6", Swarm.TurboModels.IsTurbo("Anima/anima-aesthetic-v1.1", "Anima", "Anima-Turbo: Use at CFG 1 and 8-12 steps. Base: CFG 4-6."), false);
+                    Check("Beschreibung CFG Scale: 1,2-1,8", Swarm.TurboModels.IsTurbo("x", "", "Sampling Steps: 8-15, CFG Scale: 1,2-1,8"), true);
+                    Check("Ordner Anima_Turbo", Swarm.TurboModels.IsTurbo("Anima_Turbo/GhostbubblemangoV2.safetensors", "", "CFG:1-3"), true);
+                    Check("Beschreibung CFG 1.5-3", Swarm.TurboModels.IsTurbo("x", "", "CFG 1.5-3, steps 25"), false);
+                    Check("Beschreibung CFG 1-2", Swarm.TurboModels.IsTurbo("x", "", "cfg: 1-2"), true);
+                    Check("Lightning", Swarm.TurboModels.IsTurbo("SDXL/juggernaut_lightning"), true);
+                    Check("IllustrijN", Swarm.TurboModels.IsTurbo("Anima/IllustrijN", "Illustrij", "illustrated story telling"), false);
+                    Check("HyperRealism", Swarm.TurboModels.IsTurbo("SDXL/HyperRealism_v3"), false);
+
+                    var s = new Swarm.SwarmSettings();
+                    var sent = new System.Text.Json.Nodes.JsonObject { ["model"] = "Anima/One obsession_animaV5turbo", ["cfgscale"] = 4.0, ["steps"] = 30 };
+                    var p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
+                    Check("Turbo-Bild: refinersteps 8, CFG 3", p["refinersteps"]?.ToString() == "8" && p["refinercfgscale"]?.ToString() == "3", true);
+                    sb.AppendLine("  Hinweis: " + s.RefineTurboNote(p));
+                    s.RefinerSteps = 12; p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
+                    Check("eigene Schritte bleiben", p["refinersteps"]?.ToString() == "12" && p["refinercfgscale"]?.ToString() == "3", true);
+                    s.RefinerSteps = 0; s.RefinerModel = "Anima/IllustrijN"; p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
+                    Check("anderes Nachbesser-Modell: keine Turbo-Werte", p.ContainsKey("refinersteps") || p.ContainsKey("refinercfgscale"), false);
+                    s.RefinerModel = ""; sent["model"] = "Anima/IllustrijN"; p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
+                    Check("normales Bild: keine Turbo-Werte", p.ContainsKey("refinersteps") || p.ContainsKey("refinercfgscale"), false);
+
+                    if (e.Args.Length >= 3)
+                    {
+                        var c = new Swarm.SwarmClient(e.Args[2]);
+                        var models = await c.ListModelsAsync("Stable-Diffusion");
+                        sb.AppendLine($"Server: {models.Count} Modelle, davon Turbo:");
+                        foreach (var m in models.Where(Swarm.TurboModels.IsTurbo)) sb.AppendLine("  " + m.Name);
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); ok = false; }
+                sb.AppendLine(ok ? "ALLES OK" : "FEHLGESCHLAGEN");
+                File.WriteAllText(e.Args[1], sb.ToString());
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--animadex-test")
         {
             // --animadex-test <adresse> <ausgabe.txt>: AnimaDex-Anbindung gegen eine laufende Instanz prüfen

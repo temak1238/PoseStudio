@@ -327,8 +327,8 @@
                             </DockPanel>
                             <DockPanel Margin="0,1">
                                 <TextBlock Text="Steps / CFG" Style="{StaticResource Lbl}" />
-                                <TextBox x:Name="RefStepsBox" Width="50" />
-                                <TextBox x:Name="RefCfgBox" Width="50" Margin="6,0,0,0" HorizontalAlignment="Left" />
+                                <TextBox x:Name="RefStepsBox" Width="50" ToolTip="0 = wie das Bild. Bei Turbo-Modellen (Name enthält z. B. turbo/lightning/lcm oder die Beschreibung empfiehlt CFG 1) nimmt Pose Studio bei 0 automatisch 8 Schritte und höchstens CFG 3 – sonst entsteht ein feines Raster im Bild." />
+                                <TextBox x:Name="RefCfgBox" Width="50" ToolTip="0 = wie das Bild. Bei Turbo-Modellen (Name enthält z. B. turbo/lightning/lcm oder die Beschreibung empfiehlt CFG 1) nimmt Pose Studio bei 0 automatisch 8 Schritte und höchstens CFG 3 – sonst entsteht ein feines Raster im Bild." Margin="6,0,0,0" HorizontalAlignment="Left" />
                             </DockPanel>
                         </StackPanel>
                     </Expander>

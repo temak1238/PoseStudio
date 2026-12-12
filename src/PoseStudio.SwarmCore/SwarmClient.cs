@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace PoseStudio.Swarm;
 
 /// <summary>Modell oder LoRA aus SwarmUI (ListModels).</summary>
-public sealed record SwarmModel(string Name, string Title, string? PreviewUrl, string? Trigger, string? Architecture, string? CompatClass = null)
+public sealed record SwarmModel(string Name, string Title, string? PreviewUrl, string? Trigger, string? Architecture, string? CompatClass = null, string? Description = null)
 {
     /// <summary>Modellfamilie (z. B. „anima“, „stable-diffusion-xl-v1“ für SDXL/Illustrious): Modelle und ControlNets passen zusammen, wenn sie gleich ist.</summary>
     public string Family => !string.IsNullOrWhiteSpace(CompatClass) ? CompatClass! : (Architecture ?? "").Split('/')[0];
@@ -120,7 +120,8 @@ public sealed class SwarmClient : IDisposable
             string? prev = o["preview_image"]?.GetValue<string>();
             if (prev != null && prev.StartsWith("/")) prev = BaseUrl + prev;
             else if (prev != null && !prev.StartsWith("data:") && !Uri.IsWellFormedUriString(prev, UriKind.Absolute)) prev = BaseUrl + "/" + prev;   // z. B. imgs/model_placeholder.jpg
-            list.Add(new SwarmModel(name, o["title"]?.GetValue<string>() ?? "", prev, o["trigger_phrase"]?.GetValue<string>(), o["architecture"]?.GetValue<string>(), o["compat_class"]?.GetValue<string>()));
+            list.Add(new SwarmModel(name, o["title"]?.GetValue<string>() ?? "", prev, o["trigger_phrase"]?.GetValue<string>(), o["architecture"]?.GetValue<string>(), o["compat_class"]?.GetValue<string>(),
+                o["description"] is JsonValue dv && dv.TryGetValue<string>(out var desc) ? desc : null));
         }
         return list.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
