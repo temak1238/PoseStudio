@@ -101,9 +101,15 @@ public sealed partial class MainPage : ContentPage
         BackgroundColor = Ui.Page;
         NavigationPage.SetHasNavigationBar(this, false);
         // Ganz oben nach unten ziehen: SwarmUI liest die Modell-Ordner neu ein, danach Modelle, LoRAs usw. neu laden.
-        _settingsView = new RefreshView { RefreshColor = Ui.Accent, Content = new ScrollView { Content = BuildSettings(), Padding = new Thickness(10, 10, 6, 10) } };
+        _settingsView = new RefreshView { RefreshColor = Ui.Accent, Content = new ScrollView { Content = BuildSettings(), Padding = new Thickness(16, 4, 14, 16) } };
         _settingsView.Refreshing += async (_, _) => { try { await RefreshServerAsync(); } finally { _settingsView.IsRefreshing = false; } };
         _resultsView = BuildResults();
+        _bar = BuildBar();
+        _panel = BuildPanel();
+        _mainArea = new Grid { BackgroundColor = Ui.Page };
+        _mainArea.Add(_resultsView); _mainArea.Add(_handle);
+        ShowTab(_tab);
+        SetServerState(0);
         // Tag-Vorschläge ganz unten; bei offener Tastatur schiebt sich die Zeile selbst darüber (TagSuggestBar.Reposition)
         _suggest.Attach(_prompt).Attach(_negative);
         var page = new Grid { RowDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
@@ -119,14 +125,6 @@ public sealed partial class MainPage : ContentPage
     // ------------------------------------------------------------------ Aufbau
 
     private static View Header(string text) => new Label { Text = text, FontSize = 16, FontAttributes = FontAttributes.Bold, TextColor = Colors.White, Margin = new Thickness(0, 0, 0, 2) };
-
-    private static Border Section(string title, params View[] content)
-    {
-        var s = new VerticalStackLayout { Spacing = 8 };
-        s.Add(Header(title));
-        foreach (var v in content) s.Add(v);
-        return new Border { Content = s, BackgroundColor = Ui.Panel, StrokeThickness = 0, Padding = 12, Margin = new Thickness(0, 0, 0, 10), StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 } };
-    }
 
     private static Grid Row(string label, View view, View? extra = null)
     {
@@ -226,35 +224,29 @@ public sealed partial class MainPage : ContentPage
 
         var countRow = new HorizontalStackLayout { Spacing = 8, Children = { _countText, _count } };
 
-        return new VerticalStackLayout
-        {
-            Children =
-            {
-                Section("Server und Profil",
-                    Row("SwarmUI", _url, connect), _server,
-                    Row("Profil", _profile), Cols(saveProfile, delProfile, Btn("Aus Historie …", PickHistoryAsync)), _baseText),
-                Section("Modell", modelTile, Btn("Modell wählen …", PickModelAsync)),
-                Section("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)),
-                Section("Prompt",
+        void Put(int tab, params View[] views) { foreach (var v in views) _tabPages[tab].Add(v); }
+        Put(0, Section("Prompt",
                     Row("Charakter", _character, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, false)), Btn("✕", () => { S.Character = ""; S.CharacterTrigger = ""; S.CharacterTags = new(); _character.Text = ""; ShowCharacterChips(); return Task.CompletedTask; }))),
                     _charChips,
                     Row("Stil / Künstler", _style, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, true)), Btn("✕", () => { _style.Text = ""; return Task.CompletedTask; }))),
-                    _prompt, _negative, Btn("⤢ Groß bearbeiten", EditPromptLargeAsync), TagSuggestRow()),
-                BuildSegmentSection(),
-                Section("Vorlage", Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox),
-                Section("Generierung",
+                    _prompt, _negative, Btn("⤢ Groß bearbeiten", EditPromptLargeAsync), TagSuggestRow()), BuildSegmentSection());
+        Put(1, Section("Modell", modelTile, Btn("Modell wählen …", PickModelAsync)), Section("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
+        Put(2, Section("Vorlage", Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox));
+        Put(3, Section("Generierung",
                     Row("Seitenlänge", _side, _sizeText), Row("Anzahl", countRow), Row("Seed (-1 = zufällig)", _seed, dice),
-                    Row("Steps / CFG (0 = Standard)", Cols(_steps, _cfg)), Row("Sampler", _sampler), Row("Scheduler", _scheduler), Row("VAE", _vae)),
-                Section("Nachbessern (Refiner)",
+                    Row("Steps / CFG (0 = Standard)", Cols(_steps, _cfg)), Row("Sampler", _sampler), Row("Scheduler", _scheduler), Row("VAE", _vae)), Section("Nachbessern (Refiner)",
                     Row("Refiner-Anteil / Faktor", Cols(_refControl, _refUpscale)), Row("Hochskalieren mit", _refUpMethod), Row("Methode", _refMethod), Row("Modell", _refModel),
                     Row("Steps / CFG (0 = wie oben)", Cols(_refSteps, _refCfg)),
-                    Row("In Kacheln nachbessern (gegen Raster, meist schneller)", _refTiling),
-                    Row("Turbo-Modelle mit wenigen Schritten (bei 0: 8 Steps, CFG max. 3)", _refTurbo)),
-                Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()),
-                Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
-                    Btn("Nach Updates suchen", () => CheckUpdatesAsync(true))),
-            }
-        };
+                    SwitchRow("In Kacheln nachbessern", "Gegen Raster im Bild, meist schneller", _refTiling),
+                    SwitchRow("Turbo-Modelle mit wenigen Schritten", "Bei Steps/CFG 0: 8 Steps, CFG höchstens 3", _refTurbo)));
+        Put(4, new Label { Text = "Einstellungen", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, Margin = new Thickness(0, 4, 0, 0) },
+            Section("Server und Profil",
+                    Row("SwarmUI", _url, connect), _server,
+                    new Label { Text = "Profil (Auswahl oben in der Kopfleiste)", TextColor = Ui.Muted, FontSize = 12 }, Cols(saveProfile, delProfile, Btn("Aus Historie …", PickHistoryAsync)), _baseText), Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()), Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
+                    Btn("Nach Updates suchen", () => CheckUpdatesAsync(true))));
+        var all = new Grid();
+        foreach (var pg in _tabPages) all.Add(pg);
+        return all;
     }
 
     private Grid BuildResults()
@@ -263,42 +255,47 @@ public sealed partial class MainPage : ContentPage
         // Abbrechen: nur den laufenden Auftrag; die Warteschlange läuft danach weiter
         _cancel.Clicked += async (_, _) => { if (_running == null) return; _cts?.Cancel(); if (_client != null) try { await _client.InterruptAsync(); } catch { } };
         _clearQueue.Clicked += (_, _) => ClearQueue();
-        var top = new Grid { ColumnDefinitions = { new(GridLength.Star), new(new GridLength(140)), new(GridLength.Auto) }, ColumnSpacing = 8 };
-        top.Add(_generate, 0); top.Add(_cancel, 1); top.Add(_clearQueue, 2);
-
+        _cancel.BackgroundColor = Ui.PanelLight; _clearQueue.BackgroundColor = Ui.PanelLight;
+        _generate.BackgroundColor = Ui.Accent;
         _resultList.ItemsSource = _results;
         _resultList.ItemTemplate = new DataTemplate(() =>
         {
-            var img = new Image { Aspect = Aspect.AspectFit, HeightRequest = 300, BackgroundColor = Colors.Black };
+            var img = new Image { Aspect = Aspect.AspectFit, HeightRequest = 300, BackgroundColor = Ui.Viewport };
             img.SetBinding(Image.SourceProperty, nameof(ResultItem.Image));
             var tap = new TapGestureRecognizer();
             tap.Tapped += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r && r.Done) await OpenResultAsync(r); };
             img.GestureRecognizers.Add(tap);
             var cap = new Label { FontSize = 12, TextColor = Ui.Muted, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2 };
             cap.SetBinding(Label.TextProperty, nameof(ResultItem.Caption));
-            var refine = new Button { Text = "Nachbessern", BackgroundColor = Ui.Accent, TextColor = Colors.White, FontSize = 13, Padding = new Thickness(8, 4) };
+            var refine = new Button { Text = "Nachbessern", BackgroundColor = Ui.Accent, TextColor = Colors.White, FontSize = 14, Padding = new Thickness(8, 4), CornerRadius = 10, HeightRequest = 44 };
             refine.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
             refine.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await RefineAsync(r); };
-            var seed = new Button { Text = "Seed", BackgroundColor = Ui.PanelLight, TextColor = Colors.White, FontSize = 13, Padding = new Thickness(8, 4) };
+            var seed = new Button { Text = "Seed", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 14, Padding = new Thickness(12, 4), CornerRadius = 10, HeightRequest = 44 };
             seed.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
             seed.Clicked += (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) { _seed.Text = r.Seed.ToString(); _status.Text = $"Seed {r.Seed} übernommen."; } };
-            var star = new Button { BackgroundColor = Ui.PanelLight, TextColor = Color.FromArgb("#FFD24A"), FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44 };
+            var star = new Button { BackgroundColor = Ui.PanelLight, TextColor = Color.FromArgb("#FFD24A"), FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
             star.SetBinding(Button.TextProperty, nameof(ResultItem.StarText));
             star.SetBinding(IsEnabledProperty, nameof(ResultItem.CanStar));
             star.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await ToggleStarAsync(r); };
             var buttons = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
             buttons.Add(refine, 0); buttons.Add(seed, 1); buttons.Add(star, 2);
-            var g = new VerticalStackLayout { Spacing = 4, Children = { img, cap, buttons } };
-            return new Border { Content = g, BackgroundColor = Ui.Panel, StrokeThickness = 0, Padding = 6, Margin = 4 };
+            var g = new VerticalStackLayout { Spacing = 8, Children = { new Border { Content = img, StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 } }, cap, buttons } };
+            return new Border { Content = g, BackgroundColor = Ui.Panel, Stroke = Ui.Line, StrokeThickness = 1, Padding = 10, Margin = 6,
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 } };
         });
 
         var clear = Btn("Liste leeren", ClearResultsAsync);
-        var bottom = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
-        bottom.Add(new Label { Text = "Antippen: groß anzeigen, teilen, in die Galerie", TextColor = Ui.Muted, FontSize = 12, VerticalOptions = LayoutOptions.Center }, 0);
-        bottom.Add(clear, 1);
+        // Fortschritt als Karte über den Ergebnissen
+        var job = new Border { BackgroundColor = Ui.Panel, Stroke = Ui.Line, StrokeThickness = 1, Padding = new Thickness(14, 10),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 },
+            Content = new VerticalStackLayout { Spacing = 8, Children = { _status, _progress } } };
+        var head = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 12, Padding = new Thickness(6, 4, 0, 0) };
+        head.Add(new Label { Text = "Ergebnisse", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, VerticalOptions = LayoutOptions.Center }, 0);
+        head.Add(new Label { Text = "Antippen: groß anzeigen, teilen, in die Galerie", TextColor = Ui.Muted, FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation }, 1);
+        head.Add(clear, 2);
 
-        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, RowSpacing = 6, Padding = new Thickness(6, 10, 10, 10) };
-        g.Add(top, 0, 0); g.Add(_progress, 0, 1); g.Add(_status, 0, 2); g.Add(_resultList, 0, 3); g.Add(bottom, 0, 4);
+        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star) }, RowSpacing = 10, Padding = new Thickness(14, 14, 34, 10) };
+        g.Add(job, 0, 0); g.Add(head, 0, 1); g.Add(_resultList, 0, 2);
         return g;
     }
 
@@ -309,24 +306,39 @@ public sealed partial class MainPage : ContentPage
         base.OnSizeAllocated(width, height);
         if (width <= 0 || height <= 0) return;
         bool landscape = width > height;
-        int span = Math.Max(1, (int)((landscape ? width - 500 : width) / 330));
+        double side = landscape ? (_collapsed ? 84 : 440) : 0;
+        int span = Math.Max(1, (int)((width - side - 48) / 330));
         if (_resultList.ItemsLayout is not GridItemsLayout gl || gl.Span != span)
             _resultList.ItemsLayout = new GridItemsLayout(span, ItemsLayoutOrientation.Vertical);
         if (_landscape == landscape) return;
         _landscape = landscape;
         _root.Children.Clear(); _root.RowDefinitions.Clear(); _root.ColumnDefinitions.Clear();
-        Grid.SetRow(_settingsView, 0); Grid.SetColumn(_settingsView, 0); Grid.SetRow(_resultsView, 0); Grid.SetColumn(_resultsView, 0);
+        foreach (var v in new View[] { _bar, _mainArea, _panel, _rail }) { Grid.SetRow(v, 0); Grid.SetColumn(v, 0); Grid.SetColumnSpan(v, 1); }
+        _root.RowDefinitions.Add(new(GridLength.Auto));
+        _profileChip.IsVisible = true;
+        _serverUrl.IsVisible = landscape;
+        _generate.WidthRequest = landscape ? 170 : 136;
+        SetServerState(_serverState);
+        _handle.IsVisible = landscape;
+        _handleArrow.Text = _collapsed ? "‹" : "›";
+        _resultsView.Padding = new Thickness(14, 14, landscape ? 34 : 14, 10);
         if (landscape)
         {
-            _root.ColumnDefinitions.Add(new(new GridLength(500)));
+            _root.RowDefinitions.Add(new(GridLength.Star));
             _root.ColumnDefinitions.Add(new(GridLength.Star));
-            _root.Add(_settingsView, 0, 0); _root.Add(_resultsView, 1, 0);
+            _root.ColumnDefinitions.Add(new(new GridLength(side)));
+            _root.Add(_bar, 0, 0); Grid.SetColumnSpan(_bar, 2);
+            _root.Add(_mainArea, 0, 1);
+            var right = _collapsed ? (View)_rail : _panel;
+            _rail.IsVisible = _collapsed; _panel.IsVisible = !_collapsed;
+            _root.Add(right, 1, 1);
         }
         else
         {
-            _root.RowDefinitions.Add(new(new GridLength(0.45, GridUnitType.Star)));
-            _root.RowDefinitions.Add(new(new GridLength(0.55, GridUnitType.Star)));
-            _root.Add(_resultsView, 0, 0); _root.Add(_settingsView, 0, 1);
+            _root.RowDefinitions.Add(new(new GridLength(0.5, GridUnitType.Star)));
+            _root.RowDefinitions.Add(new(new GridLength(0.5, GridUnitType.Star)));
+            _rail.IsVisible = false; _panel.IsVisible = true;
+            _root.Add(_bar, 0, 0); _root.Add(_mainArea, 0, 1); _root.Add(_panel, 0, 2);
         }
     }
 
@@ -600,6 +612,7 @@ public sealed partial class MainPage : ContentPage
         if (_running == null) _client?.Dispose();   // laufender Auftrag behält seine Verbindung
         _client = new SwarmClient(S.Url);
         _server.Text = "Verbinde …";
+        SetServerState(1);
         try
         {
             string ver = await _client.ConnectAsync();
@@ -611,6 +624,7 @@ public sealed partial class MainPage : ContentPage
             _yolos = values.GetValueOrDefault("yolomodelinternal") ?? new();
             ShowSegments();
             _server.Text = $"Verbunden mit SwarmUI {ver}: {_models.Count} Modelle, {_loras.Count} LoRAs.";
+            SetServerState(2);
             ReadUi();
             SetItems(_sampler, values.GetValueOrDefault("sampler"), S.Sampler);
             SetItems(_scheduler, values.GetValueOrDefault("scheduler"), S.Scheduler);
@@ -629,6 +643,7 @@ public sealed partial class MainPage : ContentPage
         catch (Exception ex)
         {
             _server.Text = "Keine Verbindung: " + ex.Message;
+            SetServerState(0);
         }
     }
 
@@ -1060,7 +1075,7 @@ public sealed partial class MainPage : ContentPage
         int waiting = _queue.Count;
         _cancel.IsEnabled = _running != null;
         _clearQueue.IsVisible = waiting > 0;
-        _clearQueue.Text = $"Warteschlange leeren ({waiting})";
+        _clearQueue.Text = $"{waiting} wartend  ✕";
         _generate.Text = _running == null ? (_paused && waiting > 0 ? $"Fortsetzen ({waiting})" : "Generieren") : waiting > 0 ? $"Einreihen ({waiting} warten)" : "Einreihen";
         UpdateKeepAlive();
     }

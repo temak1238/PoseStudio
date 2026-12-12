@@ -108,11 +108,22 @@ public sealed class Tile : INotifyPropertyChanged
 
 public static class Ui
 {
-    public static readonly Color Panel = Color.FromArgb("#1E2633");
-    public static readonly Color PanelLight = Color.FromArgb("#28323F");
-    public static readonly Color Accent = Color.FromArgb("#2B7BD6");
-    public static readonly Color Muted = Color.FromArgb("#9AA7B8");
-    public static readonly Color Page = Color.FromArgb("#141A22");
+    // Design-Tokens (gleich in Posier-App und Windows-Programm)
+    public static readonly Color Page = Color.FromArgb("#0F1115");
+    public static readonly Color Bar = Color.FromArgb("#13161C");
+    public static readonly Color Panel = Color.FromArgb("#161920");
+    public static readonly Color PanelLight = Color.FromArgb("#1E222B");
+    public static readonly Color Line = Color.FromArgb("#2A2F3A");
+    public static readonly Color Stroke = Color.FromArgb("#2E3442");
+    public static readonly Color Viewport = Color.FromArgb("#22262F");
+    public static readonly Color Text = Color.FromArgb("#E8EAF0");
+    public static readonly Color TextSoft = Color.FromArgb("#C9CED8");
+    public static readonly Color Muted = Color.FromArgb("#9AA3B2");
+    public static readonly Color Accent = Color.FromArgb("#3D6FF2");
+    public static readonly Color AccentSoft = Color.FromArgb("#22314F");
+    public static readonly Color AccentText = Color.FromArgb("#DCE6FF");
+    public static readonly Color Ok = Color.FromArgb("#4CC38A");
+    public static readonly Color Bad = Color.FromArgb("#E5484D");
 
     public static ImageSource? Web(string? url) => url == null ? null
         : url.StartsWith("data:") ? ImageSource.FromStream(() => new MemoryStream(Convert.FromBase64String(url[(url.IndexOf(',') + 1)..])))
