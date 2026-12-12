@@ -27,8 +27,9 @@ public partial class MainActivity
         var head = new TextView(this) { TextSize = 15 };
         head.SetTextColor(Color.White);
         head.SetTypeface(null, TypefaceStyle.Bold);
-        head.SetPadding(0, Dp(12), 0, Dp(4));
-        var content = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        head.SetPadding(0, Dp(14), 0, Dp(6));
+        head.SetTextColor(Ds.Text);
+        var content = new LinearLayout(this) { Orientation = Orientation.Vertical }.Gap(this, 8);
         void Show()
         {
             bool open = OpenSections.Contains(title);

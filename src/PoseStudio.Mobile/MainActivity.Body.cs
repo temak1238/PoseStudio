@@ -86,12 +86,11 @@ public partial class MainActivity
 
     // ================================================================= Hände (Reiter Pose)
 
-    private View BuildHands()
+    /// <summary>Abschnitt „Hände“ im Reiter Figur (wird mit dem Reiter neu aufgebaut).</summary>
+    private void AddHands(LinearLayout parent)
     {
-        var holder = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _handBox = Section(holder, "Hände");
+        _handBox = Section(parent, "Hände");
         FillHands();
-        return holder;
     }
 
     private void FillHands()
@@ -99,7 +98,7 @@ public partial class MainActivity
         var b = _handBox;
         b.RemoveAllViews();
         _fingerBars.Clear();
-        var sides = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var sides = new LinearLayout(this) { Orientation = Orientation.Horizontal }.Gap(this, 8);
         var right = MakeButton("Rechte Hand", (_, _) => { _handSide = -1; FillHands(); });
         var left = MakeButton("Linke Hand", (_, _) => { _handSide = 1; FillHands(); });
         right.Background?.SetTint(_handSide < 0 ? Ds.AccentSoft : Ds.Field);

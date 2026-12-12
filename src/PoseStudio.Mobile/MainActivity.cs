@@ -41,6 +41,7 @@ public partial class MainActivity : Activity
     private TextView _poseName = null!, _info = null!, _jointTitle = null!;
     private View _undoBtn = null!, _redoBtn = null!;
     private TextView _poseCat = null!;
+    private LinearLayout _namesBox = null!;
     private Button[] _lookItems = Array.Empty<Button>();
     private LinearLayout _axesBox = null!, _jointButtons = null!;
     private IReadOnlyList<PosePreset> _poses = Array.Empty<PosePreset>();
@@ -105,7 +106,7 @@ public partial class MainActivity : Activity
             return btn;
         }
         chip.AddView(Arrow("‹", -1));
-        var names = new LinearLayout(this) { Orientation = Orientation.Vertical, Clickable = true };
+        var names = _namesBox = new LinearLayout(this) { Orientation = Orientation.Vertical, Clickable = true };
         names.SetGravity(GravityFlags.CenterVertical);
         _poseCat = new TextView(this) { TextSize = 11 }; _poseCat.SetTextColor(Ds.Muted); _poseCat.SetSingleLine(true);
         _poseName = new TextView(this) { TextSize = 15 };
@@ -120,6 +121,7 @@ public partial class MainActivity : Activity
         _redoBtn = Ds.IconButton(this, Resource.Drawable.ic_redo, "Wiederholen", () => _view.Redo()); _redoBtn.Enabled = false; bar.AddView(_redoBtn);
         var spacerL = new View(this); bar.AddView(spacerL, new LinearLayout.LayoutParams(0, 1, 1));
         (var looks, _lookItems) = Ds.Segments(this, new[] { "Normal", "Cel", "2D", "Strich" }, SetLook);
+        _looksGroup = looks;
         bar.AddView(looks, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = Dp(12), RightMargin = Dp(12) });
         var spacerR = new View(this); bar.AddView(spacerR, new LinearLayout.LayoutParams(0, 1, 1));
         var prefs = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private);
@@ -268,6 +270,10 @@ public partial class MainActivity : Activity
         _poseSection.LayoutParameters = poseLp;
         _poseSection.Orientation = Orientation.Vertical;
         _help.Visibility = portrait ? ViewStates.Gone : ViewStates.Visible;
+        // Hochformat: Darstellung als Chip in der Ansicht, damit die Kopfleiste ohne Scrollen passt
+        _looksGroup.Visibility = portrait ? ViewStates.Gone : ViewStates.Visible;
+        if (_lookChip != null) _lookChip.Visibility = portrait ? ViewStates.Visible : ViewStates.Gone;
+        _namesBox.LayoutParameters = new LinearLayout.LayoutParams(Dp(portrait ? 150 : 210), ViewGroup.LayoutParams.WrapContent);
     }
 
     public override void OnConfigurationChanged(Android.Content.Res.Configuration newConfig)
@@ -280,9 +286,9 @@ public partial class MainActivity : Activity
     {
         var panel = _panelInner = new LinearLayout(this) { Orientation = Orientation.Vertical };
         panel.SetBackgroundColor(Color.Transparent);
-        panel.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
+        panel.SetPadding(Dp(16), Dp(8), Dp(16), Dp(16));
 
-        var joint = _jointSection = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var joint = _jointSection = new LinearLayout(this) { Orientation = Orientation.Vertical }.Gap(this, 6);
         _jointTitle = new TextView(this);
         _jointTitle.SetTextColor(Ds.Text); _jointTitle.TextSize = 20; _jointTitle.SetTypeface(null, TypefaceStyle.Bold);
         joint.AddView(_jointTitle);
@@ -297,20 +303,21 @@ public partial class MainActivity : Activity
         joint.AddView(_jointButtons);
         panel.AddView(joint);
 
-        var pose = _poseSection = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        var poseLabel = new TextView(this) { Text = "Ganze Pose" };
-        poseLabel.SetTextColor(Ds.TextSoft);
-        pose.AddView(poseLabel);
-        var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        var pose = _poseSection = new LinearLayout(this) { Orientation = Orientation.Vertical }.Gap(this, 8);
+        pose.AddView(Ds.Caption(this, "Ganze Pose"));
+        LinearLayout Pair(View a, View b)
+        {
+            var r = new LinearLayout(this) { Orientation = Orientation.Horizontal }.Gap(this, 8);
+            r.AddView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+            r.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+            return r;
+        }
         // Standort der Figur bleibt (wichtig bei mehreren Figuren)
-        row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.Mirror(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
-        row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.ResetAll(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
-        pose.AddView(row);
-        pose.AddView(MakeButton("Vorlage wählen …", (_, _) => ChooseTemplate()));
-        pose.AddView(MakeButton("Pose aus Foto …", (_, _) => ChoosePhoto()));
-        pose.AddView(BuildModelButton());
-        pose.AddView(MakeButton("Als eigene Vorlage speichern …", (_, _) => SaveUserTemplate()));
-        pose.AddView(BuildHands());
+        pose.AddView(Pair(
+            MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.Mirror(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })),
+            MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.ResetAll(); m.RootPosition = r; m.Update(); m.GroundToFloor(); }))));
+        pose.AddView(Pair(MakeButton("Vorlage wählen …", (_, _) => ChooseTemplate()), MakeButton("Als Vorlage …", (_, _) => SaveUserTemplate())));
+        pose.AddView(Pair(MakeButton("Aus Foto …", (_, _) => ChoosePhoto()), BuildModelButton()));
         pose.AddView(BuildProp());
         var help = new TextView(this)
         {
@@ -328,11 +335,11 @@ public partial class MainActivity : Activity
         outer.AddView(BuildTabs());
         outer.AddView(panel);
         _clothBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _clothBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
+        _clothBox.SetPadding(Dp(16), 0, Dp(16), Dp(16)); _clothBox.Gap(this, 6);
         _hairBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _hairBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
+        _hairBox.SetPadding(Dp(16), 0, Dp(16), Dp(16)); _hairBox.Gap(this, 6);
         _sceneBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _sceneBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
+        _sceneBox.SetPadding(Dp(16), 0, Dp(16), Dp(16)); _sceneBox.Gap(this, 6);
         outer.AddView(_clothBox); outer.AddView(_hairBox); outer.AddView(_sceneBox);
         var sv = new ScrollView(this);
         sv.SetBackgroundColor(Color.Transparent);
@@ -525,6 +532,7 @@ public partial class MainActivity : Activity
         _poseName.Text = p.Name;
         Ds.MarkSegments(this, _lookItems, _look);
         if (_formatChip != null) _formatChip.Text = Formats[_format].Name + " ▾";
+        if (_lookChip != null) _lookChip.Text = Looks[_look] + " ▾";
         RefreshFigureChips();
     }
 

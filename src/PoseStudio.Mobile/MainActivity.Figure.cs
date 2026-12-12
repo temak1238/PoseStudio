@@ -46,6 +46,7 @@ public partial class MainActivity
         var st = CurrentStyle;
         FillFigureList(_clothBox);
         FillBody(_clothBox);
+        AddHands(_clothBox);
         _clothSec = Section(_clothBox, "Kleidung");
         if (st == FigureStyle.Mannequin) { _clothSec.AddView(Note("Die Gliederpuppe trägt keine Kleidung.")); return; }
         if (st.IsReal())
@@ -168,7 +169,7 @@ public partial class MainActivity
 
     private Spinner MakeSpinner(List<string> names, int selected, Action<int> picked)
     {
-        var spin = new Spinner(this);
+        var spin = new Spinner(this).AsField(this);
         var ad = new ArrayAdapter<string>(this, Android.Resource.Layout.SimpleSpinnerItem, names);
         ad.SetDropDownViewResource(Android.Resource.Layout.SimpleSpinnerDropDownItem);
         spin.Adapter = ad;

@@ -20,7 +20,7 @@ public partial class MainActivity
     private bool HasWholeBodyModels =>
         File.Exists(System.IO.Path.Combine(ModelDir, PoseDetector.WholeModel)) && File.Exists(System.IO.Path.Combine(ModelDir, PoseDetector.YoloxModel));
 
-    private string ModelButtonText => HasWholeBodyModels ? "Erkennung: RTMW3D aktiv (Modelle entfernen)" : "Bessere Erkennung einrichten …";
+    private string ModelButtonText => HasWholeBodyModels ? "RTMW3D entfernen" : "RTMW3D einrichten …";
 
     /// <summary>Knopf zum Einrichten/Entfernen der großen Erkennungsmodelle (aus dem synchronisierten Models-Ordner).</summary>
     private View BuildModelButton()

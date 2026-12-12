@@ -91,7 +91,7 @@ public partial class MainActivity
             btn.Background?.SetTint(i == _active ? Ds.AccentSoft : Ds.Field);
             b.AddView(btn);
         }
-        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal }.Gap(this, 8);
         row.AddView(MakeButton("+ Neu", (_, _) =>
         {
             var sp = CaptureSpec();
@@ -112,6 +112,7 @@ public partial class MainActivity
         });
         del.Enabled = _specs.Count > 1;
         row.AddView(del, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+        for (int i = 0; i < row.ChildCount; i++) if (row.GetChildAt(i) is Button rb) { rb.TextSize = 14; rb.SetSingleLine(true); rb.SetPadding(Dp(6), 0, Dp(6), 0); }
         b.AddView(row);
         b.AddView(Note("Andere Figur antippen = auswählen. Am Becken ziehen verschiebt die Figur."));
     }

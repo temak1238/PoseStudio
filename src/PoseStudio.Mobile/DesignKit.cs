@@ -169,6 +169,26 @@ public static class Ds
         return s;
     }
 
+    /// <summary>Gleichmäßige Lücke zwischen den Kindern eines LinearLayout (ohne Ränder an jedem Element).</summary>
+    public static T Gap<T>(this T ll, Context c, float dp) where T : LinearLayout
+    {
+        var d = new GradientDrawable();
+        d.SetColor(Color.Transparent);
+        d.SetSize(Dp(c, dp), Dp(c, dp));
+        ll.SetDividerDrawable(d);
+        ll.ShowDividers = ShowDividers.Middle;
+        return ll;
+    }
+
+    /// <summary>Auswahlliste im Feldstil.</summary>
+    public static Spinner AsField(this Spinner s, Context c)
+    {
+        s.Background = Round(c, Ds.Field, 12);
+        s.SetPadding(Dp(c, 12), 0, Dp(c, 12), 0);
+        s.SetMinimumHeight(Dp(c, 48));
+        return s;
+    }
+
     /// <summary>Abschnittsüberschrift (Großbuchstaben, gedämpft).</summary>
     public static TextView Caption(Context c, string text)
     {

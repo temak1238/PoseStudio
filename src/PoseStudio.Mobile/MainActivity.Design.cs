@@ -10,7 +10,8 @@ namespace PoseStudio.Mobile;
 /// <summary>Neues Design (docs/Plan-Design.md): schwebende Elemente in der Ansicht, Menü, einklappbares Bedienfeld.</summary>
 public partial class MainActivity
 {
-    private Button? _formatChip;
+    private Button? _formatChip, _lookChip;
+    private LinearLayout _looksGroup = null!;
     private LinearLayout _figureChips = null!, _rail = null!;
     private FrameLayout _handle = null!;
     private bool _panelCollapsed;
@@ -61,11 +62,17 @@ public partial class MainActivity
     /// <summary>Figuren-Chips oben links, Format oben rechts, Kameraleiste unten, Infozeile unten rechts.</summary>
     private void BuildViewOverlays(FrameLayout v)
     {
-        _figureChips = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _figureChips = new LinearLayout(this) { Orientation = Orientation.Horizontal };   // Lücken über RightMargin
         v.AddView(_figureChips, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top | GravityFlags.Left) { LeftMargin = Dp(14), TopMargin = Dp(14) });
 
+        var right = new LinearLayout(this) { Orientation = Orientation.Horizontal }.Gap(this, 8);
+        _lookChip = Ds.Chip(this, Looks[_look] + " ▾", null, false, () =>
+            new Android.App.AlertDialog.Builder(this).SetTitle("Darstellung")!
+                .SetSingleChoiceItems(Looks, _look, (s, e) => { (s as Android.App.AlertDialog)?.Dismiss(); SetLook(e.Which); })!.Show());
+        _lookChip.Visibility = ViewStates.Gone;
         _formatChip = Ds.Chip(this, Formats[_format].Name + " ▾", null, false, ChooseFormat);
-        v.AddView(_formatChip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top | GravityFlags.Right) { RightMargin = Dp(36), TopMargin = Dp(14) });
+        right.AddView(_lookChip); right.AddView(_formatChip);
+        v.AddView(right, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top | GravityFlags.Right) { RightMargin = Dp(36), TopMargin = Dp(14) });
 
         var (cams, items) = Ds.Segments(this, new[] { "Vorne", "3/4", "Seite", "Hinten", "Ganz" }, i =>
         {
