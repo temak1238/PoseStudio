@@ -43,21 +43,8 @@ public partial class MainActivity
         {
             try
             {
-                // Bild laden (höchstens ca. 1600 px), RGBA → BGRA
-                var opt = new BitmapFactory.Options { InJustDecodeBounds = true };
-                using (var s0 = ContentResolver!.OpenInputStream(uri)) BitmapFactory.DecodeStream(s0, null, opt);
-                int sample = 1;
-                while (Math.Max(opt.OutWidth, opt.OutHeight) / sample > 1600) sample *= 2;
-                byte[] px; int w, h;
-                using (var s1 = ContentResolver!.OpenInputStream(uri))
-                using (var bmp = BitmapFactory.DecodeStream(s1, null, new BitmapFactory.Options { InSampleSize = sample, InPreferredConfig = Bitmap.Config.Argb8888 })
-                                 ?? throw new IOException("Bild nicht lesbar"))
-                {
-                    w = bmp.Width; h = bmp.Height;
-                    px = new byte[w * h * 4];
-                    bmp.CopyPixelsToBuffer(Java.Nio.ByteBuffer.Wrap(px));
-                }
-                for (int i = 0; i < px.Length; i += 4) (px[i], px[i + 2]) = (px[i + 2], px[i]);
+                // Bild laden (höchstens ca. 1600 px, nach EXIF aufgerichtet) als BGRA
+                var (px, w, h) = ImageLoader.LoadBgra(this, uri, 1600);
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 _detector ??= new PoseDetector(ModelFolder());
                 var pose = _detector.Detect(px, w, h);

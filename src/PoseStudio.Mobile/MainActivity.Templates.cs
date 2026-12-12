@@ -62,4 +62,29 @@ public partial class MainActivity
             .SetNegativeButton("Abbrechen", (_, _) => { })!
             .Show();
     }
+
+    /// <summary>Vorlage aus einer Liste wählen: erst Kategorie (eigene oben), dann Vorlage.</summary>
+    private void ChooseTemplate()
+    {
+        var cats = _poses.Select(p => p.Category).Distinct().OrderBy(c => c == UserCategory ? 0 : 1).ToList();
+        var labels = cats.Select(c => c == UserCategory ? $"★ Eigene Vorlagen ({_poses.Count(p => p.Category == c)})" : $"{c} ({_poses.Count(p => p.Category == c)})").ToArray();
+        if (!cats.Contains(UserCategory))
+            Toast.MakeText(this, TemplateStore.Folder(this) == null
+                ? "Eigene Vorlagen liegen im gewählten Ordner – noch kein Ordner gewählt."
+                : "Noch keine eigenen Vorlagen gespeichert.", ToastLength.Short)?.Show();
+        new Android.App.AlertDialog.Builder(this)
+            .SetTitle("Vorlage wählen")!
+            .SetItems(labels, (_, e) =>
+            {
+                string cat = cats[e.Which];
+                var items = _poses.Select((p, i) => (p, i)).Where(x => x.p.Category == cat).ToList();
+                new Android.App.AlertDialog.Builder(this)
+                    .SetTitle(cat == UserCategory ? "★ Eigene Vorlagen" : cat)!
+                    .SetItems(items.Select(x => x.p.Name).ToArray(), (_, e2) => { _pose = items[e2.Which].i; StepPose(0); })!
+                    .SetNegativeButton("Zurück", (_, _) => ChooseTemplate())!
+                    .Show();
+            })!
+            .SetNegativeButton("Abbrechen", (_, _) => { })!
+            .Show();
+    }
 }

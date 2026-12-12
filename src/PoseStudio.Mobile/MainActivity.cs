@@ -96,6 +96,7 @@ public partial class MainActivity : Activity
         _poseName = new TextView(this) { Gravity = GravityFlags.Center };
         _poseName.SetTextColor(Color.White); _poseName.TextSize = 15;
         _poseName.SetSingleLine(true); _poseName.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+        _poseName.Click += (_, _) => ChooseTemplate();   // Name antippen = Vorlage aus der Liste wählen
         bar.AddView(_poseName, new LinearLayout.LayoutParams(Dp(220), ViewGroup.LayoutParams.WrapContent));
         bar.AddView(MakeButton("▶", (_, _) => StepPose(1)));
         _undoBtn = MakeButton("↶", (_, _) => _view.Undo()); _undoBtn.Enabled = false; bar.AddView(_undoBtn);
@@ -270,6 +271,7 @@ public partial class MainActivity : Activity
         row.AddView(MakeButton("Spiegeln", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.Mirror(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
         row.AddView(MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.ResetAll(); m.RootPosition = r; m.Update(); m.GroundToFloor(); })));
         pose.AddView(row);
+        pose.AddView(MakeButton("Vorlage wählen …", (_, _) => ChooseTemplate()));
         pose.AddView(MakeButton("Pose aus Foto …", (_, _) => ChoosePhoto()));
         pose.AddView(MakeButton("Als eigene Vorlage speichern …", (_, _) => SaveUserTemplate()));
         pose.AddView(BuildHands());

@@ -143,18 +143,8 @@ public partial class MainActivity
         if (_bgImageUri != null)
             try
             {
-                var uri = Android.Net.Uri.Parse(_bgImageUri)!;
-                var opt = new BitmapFactory.Options { InJustDecodeBounds = true };
-                using (var s0 = ContentResolver!.OpenInputStream(uri)) BitmapFactory.DecodeStream(s0, null, opt);
-                int sample = 1;
-                while (Math.Max(opt.OutWidth, opt.OutHeight) / sample > 2048) sample *= 2;
-                using var s1 = ContentResolver!.OpenInputStream(uri);
-                using var bmp = BitmapFactory.DecodeStream(s1, null, new BitmapFactory.Options { InSampleSize = sample, InPreferredConfig = Bitmap.Config.Argb8888 })
-                                ?? throw new IOException("Bild nicht lesbar");
-                var px = new byte[bmp.Width * bmp.Height * 4];
-                var buf = Java.Nio.ByteBuffer.Wrap(px);
-                bmp.CopyPixelsToBuffer(buf);
-                img = new GlImage { Width = bmp.Width, Height = bmp.Height, Rgba = px };
+                var (px, iw, ih) = ImageLoader.LoadRgba(this, Android.Net.Uri.Parse(_bgImageUri)!, 2048);
+                img = new GlImage { Width = iw, Height = ih, Rgba = px };
             }
             catch (Exception ex)
             {
