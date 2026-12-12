@@ -171,22 +171,24 @@ public sealed class AspectFrame : Android.Widget.FrameLayout
 
     protected override void OnMeasure(int widthMeasureSpec, int heightMeasureSpec)
     {
-        int w = MeasureSpec.GetSize(widthMeasureSpec), h = MeasureSpec.GetSize(heightMeasureSpec);
+        int fw = MeasureSpec.GetSize(widthMeasureSpec), fh = MeasureSpec.GetSize(heightMeasureSpec);
+        int w = Math.Max(1, fw - PaddingLeft - PaddingRight), h = Math.Max(1, fh - PaddingTop - PaddingBottom);   // Rand für schwebende Elemente
         int cw = w, ch = (int)(w / _aspect);
         if (ch > h) { ch = h; cw = (int)(h * _aspect); }
         for (int i = 0; i < ChildCount; i++)
             GetChildAt(i)!.Measure(MeasureSpec.MakeMeasureSpec(cw, Android.Views.MeasureSpecMode.Exactly), MeasureSpec.MakeMeasureSpec(ch, Android.Views.MeasureSpecMode.Exactly));
-        SetMeasuredDimension(w, h);
+        SetMeasuredDimension(fw, fh);
     }
 
     protected override void OnLayout(bool changed, int l, int t, int r, int b)
     {
-        int w = r - l, h = b - t;
+        int w = r - l - PaddingLeft - PaddingRight, h = b - t - PaddingTop - PaddingBottom;
         for (int i = 0; i < ChildCount; i++)
         {
             var c = GetChildAt(i)!;
             int cw = c.MeasuredWidth, ch = c.MeasuredHeight;
-            c.Layout((w - cw) / 2, (h - ch) / 2, (w - cw) / 2 + cw, (h - ch) / 2 + ch);
+            int x = PaddingLeft + (w - cw) / 2, y = PaddingTop + (h - ch) / 2;
+            c.Layout(x, y, x + cw, y + ch);
         }
     }
 }

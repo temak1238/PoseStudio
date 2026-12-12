@@ -39,7 +39,9 @@ public partial class MainActivity : Activity
     private FigureView _view = null!;
     private AspectFrame _frame = null!;
     private TextView _poseName = null!, _info = null!, _jointTitle = null!;
-    private Button _styleBtn = null!, _lookBtn = null!, _formatBtn = null!, _undoBtn = null!, _redoBtn = null!;
+    private View _undoBtn = null!, _redoBtn = null!;
+    private TextView _poseCat = null!;
+    private Button[] _lookItems = Array.Empty<Button>();
     private LinearLayout _axesBox = null!, _jointButtons = null!;
     private IReadOnlyList<PosePreset> _poses = Array.Empty<PosePreset>();
     private int _pose, _style, _look, _format;
@@ -86,50 +88,76 @@ public partial class MainActivity : Activity
         else _specs = new List<FigureSpec> { CaptureSpecWithPose(_savedPose) };
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        root.SetBackgroundColor(Color.Rgb(0x2A, 0x30, 0x3A));
+        root.SetBackgroundColor(Ds.Bg);
 
-        // ---- Kopfleiste (waagrecht verschiebbar, falls zu schmal)
+        // ---- Kopfleiste (Design: Vorlagen-Chip, Rückgängig, Darstellung, Kollision, Speichern, Menü)
         var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         bar.SetGravity(GravityFlags.CenterVertical);
-        bar.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
-        bar.AddView(MakeButton("◀", (_, _) => StepPose(-1)));
-        _poseName = new TextView(this) { Gravity = GravityFlags.Center };
-        _poseName.SetTextColor(Color.White); _poseName.TextSize = 15;
-        _poseName.SetSingleLine(true); _poseName.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
-        _poseName.Click += (_, _) => ChooseTemplate();   // Name antippen = Vorlage aus der Liste wählen
-        bar.AddView(_poseName, new LinearLayout.LayoutParams(Dp(220), ViewGroup.LayoutParams.WrapContent));
-        bar.AddView(MakeButton("▶", (_, _) => StepPose(1)));
-        _undoBtn = MakeButton("↶", (_, _) => _view.Undo()); _undoBtn.Enabled = false; bar.AddView(_undoBtn);
-        _redoBtn = MakeButton("↷", (_, _) => _view.Redo()); _redoBtn.Enabled = false; bar.AddView(_redoBtn);
-        _styleBtn = MakeButton("", (_, _) => StepStyle()); bar.AddView(_styleBtn);
-        _lookBtn = MakeButton("", (_, _) => StepLook()); bar.AddView(_lookBtn);
-        _formatBtn = MakeButton("", (_, _) => StepFormat()); bar.AddView(_formatBtn);
-        bar.AddView(MakeButton("Ansicht", (_, _) => _view.QueueEvent(() =>
+        bar.SetPadding(Dp(14), Dp(10), Dp(14), Dp(10));
+        var chip = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        chip.SetGravity(GravityFlags.CenterVertical);
+        chip.Background = Ds.Round(this, Ds.Field, 12);
+        Button Arrow(string t, int d)
         {
-            if (_view.Figures.Count > 0) { _view.Camera.Yaw = 0; _view.Camera.Pitch = 5; _view.FitCamera(_view.Figures); }
-            _view.RequestRender();
-        })));
+            var btn = new Button(this) { Text = t, ContentDescription = d < 0 ? "Vorherige Vorlage" : "Nächste Vorlage" }.Secondary(this);
+            btn.Background = null; btn.TextSize = 20;
+            btn.Click += (_, _) => StepPose(d);
+            return btn;
+        }
+        chip.AddView(Arrow("‹", -1));
+        var names = new LinearLayout(this) { Orientation = Orientation.Vertical, Clickable = true };
+        names.SetGravity(GravityFlags.CenterVertical);
+        _poseCat = new TextView(this) { TextSize = 11 }; _poseCat.SetTextColor(Ds.Muted); _poseCat.SetSingleLine(true);
+        _poseName = new TextView(this) { TextSize = 15 };
+        _poseName.SetTextColor(Ds.Text); _poseName.SetTypeface(null, TypefaceStyle.Bold);
+        _poseName.SetSingleLine(true); _poseName.Ellipsize = Android.Text.TextUtils.TruncateAt.End;
+        names.AddView(_poseCat); names.AddView(_poseName);
+        names.Click += (_, _) => ChooseTemplate();   // Name antippen = Vorlage aus der Liste wählen
+        chip.AddView(names, new LinearLayout.LayoutParams(Dp(210), ViewGroup.LayoutParams.WrapContent));
+        chip.AddView(Arrow("›", 1));
+        bar.AddView(chip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(48)));
+        _undoBtn = Ds.IconButton(this, Resource.Drawable.ic_undo, "Rückgängig", () => _view.Undo()); _undoBtn.Enabled = false; bar.AddView(_undoBtn);
+        _redoBtn = Ds.IconButton(this, Resource.Drawable.ic_redo, "Wiederholen", () => _view.Redo()); _redoBtn.Enabled = false; bar.AddView(_redoBtn);
+        var spacerL = new View(this); bar.AddView(spacerL, new LinearLayout.LayoutParams(0, 1, 1));
+        (var looks, _lookItems) = Ds.Segments(this, new[] { "Normal", "Cel", "2D", "Strich" }, SetLook);
+        bar.AddView(looks, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { LeftMargin = Dp(12), RightMargin = Dp(12) });
+        var spacerR = new View(this); bar.AddView(spacerR, new LinearLayout.LayoutParams(0, 1, 1));
         var prefs = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private);
         bool collision = _collisionStart = prefs?.GetBoolean("kollision", true) ?? true;
-        Button? colBtn = null;
-        colBtn = MakeButton(collision ? "Kollision an" : "Kollision aus", (_, _) =>
+        var colBtn = new Button(this) { Text = "Kollision" }.Secondary(this);
+        void PaintCollision()
+        {
+            var dot = new Android.Graphics.Drawables.GradientDrawable(); dot.SetShape(Android.Graphics.Drawables.ShapeType.Oval);
+            dot.SetColor(collision ? Ds.Ok : Color.ParseColor("#5A6170")); dot.SetSize(Dp(8), Dp(8));
+            colBtn.SetCompoundDrawablesWithIntrinsicBounds(dot, null, null, null); colBtn.CompoundDrawablePadding = Dp(8);
+            colBtn.ContentDescription = collision ? "Kollision an" : "Kollision aus";
+        }
+        PaintCollision();
+        colBtn.Click += (_, _) =>
         {
             collision = !collision;
             _view.Collision = collision;
-            colBtn!.Text = collision ? "Kollision an" : "Kollision aus";
+            PaintCollision();
+            Toast.MakeText(this, collision ? "Kollision an" : "Kollision aus", ToastLength.Short)?.Show();
             prefs?.Edit()?.PutBoolean("kollision", collision)?.Apply();
-        });
-        bar.AddView(colBtn);
-        bar.AddView(MakeButton("Speichern", (_, _) => Save()));
-        bar.AddView(MakeButton("Ordner …", (_, _) => { _saveAfterPick = false; ChooseFolder(); }));
-        var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
-        scroll.SetBackgroundColor(Color.Rgb(0x1E, 0x26, 0x33));
-        scroll.AddView(bar);
+        };
+        bar.AddView(colBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(48)) { RightMargin = Dp(6) });
+        var save = new Button(this) { Text = "Speichern" }.Primary(this);
+        save.Click += (_, _) => Save();
+        bar.AddView(save, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(48)));
+        var more = Ds.IconButton(this, Resource.Drawable.ic_more, "Mehr", () => { });
+        more.Click += (_, _) => ShowMoreMenu(more);
+        bar.AddView(more);
+        var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false, FillViewport = true };
+        scroll.SetBackgroundColor(Ds.Bar);
+        scroll.AddView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         root.AddView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var line = new View(this); line.SetBackgroundColor(Color.ParseColor("#242833"));
+        root.AddView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(1)));
 
         // ---- Mitte: Ansicht im Exportformat + Seitenleiste
         var middle = _middle = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        _frame = new AspectFrame(this);
+        _frame = new AspectFrame(this); _frame.SetPadding(Dp(14), Dp(70), Dp(14), Dp(70));
         var startSpecs = _specs.Select(sp => sp.Clone()).ToList();
         var startPose = _poses[_pose].ToPose();
         _view = new FigureView(this)
@@ -144,12 +172,11 @@ public partial class MainActivity : Activity
         _view.Collision = _collisionStart;
         _frame.AddView(_view);
         var viewColumn = _viewColumn = new FrameLayout(this);
+        viewColumn.SetBackgroundColor(Ds.Viewport);
         viewColumn.AddView(_frame, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
-        _info = new TextView(this) { Text = _status };
-        _info.SetTextColor(Color.Argb(0xC0, 0xFF, 0xFF, 0xFF)); _info.TextSize = 12;
-        _info.SetPadding(Dp(8), Dp(4), Dp(8), Dp(4));
-        viewColumn.AddView(_info, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom | GravityFlags.Left));
+        BuildViewOverlays(viewColumn);
         middle.AddView(viewColumn);
+        middle.AddView(BuildRail());
         middle.AddView(BuildPanel());
         ApplyOrientation();
         root.AddView(middle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1));
@@ -220,9 +247,17 @@ public partial class MainActivity : Activity
         _viewColumn.LayoutParameters = portrait
             ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1)
             : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1);
+        bool collapsed = !portrait && _panelCollapsed;
+        _panelScroll.Visibility = collapsed ? ViewStates.Gone : ViewStates.Visible;
+        _rail.Visibility = collapsed ? ViewStates.Visible : ViewStates.Gone;
+        _handle.Visibility = portrait ? ViewStates.Gone : ViewStates.Visible;
+        _rail.LayoutParameters = new LinearLayout.LayoutParams(Dp(72), ViewGroup.LayoutParams.MatchParent);
         _panelScroll.LayoutParameters = portrait
-            ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(270))
-            : new LinearLayout.LayoutParams(Dp(250), ViewGroup.LayoutParams.MatchParent);
+            ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, (int)(dm.HeightPixels * 0.42))
+            : new LinearLayout.LayoutParams(Dp(360), ViewGroup.LayoutParams.MatchParent);
+        _panelScroll.Background = portrait
+            ? Ds.Round(this, Ds.Surface, 0, null, new float[] { 20, 20, 20, 20, 0, 0, 0, 0 })
+            : new Android.Graphics.Drawables.ColorDrawable(Ds.Surface);
         _panelInner.Orientation = portrait ? Orientation.Horizontal : Orientation.Vertical;
         _jointSection.LayoutParameters = portrait
             ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1.7f)
@@ -244,12 +279,12 @@ public partial class MainActivity : Activity
     private View BuildPanel()
     {
         var panel = _panelInner = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        panel.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
+        panel.SetBackgroundColor(Color.Transparent);
         panel.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
 
         var joint = _jointSection = new LinearLayout(this) { Orientation = Orientation.Vertical };
         _jointTitle = new TextView(this);
-        _jointTitle.SetTextColor(Color.White); _jointTitle.TextSize = 16;
+        _jointTitle.SetTextColor(Ds.Text); _jointTitle.TextSize = 20; _jointTitle.SetTypeface(null, TypefaceStyle.Bold);
         joint.AddView(_jointTitle);
         _axesBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
         joint.AddView(_axesBox);
@@ -264,7 +299,7 @@ public partial class MainActivity : Activity
 
         var pose = _poseSection = new LinearLayout(this) { Orientation = Orientation.Vertical };
         var poseLabel = new TextView(this) { Text = "Ganze Pose" };
-        poseLabel.SetTextColor(Color.LightGray);
+        poseLabel.SetTextColor(Ds.TextSoft);
         pose.AddView(poseLabel);
         var row = new LinearLayout(this) { Orientation = Orientation.Vertical };
         // Standort der Figur bleibt (wichtig bei mehreren Figuren)
@@ -289,7 +324,7 @@ public partial class MainActivity : Activity
         panel.AddView(pose);
 
         var outer = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        outer.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
+        outer.SetBackgroundColor(Color.Transparent);
         outer.AddView(BuildTabs());
         outer.AddView(panel);
         _clothBox = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -300,7 +335,7 @@ public partial class MainActivity : Activity
         _sceneBox.SetPadding(Dp(10), 0, Dp(10), Dp(8));
         outer.AddView(_clothBox); outer.AddView(_hairBox); outer.AddView(_sceneBox);
         var sv = new ScrollView(this);
-        sv.SetBackgroundColor(Color.Rgb(0x24, 0x2C, 0x38));
+        sv.SetBackgroundColor(Color.Transparent);
         sv.AddView(outer);
         _panelScroll = sv;
         ShowJoint(null);
@@ -339,10 +374,10 @@ public partial class MainActivity : Activity
         foreach (var a in j.Axes)
         {
             var label = new TextView(this) { Text = $"{a.Label}: {a.Value:0.#}°", Tag = a.Key + "_v" };
-            label.SetTextColor(Color.LightGray);
+            label.SetTextColor(Ds.TextSoft);
             label.SetPadding(0, Dp(8), 0, 0);
             _axesBox.AddView(label);
-            var sb = new SeekBar(this) { Max = (int)Math.Round((a.Max - a.Min) * 2), Tag = a.Key };
+            var sb = new SeekBar(this) { Max = (int)Math.Round((a.Max - a.Min) * 2), Tag = a.Key }.Slider();
             sb.Progress = (int)Math.Round((a.Value - a.Min) * 2);
             var axis = a;
             sb.StartTrackingTouch += (_, _) => _view.QueueEvent(_view.PushUndo);
@@ -359,9 +394,9 @@ public partial class MainActivity : Activity
         {
             // Ellbogen/Knie um die Achse Schulter–Hand bzw. Hüfte–Fuß schwenken (Hand/Fuß bleiben stehen)
             var label = new TextView(this) { Text = "Schwenken (Ellbogen/Knie)" };
-            label.SetTextColor(Color.LightGray); label.SetPadding(0, Dp(8), 0, 0);
+            label.SetTextColor(Ds.TextSoft); label.SetPadding(0, Dp(8), 0, 0);
             _axesBox.AddView(label);
-            var sb = new SeekBar(this) { Max = 180 };
+            var sb = new SeekBar(this) { Max = 180 }.Slider();
             sb.Progress = 90;
             int last = 90;
             sb.StartTrackingTouch += (_, _) => { last = 90; _view.QueueEvent(_view.PushUndo); };
@@ -486,10 +521,11 @@ public partial class MainActivity : Activity
     private void UpdateLabels()
     {
         var p = _poses[_pose];
-        _poseName.Text = $"{(p.Category == UserCategory ? "★ " : "")}{p.Name}  ({_pose + 1}/{_poses.Count})";
-        _styleBtn.Text = Styles[_style].Name;
-        _lookBtn.Text = Looks[_look];
-        _formatBtn.Text = Formats[_format].Name;
+        _poseCat.Text = $"Vorlage · {(p.Category == UserCategory ? "★ Eigene" : p.Category)}  ({_pose + 1}/{_poses.Count})";
+        _poseName.Text = p.Name;
+        Ds.MarkSegments(this, _lookItems, _look);
+        if (_formatChip != null) _formatChip.Text = Formats[_format].Name + " ▾";
+        RefreshFigureChips();
     }
 
     // ================================================================= Speichern
@@ -551,10 +587,7 @@ public partial class MainActivity : Activity
 
     private Button MakeButton(string text, EventHandler click)
     {
-        var b = new Button(this) { Text = text };
-        b.SetAllCaps(false);
-        b.TextSize = 14;
-        b.SetMinWidth(Dp(48));
+        var b = new Button(this) { Text = text }.Secondary(this);
         b.Click += click;
         return b;
     }

@@ -102,8 +102,8 @@ public partial class MainActivity
         var sides = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         var right = MakeButton("Rechte Hand", (_, _) => { _handSide = -1; FillHands(); });
         var left = MakeButton("Linke Hand", (_, _) => { _handSide = 1; FillHands(); });
-        right.Background?.SetTint(_handSide < 0 ? Color.Rgb(0x2B, 0x7B, 0xD6) : Color.Rgb(0x50, 0x55, 0x5E));
-        left.Background?.SetTint(_handSide > 0 ? Color.Rgb(0x2B, 0x7B, 0xD6) : Color.Rgb(0x50, 0x55, 0x5E));
+        right.Background?.SetTint(_handSide < 0 ? Ds.AccentSoft : Ds.Field);
+        left.Background?.SetTint(_handSide > 0 ? Ds.AccentSoft : Ds.Field);
         sides.AddView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
         sides.AddView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
         b.AddView(sides);
@@ -136,7 +136,7 @@ public partial class MainActivity
     {
         var t = Label($"{label}: –");
         _handBox.AddView(t);
-        var sb = new SeekBar(this) { Max = (int)(max - min) };
+        var sb = new SeekBar(this) { Max = (int)(max - min) }.Slider();
         sb.StartTrackingTouch += (_, _) => _view.QueueEvent(_view.PushUndo);
         sb.ProgressChanged += (_, e) =>
         {

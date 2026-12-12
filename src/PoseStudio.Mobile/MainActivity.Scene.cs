@@ -14,7 +14,6 @@ public partial class MainActivity
 {
     private const int PickImage = 42;
     private LinearLayout _sceneBox = null!;
-    private Button _tabScene = null!;
     private LightSettings _light = new();
     private string _bgColor = "#EEEEEE";
     private bool _floor = true, _shadow = true;
@@ -166,7 +165,7 @@ public partial class MainActivity
     private void Check(LinearLayout box, string label, Func<bool> get, Action<bool> set)
     {
         var c = new CheckBox(this) { Text = label, Checked = get() };
-        c.SetTextColor(Color.LightGray);
+        c.SetTextColor(Ds.TextSoft);
         c.CheckedChange += (_, e) => set(e.IsChecked);
         box.AddView(c);
     }

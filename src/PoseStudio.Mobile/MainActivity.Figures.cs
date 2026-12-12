@@ -88,7 +88,7 @@ public partial class MainActivity
         {
             int idx = i;
             var btn = MakeButton($"Figur {i + 1} – {Styles[Math.Clamp(_specs[i].Style, 0, Styles.Length - 1)].Name}", (_, _) => _view.QueueEvent(() => _view.SetActive(idx)));
-            btn.Background?.SetTint(i == _active ? Color.Rgb(0x2B, 0x7B, 0xD6) : Color.Rgb(0x50, 0x55, 0x5E));
+            btn.Background?.SetTint(i == _active ? Ds.AccentSoft : Ds.Field);
             b.AddView(btn);
         }
         var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
