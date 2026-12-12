@@ -521,6 +521,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         }).ToList();
         FigureList.SelectedIndex = _figures.IndexOf(_figure);
         _suppressFigureList = false;
+        RefreshFigureChips();
     }
 
     private bool _suppressFigureList;
@@ -550,6 +551,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         if (_suppressFigureList || FigureList.SelectedIndex < 0) return;
         ActivateFigure(FigureList.SelectedIndex);
+        RefreshFigureChips();
     }
 
     private void AddFigureFrom(PoseData data)
@@ -857,6 +859,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private void Look_Changed(object sender, SelectionChangedEventArgs e)
     {
+        SyncLookSegments();
         if (_suppressLight || LookCombo.SelectedIndex < 0) return;
         _light.Toon = LookCombo.SelectedIndex > 0;
         _light.ToonStyle = Math.Max(0, LookCombo.SelectedIndex - 1);
@@ -1671,6 +1674,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _figure.Select(j);
         if (j != null) _figure.SelectProp(false);
         if (!ReferenceEquals(JointList.SelectedItem, j)) JointList.SelectedItem = j;
+        ShowJointContext(j);
         _axes.Clear();
         if (j == null)
         {

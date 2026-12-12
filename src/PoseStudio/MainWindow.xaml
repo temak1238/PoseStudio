@@ -1,8 +1,8 @@
-<Window x:Class="PoseStudio.MainWindow"
+﻿<Window x:Class="PoseStudio.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:rendering="clr-namespace:PoseStudio.Rendering"
-        Title="Pose Studio" Width="1520" Height="920" MinWidth="1100" MinHeight="680"
+        Title="Pose Studio" Width="1600" Height="940" MinWidth="1180" MinHeight="700"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource WindowBg}" Icon="Assets/PoseStudio.ico">
 
     <Window.Resources>
@@ -21,6 +21,96 @@
                          Text="{Binding Value, StringFormat=F0, UpdateSourceTrigger=LostFocus}" />
             </Grid>
         </DataTemplate>
+
+        <!-- ===== Design-Bausteine (gleiche Sprache wie die Tablet-Apps) ===== -->
+        <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <!-- Bereichsleiste links: Kachel mit Symbol und Text -->
+        <Style x:Key="NavTile" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="Nav" />
+            <Setter Property="Margin" Value="8,3" />
+            <Setter Property="Height" Value="58" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="10" Background="Transparent">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{StaticResource Icons}" FontSize="18"
+                                           HorizontalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+                                <TextBlock Text="{TemplateBinding Content}" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0" Foreground="{TemplateBinding Foreground}" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FieldBg}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBg}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentSoftFg}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Umschalter (Segmente) -->
+        <Style x:Key="Seg" TargetType="RadioButton">
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="7" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <TextBlock Text="{TemplateBinding Content}" VerticalAlignment="Center" FontSize="13" Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource WindowFg}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBg}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentSoftFg}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Hauptknopf (Akzent) -->
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="18,0" />
+            <Setter Property="Height" Value="36" />
+        </Style>
+        <!-- Kopfleisten-Knopf -->
+        <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Margin" Value="3,0" />
+        </Style>
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <!-- Schwebende Leiste in der Ansicht -->
+        <Style x:Key="FloatButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="MinHeight" Value="0" />
+        </Style>
     </Window.Resources>
 
     <Window.InputBindings>
@@ -31,7 +121,34 @@
     </Window.CommandBindings>
 
     <DockPanel>
-        <StatusBar DockPanel.Dock="Bottom">
+        <!-- ============ Kopfleiste ============ -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource BarBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="14,8">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Image Source="Assets/PoseStudio.png" Width="26" Height="26" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <TextBlock Text="Pose Studio" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,18,0" />
+                    <Button Style="{StaticResource IconButton}" Content="&#xE7A7;" Click="Undo_Click" ToolTip="Rückgängig (Strg+Z)" />
+                    <Border Background="{DynamicResource FieldBg}" CornerRadius="9" Padding="3" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="LookSeg0" Style="{StaticResource Seg}" GroupName="LookSeg" Content="Normal" Tag="0" Click="LookSeg_Click" ToolTip="Weiche 3D-Schattierung" />
+                            <RadioButton x:Name="LookSeg1" Style="{StaticResource Seg}" GroupName="LookSeg" Content="Cel" Tag="1" Click="LookSeg_Click" ToolTip="Cel-Shading: zwei harte Licht-/Schattenstufen mit Konturen" />
+                            <RadioButton x:Name="LookSeg2" Style="{StaticResource Seg}" GroupName="LookSeg" Content="2D flach" Tag="2" Click="LookSeg_Click" ToolTip="Einfarbige Flächen mit Konturen wie eine Zeichnung" />
+                            <RadioButton x:Name="LookSeg3" Style="{StaticResource Seg}" GroupName="LookSeg" Content="Strich" Tag="3" Click="LookSeg_Click" ToolTip="Strichzeichnung: nur Linien auf weißen Flächen" />
+                        </StackPanel>
+                    </Border>
+                    <CheckBox x:Name="CollisionCheck" Content="Kollision" IsChecked="True" VerticalAlignment="Center" Margin="16,0,0,0"
+                              ToolTip="Körper nicht durchdringen: Beim Ziehen gleiten Arme, Hände und Beine am Körper entlang, statt hineinzutauchen. Regler und eingetippte Werte bleiben frei." />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Style="{StaticResource BarButton}" Content="Vorlagen" Click="OpenLibrary_Click" ToolTip="Alle Pose-Vorlagen mit Vorschaubild, eigene Vorlagen" />
+                    <Button Style="{StaticResource BarButton}" Content="SwarmUI" Click="OpenSwarm_Click" ToolTip="Mit SwarmUI generieren: aktuelle Szene als Init Image, Modelle und LoRAs auswählen" />
+                    <Button Style="{StaticResource BarButton}" Content="An Tablet" Click="ExportTablet_Click" ToolTip="Posen-Vorlage für die Tablet-App: Init Image in allen Darstellungen und ControlNet-Bilder in den Unterordner „Tablet“ des Export-Ordners" />
+                    <Button x:Name="ExportButton" Style="{StaticResource Primary}" Content="Exportieren" Margin="6,0,0,0" Click="Export_Click" ToolTip="Bilder in allen gewählten Formaten exportieren (Einstellungen im Bereich „Ausgabe“)" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <StatusBar DockPanel.Dock="Bottom" Background="{DynamicResource BarBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
             <StatusBarItem DockPanel.Dock="Right">
                 <Button Content="Beenden" Padding="14,1" Click="Exit_Click" ToolTip="Einstellungen speichern und Pose Studio beenden" />
             </StatusBarItem>
@@ -55,295 +172,434 @@
 
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320" />
+                <ColumnDefinition Width="80" />
+                <ColumnDefinition Width="350" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="330" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- ============ Links: Pose ============ -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <GroupBox Header="Figuren in der Szene">
-                        <StackPanel>
-                            <ListBox x:Name="FigureList" MaxHeight="110" SelectionChanged="FigureList_SelectionChanged">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Border Width="14" Height="14" Background="{Binding Swatch}" BorderBrush="#555" BorderThickness="1" Margin="0,0,6,0"
-                                                    ToolTip="Farbe im ControlNet-Bild" />
-                                            <TextBlock Text="{Binding Name}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                            <UniformGrid Columns="3" Margin="0,2,0,0">
-                                <Button Content="+ Neu" Click="AddFigure_Click" ToolTip="Neue Figur neben die anderen stellen" />
-                                <Button Content="Duplizieren" Click="DuplicateFigure_Click" ToolTip="Aktive Figur mit Pose kopieren" />
-                                <Button Content="Entfernen" Click="RemoveFigure_Click" />
-                            </UniformGrid>
-                            <CheckBox x:Name="ClickSelectsFigureCheck" Content="Figur per Klick in der Ansicht wählen" Margin="0,4,0,0" FontSize="11"
-                                      ToolTip="Aus: In der Ansicht lässt sich nur die in der Liste markierte Figur anklicken und bewegen – andere Figuren sind gesperrt." />
-                            <CheckBox x:Name="CollisionCheck" Content="Körper nicht durchdringen (Kollision)" Margin="0,2,0,0" FontSize="11" IsChecked="True"
-                                      ToolTip="Beim Ziehen gleiten Arme, Hände und Beine am Körper entlang, statt hineinzutauchen. Regler und eingetippte Werte bleiben frei." />
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Figur">
-                        <StackPanel>
-                            <DockPanel Margin="0,2">
-                                <CheckBox x:Name="HairCheck" DockPanel.Dock="Right" Content="Haare" VerticalAlignment="Center" Margin="8,0,0,0"
-                                          Checked="Figure_Changed" Unchecked="Figure_Changed" />
-                                <ComboBox x:Name="FigureStyleCombo" SelectionChanged="FigureStyle_Changed" />
-                            </DockPanel>
-                            <DockPanel x:Name="FaceRow" Margin="0,4,0,0" Visibility="Collapsed">
-                                <TextBlock Text="Gesicht" Width="80" VerticalAlignment="Center" />
-                                <ComboBox x:Name="FaceCombo" SelectionChanged="Face_Changed"
-                                          ToolTip="Echtes Gesicht oder Anime-Gesicht (geglättet, mit gezeichneten Augen)" />
-                            </DockPanel>
-                            <DockPanel Margin="0,4,0,0">
-                                <Button x:Name="RecomputeButton" DockPanel.Dock="Right" Content="Neu berechnen" Margin="4,0,0,0" Click="RecomputeDynamics_Click"
-                                        ToolTip="Haare und Röcke/Kleider jetzt neu fallen lassen (im Modus „Eingefroren“)" />
-                                <TextBlock Text="Haare &amp; Stoff" Width="80" VerticalAlignment="Center" />
-                                <ComboBox x:Name="DynamicsCombo" SelectionChanged="DynamicsMode_Changed"
-                                          ToolTip="Live: bei jeder Änderung neu berechnen (langsamer). Beim Ziehen einfrieren: während Maus gedrückt starr mitbewegen, beim Loslassen neu berechnen. Eingefroren: nur bei Änderung von Frisur, Kleidung, Wind oder per „Neu berechnen“." />
-                            </DockPanel>
-                            <CheckBox x:Name="SeatCheck" Content="Sitzblock unter sitzender Figur" Margin="0,4,0,0"
-                                      Checked="Figure_Changed" Unchecked="Figure_Changed"
-                                      ToolTip="Sitzt die Figur (Oberschenkel etwa waagerecht), steht automatisch ein einfacher Block unter dem Gesäß – Höhe und Tiefe passen sich an. Nicht in den ControlNet-Bildern." />
-                            <Expander x:Name="HairExpander" Header="Frisur und Wind" Margin="0,4,0,0" IsExpanded="True">
-                                <StackPanel>
-                                    <DockPanel Margin="0,2">
-                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Margin="4,0,0,0" Click="OpenHairLibrary_Click" ToolTip="Frisuren mit Vorschaubild auswählen" />
-                                        <TextBlock Text="Frisur" Width="50" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="HairStyleCombo" SelectionChanged="HairStyle_Changed" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,2">
-                                        <TextBlock Text="Pony" Width="50" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="BangsCombo" SelectionChanged="HairStyle_Changed" />
-                                    </DockPanel>
-                                    <ItemsControl x:Name="HairItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                                    <UniformGrid Columns="5" Margin="0,2">
-                                        <Button Content="Still" Click="HairPreset_Click" Tag="0,0,0" ToolTip="Kein Wind: Haare hängen mit der Schwerkraft" />
-                                        <Button Content="Brise" Click="HairPreset_Click" Tag="25,30,0" ToolTip="Leichter Wind schräg von vorne" />
-                                        <Button Content="Wind" Click="HairPreset_Click" Tag="65,70,0" ToolTip="Kräftiger Wind von der Seite" />
-                                        <Button Content="Sturm" Click="HairPreset_Click" Tag="100,20,10" ToolTip="Sehr starker Wind von vorne" />
-                                        <Button Content="Sprung" Click="HairPreset_Click" Tag="15,0,75" ToolTip="Haare fliegen nach oben und außen (Sprung, Drehung)" />
-                                    </UniformGrid>
-                                    <Button Content="Strähnen neu würfeln" HorizontalAlignment="Left" Margin="0,2" Click="HairReroll_Click"
-                                            ToolTip="Andere zufällige Verteilung und Bewegung der Strähnen (Unordnung)" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                               Text="Wehrichtung relativ zur Figur: 0° = nach hinten, 90° = zur linken Seite der Figur, 180° = nach vorne. Haarfarbe unter „Darstellung“." />
-                                </StackPanel>
-                            </Expander>
-                            <Expander x:Name="ClothesExpander" Header="Kleidung" Margin="0,4,0,0" IsExpanded="True">
-                                <StackPanel>
-                                    <DockPanel Margin="0,2">
-                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="top" Click="PickClothColor_Click" ToolTip="Farbe des Oberteils" />
-                                        <Border x:Name="TopSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
-                                        <TextBlock Text="Oberteil" Width="62" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="TopCombo" SelectionChanged="Clothing_Changed" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,2">
-                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="bottom" Click="PickClothColor_Click" ToolTip="Farbe von Hose, Rock bzw. ganzem Kleid" />
-                                        <Border x:Name="BottomSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
-                                        <TextBlock Text="Unterteil" Width="62" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="BottomCombo" SelectionChanged="Clothing_Changed" />
-                                    </DockPanel>
-                                    <DockPanel Margin="0,2">
-                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="shoes" Click="PickClothColor_Click" ToolTip="Farbe von Schuhen, Stiefeln oder Strümpfen" />
-                                        <Border x:Name="ShoeSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
-                                        <TextBlock Text="Schuhe" Width="62" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="ShoeCombo" SelectionChanged="Clothing_Changed" />
-                                    </DockPanel>
-                                    <DockPanel x:Name="LegsRow" Margin="0,2" Visibility="Collapsed">
-                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="legs" Click="PickClothColor_Click" ToolTip="Farbe von Strümpfen und Socken" />
-                                        <Border x:Name="LegsSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
-                                        <TextBlock Text="Beine" Width="62" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="LegsCombo" SelectionChanged="Clothing_Changed" />
-                                    </DockPanel>
-                                    <DockPanel x:Name="HatRow" Margin="0,2" Visibility="Collapsed">
-                                        <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="hat" Click="PickClothColor_Click" ToolTip="Farbe von Hut oder Mütze" />
-                                        <Border x:Name="HatSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
-                                        <TextBlock Text="Kopf" Width="62" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="HatCombo" SelectionChanged="Clothing_Changed" />
-                                    </DockPanel>
-                                    <ItemsControl x:Name="ClothItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                                    <UniformGrid x:Name="OutfitGrid" Columns="4" Margin="0,2">
-                                        <Button x:Name="OutfitDress" Content="Kleid" Click="Outfit_Click" Tag="none,kleid,schuhe" ToolTip="Ärmelloses Kleid, knielang" />
-                                        <Button x:Name="OutfitSchool" Content="Schuluniform" Click="Outfit_Click" Tag="tshirt,minirock,socken" ToolTip="T-Shirt, Minirock, Kniestrümpfe" />
-                                        <Button x:Name="OutfitCasual" Content="Freizeit" Click="Outfit_Click" Tag="langarm,hose,schuhe" ToolTip="Langarm-Shirt, lange Hose, Schuhe" />
-                                        <Button Content="Ohne" Click="Outfit_Click" Tag="none,none,none" ToolTip="Keine Kleidung" />
-                                    </UniformGrid>
-                                    <TextBlock x:Name="ClothInfo" FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                               Text="Röcke und Kleider fallen mit der Schwerkraft und reagieren auf Wind und Schwung (Regler unter „Frisur und Wind“). Beim Kleid bestimmt das Oberteil Ausschnitt und Ärmel, die Farbe kommt vom Unterteil." />
-                                </StackPanel>
-                            </Expander>
-                            <Expander x:Name="ProportionExpander" Header="Proportionen" Margin="0,4,0,0">
-                                <StackPanel>
-                                    <ItemsControl x:Name="ProportionItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                                    <Button Content="Proportionen zurücksetzen" HorizontalAlignment="Left" Click="ResetProportions_Click" />
-                                </StackPanel>
-                            </Expander>
-                            <Expander x:Name="ShapeExpander" Header="Körperform" Margin="0,4,0,0">
-                                <StackPanel>
-                                    <ItemsControl x:Name="ShapeItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                                    <Button Content="Körperform zurücksetzen" HorizontalAlignment="Left" Click="ResetShape_Click" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                                               Text="Wirkt auf Mensch- und Anime-Figuren; Kleidung passt sich an. Die Gliederpuppe bleibt unverändert." />
-                                </StackPanel>
-                            </Expander>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Pose-Vorlagen">
-                        <StackPanel>
-                            <ComboBox x:Name="PresetCombo" Margin="2" MaxDropDownHeight="520" SelectionChanged="PresetCombo_SelectionChanged">
-                                <ComboBox.GroupStyle>
-                                    <GroupStyle>
-                                        <GroupStyle.HeaderTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{DynamicResource LinkText}" Margin="4,6,0,2" />
-                                            </DataTemplate>
-                                        </GroupStyle.HeaderTemplate>
-                                    </GroupStyle>
-                                </ComboBox.GroupStyle>
-                            </ComboBox>
-                            <UniformGrid Columns="2">
-                                <Button Content="Anwenden" Click="ApplyPreset_Click" />
-                                <Button Content="Bibliothek…" Click="OpenLibrary_Click" ToolTip="Alle Vorlagen mit Vorschaubild, eigene Vorlagen" />
-                            </UniformGrid>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Referenzfoto (aktive Figur)">
-                        <StackPanel>
-                            <UniformGrid Columns="3">
-                                <Button Content="Foto laden…" Click="PickRefImage_Click" ToolTip="Foto halbtransparent über die Ansicht legen – nur für die aktive Figur, wird nie exportiert" />
-                                <Button Content="Pose übernehmen" Click="PoseFromPhoto_Click" FontWeight="SemiBold" ToolTip="Pose der Person im Foto erkennen und auf die aktive Figur übertragen" />
-                                <Button Content="Entfernen" Click="RemoveRefImage_Click" />
-                            </UniformGrid>
-                            <Button Content="Kamera an Foto anpassen" Click="CameraToPhoto_Click" Margin="0,2,0,0"
-                                    ToolTip="Kamera so verschieben und Abstand so wählen, dass die aktive Figur deckungsgleich unter der Person im Foto liegt (nach „Pose übernehmen“)" />
-                            <DockPanel Margin="0,4,0,0">
-                                <TextBlock Text="Deckkraft" Width="60" VerticalAlignment="Center" />
-                                <Slider x:Name="RefOpacitySlider" Minimum="10" Maximum="90" Value="50" VerticalAlignment="Center" ValueChanged="RefOpacity_Changed" />
-                            </DockPanel>
-                            <DockPanel Margin="0,4,0,0">
-                                <TextBlock Text="Körper aus" Width="60" VerticalAlignment="Center" />
-                                <ComboBox x:Name="PhotoBodyCombo" SelectedIndex="0"
-                                          ToolTip="Welches Modell die Körperhaltung liefert. Beide sind ähnlich gut; bei Problemen das andere probieren.">
-                                    <ComboBoxItem Content="MediaPipe" />
-                                    <ComboBoxItem Content="RTMW3D" />
-                                </ComboBox>
-                            </DockPanel>
-                            <CheckBox x:Name="PhotoFingersCheck" Content="Finger erkennen (RTMW3D)" IsChecked="True" Margin="0,4,0,0"
-                                      ToolTip="Fingerstellung aus dem Foto übernehmen – klappt am besten, wenn die Hände groß und gut sichtbar sind" />
-                            <TextBlock x:Name="RefImageText" Margin="0,2,0,0" Foreground="{DynamicResource MutedText}" FontSize="11" TextWrapping="Wrap"
-                                       Text="Kein Foto. Jede Figur kann ihr eigenes Referenzfoto haben." />
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Objekt in der Hand">
-                        <StackPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Objekt" Width="60" VerticalAlignment="Center" />
-                                <ComboBox x:Name="PropCombo" SelectionChanged="PropType_Changed" />
-                            </DockPanel>
-                            <StackPanel x:Name="PropPanel">
-                                <DockPanel Margin="0,2">
-                                    <TextBlock Text="Halten" Width="60" VerticalAlignment="Center" />
-                                    <ComboBox x:Name="HoldCombo" SelectionChanged="Hold_Changed" />
-                                </DockPanel>
-                                <Expander Header="Lage des Objekts" IsExpanded="False" Margin="0,2,0,0">
-                                    <ItemsControl x:Name="PropItems" ItemTemplate="{StaticResource AxisTemplate}"
-                                                  PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown" />
-                                </Expander>
-                                <DockPanel Margin="0,2,0,0">
-                                    <Button DockPanel.Dock="Left" Content="Grundposition" Click="PropDefault_Click" />
-                                    <TextBlock x:Name="PropStatus" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource WarnText}" />
-                                </DockPanel>
-                                <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedText}"
-                                           Text="Die Arme folgen dem Objekt. In der Ansicht: Objekt anklicken, Strg + ziehen = verschieben, Umschalt + ziehen = drehen." />
-                            </StackPanel>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Hände und Finger">
-                        <StackPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Links" Width="60" VerticalAlignment="Center" />
-                                <ComboBox x:Name="GestureLeftCombo" SelectionChanged="Gesture_Changed" MaxDropDownHeight="420" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Rechts" Width="60" VerticalAlignment="Center" />
-                                <ComboBox x:Name="GestureRightCombo" SelectionChanged="Gesture_Changed" MaxDropDownHeight="420" />
-                            </DockPanel>
-                            <Expander x:Name="FingerExpander" Header="Finger einzeln" Margin="0,2,0,0">
-                                <StackPanel>
-                                    <UniformGrid Columns="2" Margin="0,2">
-                                        <RadioButton x:Name="FingerLeftRadio" Content="Linke Hand" IsChecked="True" Checked="FingerHand_Changed" />
-                                        <RadioButton Content="Rechte Hand" Checked="FingerHand_Changed" />
-                                    </UniformGrid>
-                                    <ItemsControl x:Name="FingerItems" ItemTemplate="{StaticResource AxisTemplate}"
-                                                  PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown" />
-                                </StackPanel>
-                            </Expander>
-                            <TextBlock x:Name="HandStatus" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedText}"
-                                       Text="Einzelne Fingerglieder: Finger in der Ansicht anklicken. Hält eine Hand ein Objekt, formt der Griff die Finger." />
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Gelenke">
-                        <ListBox x:Name="JointList" Height="250" DisplayMemberPath="DisplayName"
-                                 SelectionChanged="JointList_SelectionChanged" />
-                    </GroupBox>
-
-                    <GroupBox x:Name="AxisGroup" Header="Ausgewähltes Gelenk">
-                        <StackPanel>
-                            <TextBlock x:Name="SelectedJointText" FontWeight="SemiBold" Margin="0,0,0,4" Text="– Gelenk anklicken –" />
-                            <ItemsControl x:Name="AxisItems" ItemTemplate="{StaticResource AxisTemplate}"
-                                          PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown" />
-                            <Button Content="Gelenk zurücksetzen" HorizontalAlignment="Left" Click="ResetJoint_Click" />
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Position der Figur">
-                        <StackPanel PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown">
-                            <ItemsControl x:Name="PositionItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                            <CheckBox x:Name="AutoGroundCheck" Content="Automatisch auf den Boden stellen" IsChecked="True"
-                                      Margin="0,4" Checked="AutoGround_Changed" Unchecked="AutoGround_Changed" />
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Pose">
-                        <WrapPanel>
-                            <Button Content="Spiegeln" Click="Mirror_Click" ToolTip="Links und rechts tauschen" />
-                            <Button Content="Rückgängig" Click="Undo_Click" ToolTip="Strg+Z" />
-                            <Button Content="Alles zurücksetzen" Click="ResetAll_Click" />
-                            <Button Content="Pose speichern…" Click="SavePose_Click" />
-                            <Button Content="Pose laden…" Click="LoadPose_Click" />
-                            <Button Content="Als Vorlage speichern…" Click="SaveTemplate_Click" ToolTip="Pose der aktiven Figur in die eigene Bibliothek (mit Vorschaubild)" />
-                        </WrapPanel>
-                    </GroupBox>
-
-                    <TextBlock Margin="10,6" TextWrapping="Wrap" Foreground="{DynamicResource MutedText}" FontSize="11">
-                        <Run FontWeight="SemiBold">Bedienung in der Ansicht</Run><LineBreak />
-                        Klick auf Körperteil: Gelenk auswählen<LineBreak />
-                        Linke Maustaste ziehen: Kamera drehen<LineBreak />
-                        Rechte Maustaste ziehen: Kamera verschieben<LineBreak />
-                        Mausrad: Entfernung<LineBreak />
-                        Strg + ziehen: Gelenk beugen / seitlich<LineBreak />
-                        Umschalt + ziehen: Gelenk drehen<LineBreak />
-                        Strg + ziehen am Becken: Figur auf dem Boden verschieben<LineBreak />
-                        Umschalt + ziehen am Becken: Figur drehen<LineBreak />
-                        Strg + ziehen am Kopf: Blick folgt der Maus · Umschalt: Kopf neigen<LineBreak />
-                        Alt + ziehen: Licht bewegen
-                    </TextBlock>
+            <!-- ============ Bereichsleiste ============ -->
+            <Border Background="{DynamicResource BarBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+                <StackPanel Margin="0,8,0,0">
+                    <RadioButton x:Name="NavPose" Style="{StaticResource NavTile}" Content="Pose" Tag="&#xE805;" IsChecked="True" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavFigur" Style="{StaticResource NavTile}" Content="Figur" Tag="&#xE77B;" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavKleidung" Style="{StaticResource NavTile}" Content="Kleidung" Tag="&#xE719;" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavHaare" Style="{StaticResource NavTile}" Content="Haare" Tag="&#xE76E;" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavSzene" Style="{StaticResource NavTile}" Content="Szene" Tag="&#xE706;" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavKamera" Style="{StaticResource NavTile}" Content="Kamera" Tag="&#xE722;" Checked="Nav_Checked" />
+                    <RadioButton x:Name="NavAusgabe" Style="{StaticResource NavTile}" Content="Ausgabe" Tag="&#xE896;" Checked="Nav_Checked" />
                 </StackPanel>
-            </ScrollViewer>
+            </Border>
+
+            <!-- ============ Bereichs-Panel ============ -->
+            <DockPanel Grid.Column="1" Background="{DynamicResource PanelBg}">
+                <TextBlock x:Name="AreaTitle" DockPanel.Dock="Top" Text="Pose" FontSize="20" FontWeight="SemiBold" Margin="18,14,12,6" />
+                <ScrollViewer x:Name="AreaScroll" VerticalScrollBarVisibility="Auto">
+                    <Grid Margin="0,0,0,10">
+                        <StackPanel x:Name="AreaPose">
+                                    <GroupBox Header="Pose-Vorlagen">
+                                        <StackPanel>
+                                            <ComboBox x:Name="PresetCombo" Margin="2" MaxDropDownHeight="520" SelectionChanged="PresetCombo_SelectionChanged">
+                                                <ComboBox.GroupStyle>
+                                                    <GroupStyle>
+                                                        <GroupStyle.HeaderTemplate>
+                                                            <DataTemplate>
+                                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{DynamicResource LinkText}" Margin="4,6,0,2" />
+                                                            </DataTemplate>
+                                                        </GroupStyle.HeaderTemplate>
+                                                    </GroupStyle>
+                                                </ComboBox.GroupStyle>
+                                            </ComboBox>
+                                            <UniformGrid Columns="2">
+                                                <Button Content="Anwenden" Click="ApplyPreset_Click" />
+                                                <Button Content="Bibliothek…" Click="OpenLibrary_Click" ToolTip="Alle Vorlagen mit Vorschaubild, eigene Vorlagen" />
+                                            </UniformGrid>
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Pose">
+                                        <WrapPanel>
+                                            <Button Content="Spiegeln" Click="Mirror_Click" ToolTip="Links und rechts tauschen" />
+                                            <Button Content="Alles zurücksetzen" Click="ResetAll_Click" />
+                                            <Button Content="Pose speichern…" Click="SavePose_Click" />
+                                            <Button Content="Pose laden…" Click="LoadPose_Click" />
+                                            <Button Content="Als Vorlage speichern…" Click="SaveTemplate_Click" ToolTip="Pose der aktiven Figur in die eigene Bibliothek (mit Vorschaubild)" />
+                                        </WrapPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Objekt in der Hand">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Objekt" Width="60" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="PropCombo" SelectionChanged="PropType_Changed" />
+                                            </DockPanel>
+                                            <StackPanel x:Name="PropPanel">
+                                                <DockPanel Margin="0,2">
+                                                    <TextBlock Text="Halten" Width="60" VerticalAlignment="Center" />
+                                                    <ComboBox x:Name="HoldCombo" SelectionChanged="Hold_Changed" />
+                                                </DockPanel>
+                                                <Expander Header="Lage des Objekts" IsExpanded="False" Margin="0,2,0,0">
+                                                    <ItemsControl x:Name="PropItems" ItemTemplate="{StaticResource AxisTemplate}"
+                                                                  PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown" />
+                                                </Expander>
+                                                <DockPanel Margin="0,2,0,0">
+                                                    <Button DockPanel.Dock="Left" Content="Grundposition" Click="PropDefault_Click" />
+                                                    <TextBlock x:Name="PropStatus" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource WarnText}" />
+                                                </DockPanel>
+                                                <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedText}"
+                                                           Text="Die Arme folgen dem Objekt. In der Ansicht: Objekt anklicken, Strg + ziehen = verschieben, Umschalt + ziehen = drehen." />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Referenzfoto (aktive Figur)">
+                                        <StackPanel>
+                                            <UniformGrid Columns="3">
+                                                <Button Content="Foto laden…" Click="PickRefImage_Click" ToolTip="Foto halbtransparent über die Ansicht legen – nur für die aktive Figur, wird nie exportiert" />
+                                                <Button Content="Pose übernehmen" Click="PoseFromPhoto_Click" FontWeight="SemiBold" ToolTip="Pose der Person im Foto erkennen und auf die aktive Figur übertragen" />
+                                                <Button Content="Entfernen" Click="RemoveRefImage_Click" />
+                                            </UniformGrid>
+                                            <Button Content="Kamera an Foto anpassen" Click="CameraToPhoto_Click" Margin="0,2,0,0"
+                                                    ToolTip="Kamera so verschieben und Abstand so wählen, dass die aktive Figur deckungsgleich unter der Person im Foto liegt (nach „Pose übernehmen“)" />
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock Text="Deckkraft" Width="60" VerticalAlignment="Center" />
+                                                <Slider x:Name="RefOpacitySlider" Minimum="10" Maximum="90" Value="50" VerticalAlignment="Center" ValueChanged="RefOpacity_Changed" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <TextBlock Text="Körper aus" Width="60" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="PhotoBodyCombo" SelectedIndex="0"
+                                                          ToolTip="Welches Modell die Körperhaltung liefert. Beide sind ähnlich gut; bei Problemen das andere probieren.">
+                                                    <ComboBoxItem Content="MediaPipe" />
+                                                    <ComboBoxItem Content="RTMW3D" />
+                                                </ComboBox>
+                                            </DockPanel>
+                                            <CheckBox x:Name="PhotoFingersCheck" Content="Finger erkennen (RTMW3D)" IsChecked="True" Margin="0,4,0,0"
+                                                      ToolTip="Fingerstellung aus dem Foto übernehmen – klappt am besten, wenn die Hände groß und gut sichtbar sind" />
+                                            <TextBlock x:Name="RefImageText" Margin="0,2,0,0" Foreground="{DynamicResource MutedText}" FontSize="11" TextWrapping="Wrap"
+                                                       Text="Kein Foto. Jede Figur kann ihr eigenes Referenzfoto haben." />
+                                        </StackPanel>
+                                    </GroupBox>
+                        </StackPanel>
+                        <StackPanel x:Name="AreaFigur" Visibility="Collapsed">
+                                    <GroupBox Header="Figuren in der Szene">
+                                        <StackPanel>
+                                            <ListBox x:Name="FigureList" MaxHeight="110" SelectionChanged="FigureList_SelectionChanged">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Border Width="14" Height="14" Background="{Binding Swatch}" BorderBrush="#555" BorderThickness="1" Margin="0,0,6,0"
+                                                                    ToolTip="Farbe im ControlNet-Bild" />
+                                                            <TextBlock Text="{Binding Name}" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                            <UniformGrid Columns="3" Margin="0,2,0,0">
+                                                <Button Content="+ Neu" Click="AddFigure_Click" ToolTip="Neue Figur neben die anderen stellen" />
+                                                <Button Content="Duplizieren" Click="DuplicateFigure_Click" ToolTip="Aktive Figur mit Pose kopieren" />
+                                                <Button Content="Entfernen" Click="RemoveFigure_Click" />
+                                            </UniformGrid>
+                                            <CheckBox x:Name="ClickSelectsFigureCheck" Content="Figur per Klick in der Ansicht wählen" Margin="0,4,0,0" FontSize="11"
+                                                      ToolTip="Aus: In der Ansicht lässt sich nur die in der Liste markierte Figur anklicken und bewegen – andere Figuren sind gesperrt." />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Figur">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,2">
+                                                <CheckBox x:Name="HairCheck" DockPanel.Dock="Right" Content="Haare" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                          Checked="Figure_Changed" Unchecked="Figure_Changed" />
+                                                <ComboBox x:Name="FigureStyleCombo" SelectionChanged="FigureStyle_Changed" />
+                                            </DockPanel>
+                                            <DockPanel x:Name="FaceRow" Margin="0,4,0,0" Visibility="Collapsed">
+                                                <TextBlock Text="Gesicht" Width="80" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="FaceCombo" SelectionChanged="Face_Changed"
+                                                          ToolTip="Echtes Gesicht oder Anime-Gesicht (geglättet, mit gezeichneten Augen)" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,4,0,0">
+                                                <Button x:Name="RecomputeButton" DockPanel.Dock="Right" Content="Neu berechnen" Margin="4,0,0,0" Click="RecomputeDynamics_Click"
+                                                        ToolTip="Haare und Röcke/Kleider jetzt neu fallen lassen (im Modus „Eingefroren“)" />
+                                                <TextBlock Text="Haare &amp; Stoff" Width="80" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="DynamicsCombo" SelectionChanged="DynamicsMode_Changed"
+                                                          ToolTip="Live: bei jeder Änderung neu berechnen (langsamer). Beim Ziehen einfrieren: während Maus gedrückt starr mitbewegen, beim Loslassen neu berechnen. Eingefroren: nur bei Änderung von Frisur, Kleidung, Wind oder per „Neu berechnen“." />
+                                            </DockPanel>
+                                            <CheckBox x:Name="SeatCheck" Content="Sitzblock unter sitzender Figur" Margin="0,4,0,0"
+                                                      Checked="Figure_Changed" Unchecked="Figure_Changed"
+                                                      ToolTip="Sitzt die Figur (Oberschenkel etwa waagerecht), steht automatisch ein einfacher Block unter dem Gesäß – Höhe und Tiefe passen sich an. Nicht in den ControlNet-Bildern." />
+                                    <StackPanel Margin="0,6,0,0">
+                                            <Expander x:Name="ProportionExpander" Header="Proportionen" Margin="0,4,0,0">
+                                                <StackPanel>
+                                                    <ItemsControl x:Name="ProportionItems" ItemTemplate="{StaticResource AxisTemplate}" />
+                                                    <Button Content="Proportionen zurücksetzen" HorizontalAlignment="Left" Click="ResetProportions_Click" />
+                                                </StackPanel>
+                                            </Expander>
+                                            <Expander x:Name="ShapeExpander" Header="Körperform" Margin="0,4,0,0">
+                                                <StackPanel>
+                                                    <ItemsControl x:Name="ShapeItems" ItemTemplate="{StaticResource AxisTemplate}" />
+                                                    <Button Content="Körperform zurücksetzen" HorizontalAlignment="Left" Click="ResetShape_Click" />
+                                                    <TextBlock FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                               Text="Wirkt auf Mensch- und Anime-Figuren; Kleidung passt sich an. Die Gliederpuppe bleibt unverändert." />
+                                                </StackPanel>
+                                            </Expander>
+                                    </StackPanel>
+                                </StackPanel>
+                            </GroupBox>
+                        </StackPanel>
+                        <StackPanel x:Name="AreaKleidung" Visibility="Collapsed" Margin="14,4,14,0">
+                                <Expander x:Name="ClothesExpander" Header="Kleidung" Margin="0,4,0,0" IsExpanded="True">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,2">
+                                            <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="top" Click="PickClothColor_Click" ToolTip="Farbe des Oberteils" />
+                                            <Border x:Name="TopSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
+                                            <TextBlock Text="Oberteil" Width="62" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="TopCombo" SelectionChanged="Clothing_Changed" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,2">
+                                            <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="bottom" Click="PickClothColor_Click" ToolTip="Farbe von Hose, Rock bzw. ganzem Kleid" />
+                                            <Border x:Name="BottomSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
+                                            <TextBlock Text="Unterteil" Width="62" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="BottomCombo" SelectionChanged="Clothing_Changed" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,2">
+                                            <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="shoes" Click="PickClothColor_Click" ToolTip="Farbe von Schuhen, Stiefeln oder Strümpfen" />
+                                            <Border x:Name="ShoeSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
+                                            <TextBlock Text="Schuhe" Width="62" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="ShoeCombo" SelectionChanged="Clothing_Changed" />
+                                        </DockPanel>
+                                        <DockPanel x:Name="LegsRow" Margin="0,2" Visibility="Collapsed">
+                                            <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="legs" Click="PickClothColor_Click" ToolTip="Farbe von Strümpfen und Socken" />
+                                            <Border x:Name="LegsSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
+                                            <TextBlock Text="Beine" Width="62" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="LegsCombo" SelectionChanged="Clothing_Changed" />
+                                        </DockPanel>
+                                        <DockPanel x:Name="HatRow" Margin="0,2" Visibility="Collapsed">
+                                            <Button DockPanel.Dock="Right" Content="…" Width="24" Tag="hat" Click="PickClothColor_Click" ToolTip="Farbe von Hut oder Mütze" />
+                                            <Border x:Name="HatSwatch" DockPanel.Dock="Right" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" Margin="4,0" />
+                                            <TextBlock Text="Kopf" Width="62" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="HatCombo" SelectionChanged="Clothing_Changed" />
+                                        </DockPanel>
+                                        <ItemsControl x:Name="ClothItems" ItemTemplate="{StaticResource AxisTemplate}" />
+                                        <UniformGrid x:Name="OutfitGrid" Columns="4" Margin="0,2">
+                                            <Button x:Name="OutfitDress" Content="Kleid" Click="Outfit_Click" Tag="none,kleid,schuhe" ToolTip="Ärmelloses Kleid, knielang" />
+                                            <Button x:Name="OutfitSchool" Content="Schuluniform" Click="Outfit_Click" Tag="tshirt,minirock,socken" ToolTip="T-Shirt, Minirock, Kniestrümpfe" />
+                                            <Button x:Name="OutfitCasual" Content="Freizeit" Click="Outfit_Click" Tag="langarm,hose,schuhe" ToolTip="Langarm-Shirt, lange Hose, Schuhe" />
+                                            <Button Content="Ohne" Click="Outfit_Click" Tag="none,none,none" ToolTip="Keine Kleidung" />
+                                        </UniformGrid>
+                                        <TextBlock x:Name="ClothInfo" FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                   Text="Röcke und Kleider fallen mit der Schwerkraft und reagieren auf Wind und Schwung (Regler unter „Frisur und Wind“). Beim Kleid bestimmt das Oberteil Ausschnitt und Ärmel, die Farbe kommt vom Unterteil." />
+                                    </StackPanel>
+                                </Expander>
+                        </StackPanel>
+                        <StackPanel x:Name="AreaHaare" Visibility="Collapsed" Margin="14,4,14,0">
+                                <Expander x:Name="HairExpander" Header="Frisur und Wind" Margin="0,4,0,0" IsExpanded="True">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,2">
+                                            <Button DockPanel.Dock="Right" Content="…" Width="24" Margin="4,0,0,0" Click="OpenHairLibrary_Click" ToolTip="Frisuren mit Vorschaubild auswählen" />
+                                            <TextBlock Text="Frisur" Width="50" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="HairStyleCombo" SelectionChanged="HairStyle_Changed" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock Text="Pony" Width="50" VerticalAlignment="Center" />
+                                            <ComboBox x:Name="BangsCombo" SelectionChanged="HairStyle_Changed" />
+                                        </DockPanel>
+                                        <ItemsControl x:Name="HairItems" ItemTemplate="{StaticResource AxisTemplate}" />
+                                        <UniformGrid Columns="5" Margin="0,2">
+                                            <Button Content="Still" Click="HairPreset_Click" Tag="0,0,0" ToolTip="Kein Wind: Haare hängen mit der Schwerkraft" />
+                                            <Button Content="Brise" Click="HairPreset_Click" Tag="25,30,0" ToolTip="Leichter Wind schräg von vorne" />
+                                            <Button Content="Wind" Click="HairPreset_Click" Tag="65,70,0" ToolTip="Kräftiger Wind von der Seite" />
+                                            <Button Content="Sturm" Click="HairPreset_Click" Tag="100,20,10" ToolTip="Sehr starker Wind von vorne" />
+                                            <Button Content="Sprung" Click="HairPreset_Click" Tag="15,0,75" ToolTip="Haare fliegen nach oben und außen (Sprung, Drehung)" />
+                                        </UniformGrid>
+                                        <Button Content="Strähnen neu würfeln" HorizontalAlignment="Left" Margin="0,2" Click="HairReroll_Click"
+                                                ToolTip="Andere zufällige Verteilung und Bewegung der Strähnen (Unordnung)" />
+                                        <TextBlock FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                   Text="Wehrichtung relativ zur Figur: 0° = nach hinten, 90° = zur linken Seite der Figur, 180° = nach vorne. Haarfarbe unter „Darstellung“." />
+                                    </StackPanel>
+                                </Expander>
+                        </StackPanel>
+                        <StackPanel x:Name="AreaSzene" Visibility="Collapsed">
+                                    <GroupBox Header="Kulisse (3D-Hintergrund)">
+                                        <StackPanel>
+                                            <ComboBox x:Name="SetCombo" SelectionChanged="SetType_Changed" />
+                                            <DockPanel x:Name="SetColorRow" Margin="0,4,0,0">
+                                                <TextBlock x:Name="SetColorLabel" Text="Farbe" Width="90" VerticalAlignment="Center" />
+                                                <Button DockPanel.Dock="Right" Content="Wählen…" Click="PickSetColor_Click" />
+                                                <Border x:Name="SetSwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
+                                                <TextBlock />
+                                            </DockPanel>
+                                            <WrapPanel x:Name="SetColorPresetPanel" Margin="90,2,0,2" Visibility="{Binding Visibility, ElementName=SetColorRow}" />
+                                            <DockPanel x:Name="SetFloorRow" Margin="0,4,0,0">
+                                                <TextBlock Text="Boden" Width="90" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="SetFloorCombo" SelectionChanged="SetFloor_Changed" />
+                                            </DockPanel>
+                                            <ItemsControl x:Name="SetItems" ItemTemplate="{StaticResource AxisTemplate}" Margin="0,4,0,0" />
+                                            <CheckBox x:Name="HorizonCheck" Content="Horizontlinie (Augenhöhe der Kamera) zeigen" Margin="0,4,0,0"
+                                                      Checked="Horizon_Changed" Unchecked="Horizon_Changed" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Licht &amp; Schatten">
+                                        <StackPanel>
+                                            <ItemsControl x:Name="LightItems" ItemTemplate="{StaticResource AxisTemplate}" />
+                                            <UniformGrid Columns="4" Margin="0,4,0,2">
+                                                <Button Content="Vorne" Click="LightPreset_Click" Tag="20,45" ToolTip="Licht von vorne-seitlich" />
+                                                <Button Content="Seite" Click="LightPreset_Click" Tag="90,30" ToolTip="Seitenlicht" />
+                                                <Button Content="Gegenlicht" Click="LightPreset_Click" Tag="180,35" ToolTip="Licht von hinten" />
+                                                <Button Content="Mittag" Click="LightPreset_Click" Tag="30,80" ToolTip="Licht von oben" />
+                                            </UniformGrid>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Darstellung" Width="80" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="LookCombo" SelectionChanged="Look_Changed"
+                                                          ToolTip="Normal: weiche 3D-Schattierung. Cel-Shading: zwei harte Licht-/Schattenstufen mit Konturen (Umgebungslicht = Helligkeit der Schattenstufe). 2D flach: einfarbige Flächen mit Konturen wie eine Zeichnung. Strichzeichnung: nur Linien auf weißen Flächen. Linienstärke: Regler „Kontur Anime“." />
+                                            </DockPanel>
+                                            <CheckBox x:Name="CastShadowCheck" Content="Schattenwurf (sonst nur weicher Bodenschatten)" Margin="0,2"
+                                                      Checked="Light_Changed" Unchecked="Light_Changed" />
+                                            <CheckBox x:Name="LightFollowCheck" Content="Licht dreht mit der Kamera mit" Margin="0,2"
+                                                      Checked="Light_Changed" Unchecked="Light_Changed" />
+                                            <CheckBox x:Name="ShowLightCheck" Content="Lichtquelle in der Vorschau zeigen (Alt + ziehen)" Margin="0,2"
+                                                      Checked="Light_Changed" Unchecked="Light_Changed" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Darstellung">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Hintergrund" Width="90" VerticalAlignment="Center" />
+                                                <Button x:Name="BgPickButton" DockPanel.Dock="Right" Content="Wählen…" Click="PickBackground_Click" />
+                                                <Border x:Name="BgSwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
+                                                <TextBox x:Name="BgHexBox" VerticalAlignment="Center" LostFocus="BgHexBox_LostFocus" KeyDown="HexBox_KeyDown" />
+                                            </DockPanel>
+                                            <WrapPanel x:Name="BgPresetPanel" Margin="90,2,0,4" />
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Figurfarbe" Width="90" VerticalAlignment="Center" />
+                                                <Button DockPanel.Dock="Right" Content="Wählen…" Click="PickBody_Click" />
+                                                <Border x:Name="BodySwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
+                                                <TextBox x:Name="BodyHexBox" VerticalAlignment="Center" LostFocus="BodyHexBox_LostFocus" KeyDown="HexBox_KeyDown" />
+                                            </DockPanel>
+                                            <WrapPanel x:Name="BodyPresetPanel" Margin="90,2,0,4" />
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Haarfarbe" Width="90" VerticalAlignment="Center" />
+                                                <Button DockPanel.Dock="Right" Content="Wählen…" Click="PickHair_Click" />
+                                                <Border x:Name="HairSwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
+                                                <TextBlock />
+                                            </DockPanel>
+                                            <WrapPanel x:Name="HairPresetPanel" Margin="90,2,0,4" />
+                                            <DockPanel Margin="0,8,0,2">
+                                                <TextBlock Text="Hintergrundbild" Width="90" VerticalAlignment="Center" />
+                                                <Button DockPanel.Dock="Right" Content="Entfernen" Click="RemoveBgImage_Click" />
+                                                <Button DockPanel.Dock="Right" Content="Bild…" Click="PickBgImage_Click" />
+                                                <ComboBox x:Name="BgStretchCombo" SelectionChanged="BgStretch_Changed" />
+                                            </DockPanel>
+                                            <TextBlock x:Name="BgImageText" Margin="90,0,0,4" Foreground="{DynamicResource MutedText}" FontSize="11" TextTrimming="CharacterEllipsis" Text="(kein Bild)" />
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="90" /><ColumnDefinition /><ColumnDefinition />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                                <TextBlock Grid.Column="1" Text="Vorschau" FontWeight="SemiBold" />
+                                                <TextBlock Grid.Column="2" Text="Export" FontWeight="SemiBold" />
+                                                <TextBlock Grid.Row="1" Text="Boden + Raster" />
+                                                <CheckBox Grid.Row="1" Grid.Column="1" x:Name="FloorPreviewCheck" Checked="Display_Changed" Unchecked="Display_Changed" />
+                                                <CheckBox Grid.Row="1" Grid.Column="2" x:Name="FloorExportCheck" />
+                                                <TextBlock Grid.Row="2" Text="Schatten" />
+                                                <CheckBox Grid.Row="2" Grid.Column="1" x:Name="ShadowPreviewCheck" Checked="Display_Changed" Unchecked="Display_Changed" />
+                                                <CheckBox Grid.Row="2" Grid.Column="2" x:Name="ShadowExportCheck" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </GroupBox>
+                        </StackPanel>
+                        <StackPanel x:Name="AreaKamera" Visibility="Collapsed">
+                                    <GroupBox Header="Kamera">
+                                        <StackPanel>
+                                            <ItemsControl x:Name="CameraItems" ItemTemplate="{StaticResource AxisTemplate}" />
+                                            <UniformGrid Columns="4" Margin="0,4,0,0">
+                                                <Button Content="Vorne" Click="CamPreset_Click" Tag="0" />
+                                                <Button Content="3/4" Click="CamPreset_Click" Tag="35" />
+                                                <Button Content="Seite" Click="CamPreset_Click" Tag="90" />
+                                                <Button Content="Hinten" Click="CamPreset_Click" Tag="180" />
+                                                <Button Content="Oben" Click="CamTop_Click" />
+                                                <Button Content="Unten" Click="CamLow_Click" />
+                                                <Button Content="Ganz" Click="CamFull_Click" ToolTip="Ganze Figur einpassen" />
+                                                <Button Content="Porträt" Click="CamPortrait_Click" ToolTip="Kopf und Oberkörper" />
+                                            </UniformGrid>
+                                        </StackPanel>
+                                    </GroupBox>
+                        </StackPanel>
+                        <StackPanel x:Name="AreaAusgabe" Visibility="Collapsed">
+                                    <GroupBox Header="Ausgabe">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Vorschau-Format" Width="100" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="PreviewFormatCombo" SelectionChanged="PreviewFormat_Changed" />
+                                            </DockPanel>
+                                            <CheckBox x:Name="GuidesCheck" Content="Hilfslinien für die anderen Exportformate" Margin="0,4,0,0"
+                                                      IsChecked="True" Checked="Guides_Changed" Unchecked="Guides_Changed" />
+                                            <TextBlock Text="Exportieren – Seitenverhältnis (lange Seite unten):" Margin="0,6,0,2" FontWeight="SemiBold" />
+                                            <ItemsControl x:Name="ExportFormatList">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox Content="{Binding Format.Name}" IsChecked="{Binding IsChecked}" Margin="0,1" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock Text="Exportieren – KI-Auflösungen (SDXL, feste Pixel):" Margin="0,6,0,2" FontWeight="SemiBold" />
+                                            <ItemsControl x:Name="FixedFormatList">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox Content="{Binding Format.Name}" IsChecked="{Binding IsChecked}" Margin="0,1" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <DockPanel Margin="0,6,0,2">
+                                                <TextBlock Text="Lange Seite (px)" Width="100" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="LongSideCombo" IsEditable="True" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Benutzerdef. (px)" Width="100" VerticalAlignment="Center" />
+                                                <TextBox x:Name="CustomWBox" Width="60" />
+                                                <TextBlock Text=" × " VerticalAlignment="Center" />
+                                                <TextBox x:Name="CustomHBox" Width="60" HorizontalAlignment="Left" LostFocus="CustomSize_LostFocus" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,6,0,2">
+                                                <TextBlock Text="Dateiformat" Width="100" VerticalAlignment="Center" />
+                                                <RadioButton x:Name="JpgRadio" Content="JPG" GroupName="FileType" IsChecked="True" Margin="0,0,12,0" VerticalAlignment="Center" Checked="FileType_Changed" />
+                                                <RadioButton x:Name="PngRadio" Content="PNG" GroupName="FileType" VerticalAlignment="Center" Checked="FileType_Changed" />
+                                            </DockPanel>
+                                            <TextBlock Text="Zusätzlich für ComfyUI (PNG, gleicher Ausschnitt):" Margin="0,6,0,2" FontWeight="SemiBold" />
+                                            <CheckBox x:Name="Cn3dCheck" Content="ControlNet 3D-Pose (anima__3dpose)" Margin="0,1"
+                                                      ToolTip="Figuren einfarbig glänzend auf Schwarz, jede Figur eigene Farbe – ohne Kulisse, Haare und Objekte" />
+                                            <CheckBox x:Name="CnRegionCheck" Content="Regionen-Karte (anima__regional)" Margin="0,1"
+                                                      ToolTip="Flache Farbfläche je Figur auf Schwarz – für eigene Prompts je Person" />
+                                            <CheckBox x:Name="CnOnlyCheck" Content="Nur diese Bilder (ohne normales Bild)" Margin="0,1,0,4" />
+                                            <CheckBox x:Name="TransparentCheck" Margin="100,2,0,2" Checked="FileType_Changed" Unchecked="FileType_Changed"
+                                                      ToolTip="Nur wenn kein Hintergrundbild gesetzt ist. Schatten bleiben halbtransparent erhalten.">
+                                                <TextBlock Text="Transparenter Hintergrund (PNG, ohne Hintergrundbild)" TextWrapping="Wrap" />
+                                            </CheckBox>
+                                            <DockPanel x:Name="QualityRow" Margin="0,2">
+                                                <TextBlock Text="JPG-Qualität" Width="100" VerticalAlignment="Center" />
+                                                <TextBox DockPanel.Dock="Right" Style="{DynamicResource ValueBox}"
+                                                         Text="{Binding Value, ElementName=QualitySlider, StringFormat=F0}" />
+                                                <Slider x:Name="QualitySlider" Minimum="50" Maximum="100" Value="95" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,6,0,2">
+                                                <TextBlock Text="Zielordner" Width="100" VerticalAlignment="Center" />
+                                                <Button DockPanel.Dock="Right" Content="…" Click="BrowseFolder_Click" />
+                                                <TextBox x:Name="FolderBox" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <DockPanel Margin="0,2">
+                                                <TextBlock Text="Dateiname" Width="100" VerticalAlignment="Center" />
+                                                <TextBox x:Name="PrefixBox" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </GroupBox>
+                            <Button Content="Export-Ordner öffnen" Margin="10,4" HorizontalAlignment="Left" Click="OpenFolder_Click" />
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </DockPanel>
 
             <!-- ============ Mitte: 3D-Ansicht ============ -->
-            <Grid x:Name="PreviewHost" Grid.Column="1" Background="#2D2D30" SizeChanged="PreviewHost_SizeChanged" ClipToBounds="True">
+            <Grid x:Name="PreviewHost" Grid.Column="2" Background="{DynamicResource ViewportBg}" SizeChanged="PreviewHost_SizeChanged" ClipToBounds="True">
                 <Border x:Name="Frame" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#E6E6E6"
                         BorderBrush="#111" BorderThickness="1"
                         MouseLeftButtonDown="Frame_MouseLeftButtonDown" MouseLeftButtonUp="Frame_MouseLeftButtonUp"
@@ -357,208 +613,148 @@
                         <Canvas x:Name="GuideCanvas" IsHitTestVisible="False" />
                     </Grid>
                 </Border>
-                <TextBlock x:Name="FrameInfo" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8"
-                           Foreground="#BBB" FontSize="11" />
+                <TextBlock x:Name="FrameInfo" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                           Foreground="{DynamicResource MutedText}" FontSize="11" Margin="14,0,0,64" />
                 <Button x:Name="RemoveRefOverlayButton" Content="Referenzbild entfernen ✕" HorizontalAlignment="Right" VerticalAlignment="Top"
                         Margin="8" Padding="10,4" Visibility="Collapsed" Click="RemoveRefImage_Click"
                         ToolTip="Referenzbild und erkanntes Skelett ausblenden (das Bild wird nie exportiert)" />
+                <!-- Figuren-Chips oben links -->
+                <ItemsControl x:Name="FigureChips" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,12,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Tag="{Binding Index}" Click="FigureChip_Click" Margin="0,0,6,0" Height="32" Padding="12,0" MinHeight="0"
+                                    Background="{DynamicResource BarBg}" BorderBrush="{Binding Border}" ToolTip="Figur auswählen">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="9" Height="9" Fill="{Binding Swatch}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- Kameraleiste unten -->
+                <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14" Padding="4" CornerRadius="10"
+                        Background="{DynamicResource BarBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource FloatButton}" Content="Vorne" Click="CamPreset_Click" Tag="0" />
+                        <Button Style="{StaticResource FloatButton}" Content="3/4" Click="CamPreset_Click" Tag="35" />
+                        <Button Style="{StaticResource FloatButton}" Content="Seite" Click="CamPreset_Click" Tag="90" />
+                        <Button Style="{StaticResource FloatButton}" Content="Hinten" Click="CamPreset_Click" Tag="180" />
+                        <Button Style="{StaticResource FloatButton}" Content="Oben" Click="CamTop_Click" />
+                        <Rectangle Width="1" Margin="4,6" Fill="{DynamicResource LineBrush}" />
+                        <Button Style="{StaticResource FloatButton}" Content="Ganz" Click="CamFull_Click" ToolTip="Ganze Figur einpassen" />
+                        <Button Style="{StaticResource FloatButton}" Content="Porträt" Click="CamPortrait_Click" ToolTip="Kopf und Oberkörper" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
-            <!-- ============ Rechts: Kamera & Ausgabe ============ -->
-            <DockPanel Grid.Column="2">
-            <!-- Export-Buttons immer sichtbar, auch auf kleinen Bildschirmen -->
-            <StackPanel DockPanel.Dock="Bottom" Margin="8,4,8,6">
-                <Button x:Name="ExportButton" Content="JPG exportieren" FontSize="15" FontWeight="SemiBold" Padding="10,8"
-                        Background="#2B7BD6" Foreground="White" Click="Export_Click" />
-                <UniformGrid Rows="1" Margin="0,4,0,0">
-                    <Button Content="Tablet" Click="ExportTablet_Click" Margin="0,0,4,0" ToolTip="Posen-Vorlage für die Tablet-App: Init Image in allen Darstellungen und ControlNet-Bilder in den Unterordner „Tablet“ des Export-Ordners" />
-                    <Button Content="SwarmUI…" Click="OpenSwarm_Click" Margin="2,0,2,0" ToolTip="Mit SwarmUI generieren: aktuelle Szene als Init Image, Modelle und LoRAs auswählen" />
-                    <Button Content="Ordner öffnen" Click="OpenFolder_Click" Margin="4,0,0,0" />
-                </UniformGrid>
-            </StackPanel>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <GroupBox Header="Kamera">
+            <!-- ============ Rechts: Inspektor (einklappbar) ============ -->
+            <Border x:Name="Inspector" Grid.Column="3" Width="330" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0">
+                <Grid>
+                    <DockPanel x:Name="InspectorOpen">
+                        <DockPanel DockPanel.Dock="Top" Margin="18,14,10,6">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE76C;" Click="InspectorToggle_Click" ToolTip="Inspektor einklappen" />
+                            <TextBlock Text="Inspektor" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="0,0,0,10">
+                    <GroupBox Header="Körperteil wählen">
                         <StackPanel>
-                            <ItemsControl x:Name="CameraItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                            <UniformGrid Columns="4" Margin="0,4,0,0">
-                                <Button Content="Vorne" Click="CamPreset_Click" Tag="0" />
-                                <Button Content="3/4" Click="CamPreset_Click" Tag="35" />
-                                <Button Content="Seite" Click="CamPreset_Click" Tag="90" />
-                                <Button Content="Hinten" Click="CamPreset_Click" Tag="180" />
-                                <Button Content="Oben" Click="CamTop_Click" />
-                                <Button Content="Unten" Click="CamLow_Click" />
-                                <Button Content="Ganz" Click="CamFull_Click" ToolTip="Ganze Figur einpassen" />
-                                <Button Content="Porträt" Click="CamPortrait_Click" ToolTip="Kopf und Oberkörper" />
-                            </UniformGrid>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Ausgabe">
-                        <StackPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Vorschau-Format" Width="100" VerticalAlignment="Center" />
-                                <ComboBox x:Name="PreviewFormatCombo" SelectionChanged="PreviewFormat_Changed" />
-                            </DockPanel>
-                            <CheckBox x:Name="GuidesCheck" Content="Hilfslinien für die anderen Exportformate" Margin="0,4,0,0"
-                                      IsChecked="True" Checked="Guides_Changed" Unchecked="Guides_Changed" />
-                            <TextBlock Text="Exportieren – Seitenverhältnis (lange Seite unten):" Margin="0,6,0,2" FontWeight="SemiBold" />
-                            <ItemsControl x:Name="ExportFormatList">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Content="{Binding Format.Name}" IsChecked="{Binding IsChecked}" Margin="0,1" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock Text="Exportieren – KI-Auflösungen (SDXL, feste Pixel):" Margin="0,6,0,2" FontWeight="SemiBold" />
-                            <ItemsControl x:Name="FixedFormatList">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Content="{Binding Format.Name}" IsChecked="{Binding IsChecked}" Margin="0,1" />
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <DockPanel Margin="0,6,0,2">
-                                <TextBlock Text="Lange Seite (px)" Width="100" VerticalAlignment="Center" />
-                                <ComboBox x:Name="LongSideCombo" IsEditable="True" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Benutzerdef. (px)" Width="100" VerticalAlignment="Center" />
-                                <TextBox x:Name="CustomWBox" Width="60" />
-                                <TextBlock Text=" × " VerticalAlignment="Center" />
-                                <TextBox x:Name="CustomHBox" Width="60" HorizontalAlignment="Left" LostFocus="CustomSize_LostFocus" />
-                            </DockPanel>
-                            <DockPanel Margin="0,6,0,2">
-                                <TextBlock Text="Dateiformat" Width="100" VerticalAlignment="Center" />
-                                <RadioButton x:Name="JpgRadio" Content="JPG" GroupName="FileType" IsChecked="True" Margin="0,0,12,0" VerticalAlignment="Center" Checked="FileType_Changed" />
-                                <RadioButton x:Name="PngRadio" Content="PNG" GroupName="FileType" VerticalAlignment="Center" Checked="FileType_Changed" />
-                            </DockPanel>
-                            <TextBlock Text="Zusätzlich für ComfyUI (PNG, gleicher Ausschnitt):" Margin="0,6,0,2" FontWeight="SemiBold" />
-                            <CheckBox x:Name="Cn3dCheck" Content="ControlNet 3D-Pose (anima__3dpose)" Margin="0,1"
-                                      ToolTip="Figuren einfarbig glänzend auf Schwarz, jede Figur eigene Farbe – ohne Kulisse, Haare und Objekte" />
-                            <CheckBox x:Name="CnRegionCheck" Content="Regionen-Karte (anima__regional)" Margin="0,1"
-                                      ToolTip="Flache Farbfläche je Figur auf Schwarz – für eigene Prompts je Person" />
-                            <CheckBox x:Name="CnOnlyCheck" Content="Nur diese Bilder (ohne normales Bild)" Margin="0,1,0,4" />
-                            <CheckBox x:Name="TransparentCheck" Margin="100,2,0,2" Checked="FileType_Changed" Unchecked="FileType_Changed"
-                                      ToolTip="Nur wenn kein Hintergrundbild gesetzt ist. Schatten bleiben halbtransparent erhalten.">
-                                <TextBlock Text="Transparenter Hintergrund (PNG, ohne Hintergrundbild)" TextWrapping="Wrap" />
-                            </CheckBox>
-                            <DockPanel x:Name="QualityRow" Margin="0,2">
-                                <TextBlock Text="JPG-Qualität" Width="100" VerticalAlignment="Center" />
-                                <TextBox DockPanel.Dock="Right" Style="{DynamicResource ValueBox}"
-                                         Text="{Binding Value, ElementName=QualitySlider, StringFormat=F0}" />
-                                <Slider x:Name="QualitySlider" Minimum="50" Maximum="100" Value="95" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <DockPanel Margin="0,6,0,2">
-                                <TextBlock Text="Zielordner" Width="100" VerticalAlignment="Center" />
-                                <Button DockPanel.Dock="Right" Content="…" Click="BrowseFolder_Click" />
-                                <TextBox x:Name="FolderBox" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Dateiname" Width="100" VerticalAlignment="Center" />
-                                <TextBox x:Name="PrefixBox" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Kulisse (3D-Hintergrund)">
-                        <StackPanel>
-                            <ComboBox x:Name="SetCombo" SelectionChanged="SetType_Changed" />
-                            <DockPanel x:Name="SetColorRow" Margin="0,4,0,0">
-                                <TextBlock x:Name="SetColorLabel" Text="Farbe" Width="90" VerticalAlignment="Center" />
-                                <Button DockPanel.Dock="Right" Content="Wählen…" Click="PickSetColor_Click" />
-                                <Border x:Name="SetSwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
-                                <TextBlock />
-                            </DockPanel>
-                            <WrapPanel x:Name="SetColorPresetPanel" Margin="90,2,0,2" Visibility="{Binding Visibility, ElementName=SetColorRow}" />
-                            <DockPanel x:Name="SetFloorRow" Margin="0,4,0,0">
-                                <TextBlock Text="Boden" Width="90" VerticalAlignment="Center" />
-                                <ComboBox x:Name="SetFloorCombo" SelectionChanged="SetFloor_Changed" />
-                            </DockPanel>
-                            <ItemsControl x:Name="SetItems" ItemTemplate="{StaticResource AxisTemplate}" Margin="0,4,0,0" />
-                            <CheckBox x:Name="HorizonCheck" Content="Horizontlinie (Augenhöhe der Kamera) zeigen" Margin="0,4,0,0"
-                                      Checked="Horizon_Changed" Unchecked="Horizon_Changed" />
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Licht &amp; Schatten">
-                        <StackPanel>
-                            <ItemsControl x:Name="LightItems" ItemTemplate="{StaticResource AxisTemplate}" />
-                            <UniformGrid Columns="4" Margin="0,4,0,2">
-                                <Button Content="Vorne" Click="LightPreset_Click" Tag="20,45" ToolTip="Licht von vorne-seitlich" />
-                                <Button Content="Seite" Click="LightPreset_Click" Tag="90,30" ToolTip="Seitenlicht" />
-                                <Button Content="Gegenlicht" Click="LightPreset_Click" Tag="180,35" ToolTip="Licht von hinten" />
-                                <Button Content="Mittag" Click="LightPreset_Click" Tag="30,80" ToolTip="Licht von oben" />
-                            </UniformGrid>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Darstellung" Width="80" VerticalAlignment="Center" />
-                                <ComboBox x:Name="LookCombo" SelectionChanged="Look_Changed"
-                                          ToolTip="Normal: weiche 3D-Schattierung. Cel-Shading: zwei harte Licht-/Schattenstufen mit Konturen (Umgebungslicht = Helligkeit der Schattenstufe). 2D flach: einfarbige Flächen mit Konturen wie eine Zeichnung. Strichzeichnung: nur Linien auf weißen Flächen. Linienstärke: Regler „Kontur Anime“." />
-                            </DockPanel>
-                            <CheckBox x:Name="CastShadowCheck" Content="Schattenwurf (sonst nur weicher Bodenschatten)" Margin="0,2"
-                                      Checked="Light_Changed" Unchecked="Light_Changed" />
-                            <CheckBox x:Name="LightFollowCheck" Content="Licht dreht mit der Kamera mit" Margin="0,2"
-                                      Checked="Light_Changed" Unchecked="Light_Changed" />
-                            <CheckBox x:Name="ShowLightCheck" Content="Lichtquelle in der Vorschau zeigen (Alt + ziehen)" Margin="0,2"
-                                      Checked="Light_Changed" Unchecked="Light_Changed" />
-                        </StackPanel>
-                    </GroupBox>
-
-                    <GroupBox Header="Darstellung">
-                        <StackPanel>
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Hintergrund" Width="90" VerticalAlignment="Center" />
-                                <Button x:Name="BgPickButton" DockPanel.Dock="Right" Content="Wählen…" Click="PickBackground_Click" />
-                                <Border x:Name="BgSwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
-                                <TextBox x:Name="BgHexBox" VerticalAlignment="Center" LostFocus="BgHexBox_LostFocus" KeyDown="HexBox_KeyDown" />
-                            </DockPanel>
-                            <WrapPanel x:Name="BgPresetPanel" Margin="90,2,0,4" />
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Figurfarbe" Width="90" VerticalAlignment="Center" />
-                                <Button DockPanel.Dock="Right" Content="Wählen…" Click="PickBody_Click" />
-                                <Border x:Name="BodySwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
-                                <TextBox x:Name="BodyHexBox" VerticalAlignment="Center" LostFocus="BodyHexBox_LostFocus" KeyDown="HexBox_KeyDown" />
-                            </DockPanel>
-                            <WrapPanel x:Name="BodyPresetPanel" Margin="90,2,0,4" />
-                            <DockPanel Margin="0,2">
-                                <TextBlock Text="Haarfarbe" Width="90" VerticalAlignment="Center" />
-                                <Button DockPanel.Dock="Right" Content="Wählen…" Click="PickHair_Click" />
-                                <Border x:Name="HairSwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
-                                <TextBlock />
-                            </DockPanel>
-                            <WrapPanel x:Name="HairPresetPanel" Margin="90,2,0,4" />
-                            <DockPanel Margin="0,8,0,2">
-                                <TextBlock Text="Hintergrundbild" Width="90" VerticalAlignment="Center" />
-                                <Button DockPanel.Dock="Right" Content="Entfernen" Click="RemoveBgImage_Click" />
-                                <Button DockPanel.Dock="Right" Content="Bild…" Click="PickBgImage_Click" />
-                                <ComboBox x:Name="BgStretchCombo" SelectionChanged="BgStretch_Changed" />
-                            </DockPanel>
-                            <TextBlock x:Name="BgImageText" Margin="90,0,0,4" Foreground="{DynamicResource MutedText}" FontSize="11" TextTrimming="CharacterEllipsis" Text="(kein Bild)" />
-                            <Grid Margin="0,4,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="90" /><ColumnDefinition /><ColumnDefinition />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
-                                <TextBlock Grid.Column="1" Text="Vorschau" FontWeight="SemiBold" />
-                                <TextBlock Grid.Column="2" Text="Export" FontWeight="SemiBold" />
-                                <TextBlock Grid.Row="1" Text="Boden + Raster" />
-                                <CheckBox Grid.Row="1" Grid.Column="1" x:Name="FloorPreviewCheck" Checked="Display_Changed" Unchecked="Display_Changed" />
-                                <CheckBox Grid.Row="1" Grid.Column="2" x:Name="FloorExportCheck" />
-                                <TextBlock Grid.Row="2" Text="Schatten" />
-                                <CheckBox Grid.Row="2" Grid.Column="1" x:Name="ShadowPreviewCheck" Checked="Display_Changed" Unchecked="Display_Changed" />
-                                <CheckBox Grid.Row="2" Grid.Column="2" x:Name="ShadowExportCheck" />
+                            <Grid x:Name="JointMap">
+                                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                <TextBlock Grid.Column="0" Text="Rechts" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedText}" />
+                                <TextBlock Grid.Column="1" Text="Mitte" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedText}" />
+                                <TextBlock Grid.Column="2" Text="Links" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedText}" />
+                        <Button Grid.Row="1" Grid.Column="1" Content="Kopf" Tag="head" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="2" Grid.Column="0" Content="Oberarm" Tag="shoulder_r" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="2" Grid.Column="1" Content="Hals" Tag="neck" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="2" Grid.Column="2" Content="Oberarm" Tag="shoulder_l" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="3" Grid.Column="0" Content="Unterarm" Tag="elbow_r" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="3" Grid.Column="1" Content="Brust" Tag="chest" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="3" Grid.Column="2" Content="Unterarm" Tag="elbow_l" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="4" Grid.Column="0" Content="Hand" Tag="wrist_r" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="4" Grid.Column="1" Content="Bauch" Tag="spine" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="4" Grid.Column="2" Content="Hand" Tag="wrist_l" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="5" Grid.Column="0" Content="Oberschenkel" Tag="hip_r" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="5" Grid.Column="1" Content="Becken" Tag="pelvis" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="5" Grid.Column="2" Content="Oberschenkel" Tag="hip_l" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="6" Grid.Column="0" Content="Unterschenkel" Tag="knee_r" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="6" Grid.Column="2" Content="Unterschenkel" Tag="knee_l" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="7" Grid.Column="0" Content="Fuß" Tag="ankle_r" Click="PickJoint_Click" Margin="2" Padding="2,4" />
+                        <Button Grid.Row="7" Grid.Column="2" Content="Fuß" Tag="ankle_l" Click="PickJoint_Click" Margin="2" Padding="2,4" />
                             </Grid>
+                            <ListBox x:Name="JointList" Visibility="Collapsed" DisplayMemberPath="DisplayName" SelectionChanged="JointList_SelectionChanged" />
                         </StackPanel>
                     </GroupBox>
-                </StackPanel>
-            </ScrollViewer>
-            </DockPanel>
+                                    <GroupBox x:Name="AxisGroup" Header="Ausgewähltes Gelenk">
+                                        <StackPanel>
+                                            <TextBlock x:Name="SelectedJointText" FontWeight="SemiBold" Margin="0,0,0,4" Text="– Gelenk anklicken –" />
+                                            <ItemsControl x:Name="AxisItems" ItemTemplate="{StaticResource AxisTemplate}"
+                                                          PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown" />
+                                            <Button Content="Gelenk zurücksetzen" HorizontalAlignment="Left" Click="ResetJoint_Click" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox x:Name="HandGroup" Header="Hand" Visibility="Collapsed">
+                                        <StackPanel>
+                                            <DockPanel x:Name="GestureLeftRow" Margin="0,2">
+                                                <TextBlock Text="Haltung" Width="60" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="GestureLeftCombo" SelectionChanged="Gesture_Changed" MaxDropDownHeight="420" />
+                                            </DockPanel>
+                                            <DockPanel x:Name="GestureRightRow" Margin="0,2">
+                                                <TextBlock Text="Haltung" Width="60" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="GestureRightCombo" SelectionChanged="Gesture_Changed" MaxDropDownHeight="420" />
+                                            </DockPanel>
+                                            <Expander x:Name="FingerExpander" Header="Finger einzeln" Margin="0,2,0,0" IsExpanded="True">
+                                                <StackPanel>
+                                                    <UniformGrid Columns="2" Margin="0,2" Visibility="Collapsed">
+                                                        <RadioButton x:Name="FingerLeftRadio" Content="Linke Hand" IsChecked="True" Checked="FingerHand_Changed" />
+                                                        <RadioButton Content="Rechte Hand" Checked="FingerHand_Changed" />
+                                                    </UniformGrid>
+                                                    <ItemsControl x:Name="FingerItems" ItemTemplate="{StaticResource AxisTemplate}"
+                                                                  PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown" />
+                                                </StackPanel>
+                                            </Expander>
+                                            <TextBlock x:Name="HandStatus" Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedText}"
+                                                       Text="Einzelne Fingerglieder: Finger in der Ansicht anklicken. Hält eine Hand ein Objekt, formt der Griff die Finger." />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Position der Figur">
+                                        <StackPanel PreviewMouseLeftButtonDown="UndoPoint_PreviewMouseDown">
+                                            <ItemsControl x:Name="PositionItems" ItemTemplate="{StaticResource AxisTemplate}" />
+                                            <CheckBox x:Name="AutoGroundCheck" Content="Automatisch auf den Boden stellen" IsChecked="True"
+                                                      Margin="0,4" Checked="AutoGround_Changed" Unchecked="AutoGround_Changed" />
+                                        </StackPanel>
+                                    </GroupBox>
+
+                                    <TextBlock Margin="10,6" TextWrapping="Wrap" Foreground="{DynamicResource MutedText}" FontSize="11">
+                                        <Run FontWeight="SemiBold">Bedienung in der Ansicht</Run><LineBreak />
+                                        Klick auf Körperteil: Gelenk auswählen<LineBreak />
+                                        Linke Maustaste ziehen: Kamera drehen<LineBreak />
+                                        Rechte Maustaste ziehen: Kamera verschieben<LineBreak />
+                                        Mausrad: Entfernung<LineBreak />
+                                        Strg + ziehen: Gelenk beugen / seitlich<LineBreak />
+                                        Umschalt + ziehen: Gelenk drehen<LineBreak />
+                                        Strg + ziehen am Becken: Figur auf dem Boden verschieben<LineBreak />
+                                        Umschalt + ziehen am Becken: Figur drehen<LineBreak />
+                                        Strg + ziehen am Kopf: Blick folgt der Maus · Umschalt: Kopf neigen<LineBreak />
+                                        Alt + ziehen: Licht bewegen
+                                    </TextBlock>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <DockPanel x:Name="InspectorClosed" Visibility="Collapsed">
+                        <Button DockPanel.Dock="Top" Style="{StaticResource IconButton}" Content="&#xE76B;" Margin="0,14,0,0" Click="InspectorToggle_Click" ToolTip="Inspektor ausklappen" />
+                        <Ellipse DockPanel.Dock="Top" Width="9" Height="9" Fill="#FF8C1A" Margin="0,16,0,8" />
+                        <TextBlock Text="{Binding Text, ElementName=SelectedJointText}" HorizontalAlignment="Center" VerticalAlignment="Top" FontSize="13">
+                            <TextBlock.LayoutTransform><RotateTransform Angle="90" /></TextBlock.LayoutTransform>
+                        </TextBlock>
+                    </DockPanel>
+                </Grid>
+            </Border>
         </Grid>
     </DockPanel>
 </Window>

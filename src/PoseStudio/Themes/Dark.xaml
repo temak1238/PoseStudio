@@ -1,28 +1,28 @@
-<!-- Dunkles Design: eigene Vorlagen für die klassischen Steuerelemente in der gleichen Größe wie das helle Design.
+﻿<!-- Dunkles Design: eigene Vorlagen für die klassischen Steuerelemente in der gleichen Größe wie das helle Design.
      Theme.Apply kopiert die Stile (Schlüssel = Typ) in die App-Ressourcen und stellt beim Wechsel auf Hell die ursprünglichen wieder her. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <SolidColorBrush x:Key="D.Text" Color="#E8E8E8" />
-    <SolidColorBrush x:Key="D.TextDisabled" Color="#7A7A7A" />
-    <SolidColorBrush x:Key="D.Control" Color="#333333" />
-    <SolidColorBrush x:Key="D.Input" Color="#1A1A1A" />
-    <SolidColorBrush x:Key="D.Border" Color="#505050" />
-    <SolidColorBrush x:Key="D.BorderHover" Color="#7A7A7A" />
-    <SolidColorBrush x:Key="D.Accent" Color="#3A8EE6" />
-    <SolidColorBrush x:Key="D.Selected" Color="#2B5D96" />
-    <SolidColorBrush x:Key="D.Hover" Color="#3C3C3C" />
-    <SolidColorBrush x:Key="D.Popup" Color="#2B2B2B" />
-    <SolidColorBrush x:Key="D.Track" Color="#4A4A4A" />
-    <SolidColorBrush x:Key="D.Thumb" Color="#9A9A9A" />
-    <SolidColorBrush x:Key="D.ThumbHover" Color="#C8C8C8" />
+    <SolidColorBrush x:Key="D.Text" Color="#E8EAF0" />
+    <SolidColorBrush x:Key="D.TextDisabled" Color="#6B7280" />
+    <SolidColorBrush x:Key="D.Control" Color="#1E222B" />
+    <SolidColorBrush x:Key="D.Input" Color="#1A1D24" />
+    <SolidColorBrush x:Key="D.Border" Color="#2E3442" />
+    <SolidColorBrush x:Key="D.BorderHover" Color="#45506A" />
+    <SolidColorBrush x:Key="D.Accent" Color="#3D6FF2" />
+    <SolidColorBrush x:Key="D.Selected" Color="#22314F" />
+    <SolidColorBrush x:Key="D.Hover" Color="#262B36" />
+    <SolidColorBrush x:Key="D.Popup" Color="#1E222B" />
+    <SolidColorBrush x:Key="D.Track" Color="#2B3140" />
+    <SolidColorBrush x:Key="D.Thumb" Color="#E8EAF0" />
+    <SolidColorBrush x:Key="D.ThumbHover" Color="#FFFFFF" />
 
     <!-- ===================== Button / ToggleButton ===================== -->
     <ControlTemplate x:Key="D.ButtonTemplate" TargetType="ButtonBase">
         <Grid SnapsToDevicePixels="True">
             <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="2" />
-            <Border x:Name="Over" Background="White" Opacity="0" CornerRadius="2" Margin="1" />
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" />
+            <Border x:Name="Over" Background="White" Opacity="0" CornerRadius="7" Margin="1" />
             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
         </Grid>
@@ -44,7 +44,8 @@
     </ControlTemplate>
 
     <Style TargetType="Button">
-        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="Padding" Value="10,5" />
+        <Setter Property="MinHeight" Value="30" />
         <Setter Property="Margin" Value="2" />
         <Setter Property="Background" Value="{StaticResource D.Control}" />
         <Setter Property="Foreground" Value="{StaticResource D.Text}" />
@@ -57,7 +58,7 @@
     </Style>
 
     <Style TargetType="ToggleButton">
-        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="Padding" Value="10,5" />
         <Setter Property="Background" Value="{StaticResource D.Control}" />
         <Setter Property="Foreground" Value="{StaticResource D.Text}" />
         <Setter Property="BorderBrush" Value="{StaticResource D.Border}" />
@@ -86,7 +87,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="Box" Width="14" Height="14" VerticalAlignment="Center" CornerRadius="2"
+                        <Border x:Name="Box" Width="16" Height="16" VerticalAlignment="Center" CornerRadius="4"
                                 Background="{StaticResource D.Input}" BorderBrush="{StaticResource D.Border}" BorderThickness="1">
                             <Grid>
                                 <Path x:Name="Check" Data="M 2,6.5 L 5,9.5 L 10.5,3" Stroke="White" StrokeThickness="1.8" Visibility="Collapsed" />
@@ -153,7 +154,7 @@
     <!-- ===================== TextBox ===================== -->
     <ControlTemplate x:Key="D.TextBoxTemplate" TargetType="TextBoxBase">
         <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+                BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True" CornerRadius="6">
             <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
         </Border>
         <ControlTemplate.Triggers>
@@ -176,18 +177,18 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CaretBrush" Value="{StaticResource D.Text}" />
         <Setter Property="SelectionBrush" Value="{StaticResource D.Accent}" />
-        <Setter Property="Padding" Value="1" />
+        <Setter Property="Padding" Value="4,3" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template" Value="{StaticResource D.TextBoxTemplate}" />
     </Style>
 
     <!-- ===================== ComboBox ===================== -->
     <ControlTemplate x:Key="D.ComboToggle" TargetType="ToggleButton">
-        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" SnapsToDevicePixels="True">
+        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" SnapsToDevicePixels="True" CornerRadius="6">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="18" />
+                    <ColumnDefinition Width="22" />
                 </Grid.ColumnDefinitions>
                 <Path Grid.Column="1" Data="M 0,0 L 4,4 L 8,0" Stroke="{StaticResource D.Text}" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
@@ -210,7 +211,7 @@
         <Setter Property="Background" Value="{StaticResource D.Control}" />
         <Setter Property="Foreground" Value="{StaticResource D.Text}" />
         <Setter Property="BorderBrush" Value="{StaticResource D.Border}" />
-        <Setter Property="Padding" Value="5,2,20,2" />
+        <Setter Property="Padding" Value="8,5,24,5" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
         <Setter Property="Template">
@@ -230,7 +231,7 @@
                                  IsReadOnly="{Binding IsReadOnly, RelativeSource={RelativeSource TemplatedParent}}" />
                         <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="None"
                                IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}}">
-                            <Border x:Name="DropBorder" Background="{StaticResource D.Popup}" BorderBrush="{StaticResource D.Border}" BorderThickness="1"
+                            <Border x:Name="DropBorder" Background="{StaticResource D.Popup}" BorderBrush="{StaticResource D.Border}" BorderThickness="1" CornerRadius="8" Padding="2"
                                     MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
                                 <ScrollViewer SnapsToDevicePixels="True">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
@@ -302,7 +303,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Border x:Name="T" Width="10" Height="16" CornerRadius="3" Background="{StaticResource D.Thumb}" />
+                    <Border x:Name="T" Width="14" Height="14" CornerRadius="7" Background="{StaticResource D.Thumb}" />
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="T" Property="Background" Value="{StaticResource D.ThumbHover}" />
@@ -460,23 +461,21 @@
 
     <!-- ===================== GroupBox / Expander ===================== -->
     <Style TargetType="GroupBox">
-        <Setter Property="Margin" Value="6,4,6,4" />
-        <Setter Property="Padding" Value="6" />
+        <Setter Property="Margin" Value="10,5,10,5" />
+        <Setter Property="Padding" Value="12,4,12,12" />
         <Setter Property="Foreground" Value="{StaticResource D.Text}" />
-        <Setter Property="BorderBrush" Value="{StaticResource D.Border}" />
+        <Setter Property="Background" Value="#1A1D24" />
+        <Setter Property="BorderBrush" Value="#2A2F3A" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="GroupBox">
-                    <Grid SnapsToDevicePixels="True">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <ContentPresenter ContentSource="Header" Margin="4,0,0,3" RecognizesAccessKey="True" TextElement.FontWeight="SemiBold" />
-                        <Border Grid.Row="1" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3" Background="{TemplateBinding Background}">
+                    <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                        <DockPanel>
+                            <ContentPresenter DockPanel.Dock="Top" ContentSource="Header" Margin="12,10,12,6" RecognizesAccessKey="True"
+                                              TextElement.FontWeight="SemiBold" TextElement.FontSize="13" TextElement.Foreground="#C9CED8" />
                             <ContentPresenter Margin="{TemplateBinding Padding}" />
-                        </Border>
-                    </Grid>
+                        </DockPanel>
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -488,19 +487,19 @@
                 <ColumnDefinition Width="20" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Ellipse x:Name="Circle" Width="15" Height="15" Stroke="{StaticResource D.Border}" StrokeThickness="1" Fill="Transparent" />
-            <Path x:Name="Arrow" Data="M 0,0 L 3.5,3.5 L 7,0" Stroke="{StaticResource D.Text}" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+            <Ellipse x:Name="Circle" Width="15" Height="15" Stroke="Transparent" StrokeThickness="1" Fill="Transparent" />
+            <Path x:Name="Arrow" Data="M 0,0 L 3.5,3.5 L 0,7" Stroke="#9AA3B2" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                 <Path.RenderTransform>
                     <RotateTransform x:Name="Rot" Angle="0" />
                 </Path.RenderTransform>
             </Path>
-            <ContentPresenter Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+            <ContentPresenter Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" TextElement.FontWeight="SemiBold" />
         </Grid>
         <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
                 <Setter TargetName="Arrow" Property="RenderTransform">
                     <Setter.Value>
-                        <RotateTransform Angle="180" />
+                        <RotateTransform Angle="90" />
                     </Setter.Value>
                 </Setter>
             </Trigger>
@@ -518,7 +517,7 @@
                     <DockPanel Background="{TemplateBinding Background}">
                         <ToggleButton DockPanel.Dock="Top" Template="{StaticResource D.ExpanderToggle}" Focusable="False" Padding="0,2"
                                       Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" Foreground="{TemplateBinding Foreground}"
-                                      IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" MinHeight="20" />
+                                      IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" MinHeight="26" />
                         <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="{TemplateBinding Padding}" Focusable="False" />
                     </DockPanel>
                     <ControlTemplate.Triggers>

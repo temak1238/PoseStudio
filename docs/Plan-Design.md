@@ -1,6 +1,6 @@
 # Plan: Design-Erneuerung (alle drei Apps)
 
-Stand: 2026-12-12 (nach Release 0.23.11) · noch nicht begonnen
+Stand: 2026-12-12 · Posier-App, Swarm-App und Windows-Hauptfenster umgebaut (0.23.12, noch nicht veröffentlicht)
 
 Ziel: Windows-Programm, Tablet-App „Pose Studio Posieren“ und Tablet-App „Pose Studio Swarm“ bekommen dieselbe
 Design-Sprache – modern, klare Struktur, gleiche Bausteine auf PC und Tablet.

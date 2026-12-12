@@ -115,21 +115,30 @@ public static class Theme
     // Schlüssel, Hell, Dunkel
     private static readonly (string Key, string Light, string Dark)[] Palette =
     {
-        ("WindowBg", "#F3F3F3", "#202020"),
-        ("WindowFg", "#000000", "#E8E8E8"),
-        ("MutedText", "#666666", "#A8A8A8"),     // Hinweise, Zusatztexte
-        ("SubtleText", "#888888", "#8A8A8A"),
-        ("FaintText", "#AAAAAA", "#707070"),
-        ("StatusText", "#444444", "#C8C8C8"),
+        ("WindowBg", "#F3F4F6", "#0F1115"),
+        ("WindowFg", "#111318", "#E8EAF0"),
+        ("MutedText", "#5F6673", "#9AA3B2"),     // Hinweise, Zusatztexte
+        ("SubtleText", "#7A8190", "#8A93A3"),
+        ("FaintText", "#A0A6B2", "#6B7280"),
+        ("StatusText", "#3D4350", "#C9CED8"),
         ("WarnText", "#A05000", "#FFB060"),
         ("GoldText", "#B8860B", "#E8C050"),
-        ("LinkText", "#2B7BD6", "#6CB0FF"),
-        ("PanelBg2", "#ECECEC", "#2C2C2C"),
-        ("ListBg", "#FAFAFA", "#262626"),        // Kacheln
-        ("TileBg", "#EEEEEE", "#333333"),        // Platz für Vorschaubilder
-        ("TileBg2", "#E0E0E0", "#333333"),
-        ("CardBg", "#FFFFFF", "#2A2A2A"),
-        ("ResultBg", "#FFFFFF", "#1B1B1B"),      // Listenflächen
-        ("LineBrush", "#D0D0D0", "#454545"),
+        ("LinkText", "#2F5FD8", "#7FA2FF"),
+        ("PanelBg2", "#ECEEF2", "#161920"),
+        ("ListBg", "#FAFAFB", "#161920"),        // Kacheln
+        ("TileBg", "#ECEEF2", "#1E222B"),        // Platz für Vorschaubilder
+        ("TileBg2", "#E2E5EA", "#1E222B"),
+        ("CardBg", "#FFFFFF", "#1A1D24"),
+        ("ResultBg", "#FFFFFF", "#0F1115"),      // Listenflächen
+        ("LineBrush", "#D5D9E0", "#2A2F3A"),
+        // Design-Erneuerung: Leisten, Flächen, Akzent
+        ("BarBg", "#FFFFFF", "#13161C"),
+        ("PanelBg", "#F7F8FA", "#161920"),
+        ("FieldBg", "#ECEEF2", "#1E222B"),
+        ("ViewportBg", "#D9DCE2", "#22262F"),
+        ("AccentBrush", "#3D6FF2", "#3D6FF2"),
+        ("AccentSoftBg", "#DCE6FF", "#22314F"),
+        ("AccentSoftFg", "#1C3A8A", "#DCE6FF"),
+        ("OkBrush", "#2E9E68", "#4CC38A"),
     };
 }

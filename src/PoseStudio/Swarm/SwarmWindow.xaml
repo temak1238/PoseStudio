@@ -39,7 +39,7 @@
                     <Button x:Name="ClearQueueButton" DockPanel.Dock="Right" Content="Leeren" Margin="6,0,0,0" Padding="10,6" Click="ClearQueue_Click" Visibility="Collapsed" ToolTip="Wartende Aufträge verwerfen (der laufende läuft weiter)" />
                     <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Abbrechen" Margin="6,0,0,0" Padding="10,6" Click="Cancel_Click" IsEnabled="False" ToolTip="Laufenden Auftrag abbrechen (wartende bleiben in der Warteschlange)" />
                     <Button x:Name="GenerateButton" Content="Generieren" FontSize="15" FontWeight="SemiBold" Padding="10,8"
-                            Background="#2B7BD6" Foreground="White" Click="Generate_Click" />
+                            Background="{DynamicResource AccentBrush}" Foreground="White" Click="Generate_Click" />
                 </DockPanel>
             </StackPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto">
