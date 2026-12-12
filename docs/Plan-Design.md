@@ -1,6 +1,6 @@
 # Plan: Design-Erneuerung (alle drei Apps)
 
-Stand: 2026-12-12 · noch nicht begonnen
+Stand: 2026-12-12 (nach Release 0.23.11) · noch nicht begonnen
 
 Ziel: Windows-Programm, Tablet-App „Pose Studio Posieren“ und Tablet-App „Pose Studio Swarm“ bekommen dieselbe
 Design-Sprache – modern, klare Struktur, gleiche Bausteine auf PC und Tablet.
@@ -40,7 +40,10 @@ Tablet – Querformat, Tablet – Hochformat, Stil und Bausteine; Windows und Ta
   **Einklappbar:** Knopf › oben im Inspektor; eingeklappt bleibt eine 48 px breite Leiste mit dem orangen
   Auswahlpunkt und dem Namen senkrecht, ‹ klappt wieder auf.
 - Statusleiste unten: Auswahl, Kollision, OpenGL-Zeit.
-- SwarmUI-Fenster bekommt dieselben Farben, Knöpfe, Abschnitte und Chips.
+- SwarmUI-Fenster bekommt dieselben Farben, Knöpfe, Abschnitte und Chips. Seit 0.23.9–0.23.11 hat der Abschnitt
+  „Nachbessern“ zusätzlich: Steps/CFG (0 = wie das Bild), „In Kacheln nachbessern“ (gegen Raster, Standard an) und
+  „Turbo-Modelle mit wenigen Schritten nachbessern“ (Standard aus) – beides als Schalter mit Erklärung in den
+  neuen Abschnitt „Nachbessern“ übernehmen, Tooltips beibehalten.
 
 ## Tablet – Pose Studio Posieren
 
@@ -56,7 +59,9 @@ Tablet – Querformat, Tablet – Hochformat, Stil und Bausteine; Windows und Ta
 
 ## Tablet – Pose Studio Swarm (.NET MAUI)
 
-- Vor dem Umbau: eigene Zeichenfläche im Mockup ergänzen und abstimmen.
+- Vor dem Umbau: eigene Zeichenfläche im Mockup ergänzen und abstimmen – mit den aktuellen Bereichen der App
+  (Prompt, LoRAs, Init-Bild/Vorlage, ControlNet, Ergebnisse, Nachbessern inkl. der Schalter „In Kacheln
+  nachbessern“ und „Turbo-Modelle mit wenigen Schritten“ aus 0.23.10/0.23.11).
 - Gleiche Farben, Schrift, Bausteine und Kopfleisten-Aufbau wie die Posier-App; technisch über MAUI-Styles
   und Ressourcen statt Android-Views.
 
@@ -66,4 +71,7 @@ Tablet – Querformat, Tablet – Hochformat, Stil und Bausteine; Windows und Ta
 2. Posier-App (Tablet) umbauen.
 3. Swarm-App (Tablet) umbauen.
 4. Windows-Programm: Hauptfenster, dann SwarmUI-Fenster und übrige Fenster.
-5. Nach jedem Schritt Test auf dem Gerät bzw. Fenstertests, dann Release.
+   Vorher `git log` prüfen: Am Swarm-Teil (SwarmWindow, Tablet-MainPage, SwarmCore) arbeiten andere Sitzungen
+   parallel – deren neue Schalter und Optionen in den Umbau übernehmen, nichts zurückdrehen.
+5. Nach jedem Schritt Test auf dem Gerät bzw. Fenstertests (inkl. `--turbo-test` für das Nachbessern), dann
+   Release mit der nächsten freien Version (zuletzt vergeben: 0.23.11).
