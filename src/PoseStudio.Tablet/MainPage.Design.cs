@@ -41,6 +41,15 @@ public sealed partial class MainPage
         return new Border { Content = s, BackgroundColor = Colors.Transparent, StrokeThickness = 0, Padding = new Thickness(0, 0, 0, 10) };
     }
 
+    /// <summary>Fester Abschnitt (nicht einklappbar) mit schlichter Überschrift.</summary>
+    private static View Plain(string title, params View[] content)
+    {
+        var s = new VerticalStackLayout { Spacing = 10, Padding = new Thickness(0, 12, 0, 10) };
+        s.Add(new Label { Text = title, FontSize = 16, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text });
+        foreach (var v in content) s.Add(v);
+        return s;
+    }
+
     /// <summary>Schalter-Zeile: Titel und Erklärung links, Schalter rechts.</summary>
     private static Grid SwitchRow(string title, string hint, Microsoft.Maui.Controls.Switch sw)
     {

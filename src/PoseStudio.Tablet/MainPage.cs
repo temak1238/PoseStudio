@@ -230,8 +230,8 @@ public sealed partial class MainPage : ContentPage
                     _charChips,
                     Row("Stil / Künstler", _style, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, true)), Btn("✕", () => { _style.Text = ""; return Task.CompletedTask; }))),
                     _prompt, _negative, Btn("⤢ Groß bearbeiten", EditPromptLargeAsync), TagSuggestRow()), BuildSegmentSection());
-        Put(1, Section("Modell", modelTile, Btn("Modell wählen …", PickModelAsync)), Section("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
-        Put(2, Section("Vorlage", Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox));
+        Put(1, Plain("Modell", modelTile, Btn("Modell wählen …", PickModelAsync)), Plain("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
+        Put(2, new VerticalStackLayout { Spacing = 10, Padding = new Thickness(0, 10, 0, 10), Children = { Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox } });
         Put(3, Section("Generierung",
                     Row("Seitenlänge", _side, _sizeText), Row("Anzahl", countRow), Row("Seed (-1 = zufällig)", _seed, dice),
                     Row("Steps / CFG (0 = Standard)", Cols(_steps, _cfg)), Row("Sampler", _sampler), Row("Scheduler", _scheduler), Row("VAE", _vae)), Section("Nachbessern (Refiner)",
@@ -285,12 +285,13 @@ public sealed partial class MainPage : ContentPage
         });
 
         var clear = Btn("Liste leeren", ClearResultsAsync);
-        var head = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 12, Padding = new Thickness(6, 4, 0, 0) };
-        head.Add(new Label { Text = "Ergebnisse", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, VerticalOptions = LayoutOptions.Center }, 0);
+        clear.HeightRequest = 36; clear.MinimumHeightRequest = 36; clear.Padding = new Thickness(12, 0); clear.FontSize = 13;
+        var head = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 12, Padding = new Thickness(6, 0, 0, 0) };
+        head.Add(new Label { Text = "Ergebnisse", FontSize = 17, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, VerticalOptions = LayoutOptions.Center }, 0);
         head.Add(new Label { Text = "Antippen: groß anzeigen, teilen, in die Galerie", TextColor = Ui.Muted, FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation }, 1);
         head.Add(clear, 2);
 
-        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, RowSpacing = 10, Padding = new Thickness(14, 14, 34, 10) };
+        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, RowSpacing = 6, Padding = new Thickness(14, 8, 34, 10) };
         g.Add(head, 0, 0); g.Add(_resultList, 0, 1);
         return g;
     }
@@ -316,7 +317,7 @@ public sealed partial class MainPage : ContentPage
         SetServerState(_serverState);
         _handle.IsVisible = landscape;
         _handleArrow.Text = _collapsed ? "‹" : "›";
-        _resultsView.Padding = new Thickness(14, 14, landscape ? 34 : 14, 10);
+        _resultsView.Padding = new Thickness(14, 8, landscape ? 34 : 14, 10);
         if (landscape)
         {
             _root.RowDefinitions.Add(new(GridLength.Star));
