@@ -525,6 +525,11 @@ public partial class App : Application
                     Check("anderes Nachbesser-Modell: keine Turbo-Werte", p.ContainsKey("refinersteps") || p.ContainsKey("refinercfgscale"), false);
                     s.RefinerModel = ""; sent["model"] = "Anima/IllustrijN"; p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
                     Check("normales Bild: keine Turbo-Werte", p.ContainsKey("refinersteps") || p.ContainsKey("refinercfgscale"), false);
+                    Check("Kacheln standardmäßig an", p["refinerdotiling"]?.GetValue<bool>() == true, true);
+                    var loaded = System.Text.Json.JsonSerializer.Deserialize<Swarm.SwarmSettings>("{}")!;
+                    Check("alte Einstellungen ohne Feld: Kacheln an", loaded.RefinerTiling, true);
+                    s.RefinerTiling = false; sent["refinerdotiling"] = true; p = s.BuildRefine(sent, 5);
+                    Check("Kacheln aus: Parameter fehlt", p.ContainsKey("refinerdotiling"), false);
 
                     if (e.Args.Length >= 3)
                     {

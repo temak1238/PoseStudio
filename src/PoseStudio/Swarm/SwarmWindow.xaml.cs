@@ -271,7 +271,7 @@ public partial class SwarmWindow : Window
         RefControlBox.Text = F(_s.RefinerControl); RefUpscaleBox.Text = F(_s.RefinerUpscale);
         RefUpscaleMethodCombo.Text = _s.RefinerUpscaleMethod; RefMethodCombo.Text = _s.RefinerMethod;
         FillRefModelCombo();
-        RefStepsBox.Text = _s.RefinerSteps.ToString(CultureInfo.InvariantCulture); RefCfgBox.Text = F(_s.RefinerCfg);
+        RefStepsBox.Text = _s.RefinerSteps.ToString(CultureInfo.InvariantCulture); RefCfgBox.Text = F(_s.RefinerCfg); RefTilingCheck.IsChecked = _s.RefinerTiling;
         var loras = _s.Loras.Select(l => l.Clone()).ToList();   // erst kopieren: Clear() löst BuildLoraRows aus
         _selectedLoras.Clear();
         foreach (var l in loras) _selectedLoras.Add(l);
@@ -319,7 +319,7 @@ public partial class SwarmWindow : Window
         _s.RefinerControl = PD(RefControlBox.Text, 0.1); _s.RefinerUpscale = PD(RefUpscaleBox.Text, 2);
         _s.RefinerUpscaleMethod = RefUpscaleMethodCombo.Text.Trim(); _s.RefinerMethod = RefMethodCombo.Text.Trim();
         _s.RefinerModel = RefModelCombo.SelectedIndex > 0 && RefModelCombo.SelectedItem is string rm ? rm : "";
-        _s.RefinerSteps = Math.Max(0, (int)PD(RefStepsBox.Text, 0)); _s.RefinerCfg = Math.Max(0, PD(RefCfgBox.Text, 0));
+        _s.RefinerSteps = Math.Max(0, (int)PD(RefStepsBox.Text, 0)); _s.RefinerCfg = Math.Max(0, PD(RefCfgBox.Text, 0)); _s.RefinerTiling = RefTilingCheck.IsChecked == true;
         _s.Loras = _selectedLoras.Select(l => l.Clone()).ToList();
     }
 

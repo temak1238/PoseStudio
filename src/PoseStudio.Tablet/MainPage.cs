@@ -49,6 +49,7 @@ public sealed partial class MainPage : ContentPage
     private readonly Slider _fileNoiseSl = new() { Minimum = 0, Maximum = 1 }, _fileNoiseGrainSl = new() { Minimum = 1, Maximum = 64 };
     private VerticalStackLayout? _sceneNoise, _fileNoise;
     private readonly Switch _useCn = new();
+    private readonly Switch _refTiling = new() { HorizontalOptions = LayoutOptions.Start };
     private readonly Picker _cnKind = new() { ItemsSource = new[] { "3D-Pose (anima_3dpose)", "Regionen (anima_regional)" } };
     private readonly Picker _cnModel = new() { Title = "ControlNet-Modell" };
     private readonly Label _cnHint = new() { TextColor = Ui.Muted, FontSize = 12, Text = "SwarmUI macht aus dem Bild (bei der Vorlage: aus der gewählten Darstellung) zuerst ein Steuerbild (Linien, Skizze, Tiefenkarte oder Skelett) und hält sich beim Generieren an dessen Aufbau – Farben und Stil kommen aus dem Prompt. Für Posen ist eine Pose-Studio-Vorlage (3D-Pose) deutlich genauer." };
@@ -246,7 +247,8 @@ public sealed partial class MainPage : ContentPage
                     Row("Steps / CFG (0 = Standard)", Cols(_steps, _cfg)), Row("Sampler", _sampler), Row("Scheduler", _scheduler), Row("VAE", _vae)),
                 Section("Nachbessern (Refiner)",
                     Row("Refiner-Anteil / Faktor", Cols(_refControl, _refUpscale)), Row("Hochskalieren mit", _refUpMethod), Row("Methode", _refMethod), Row("Modell", _refModel),
-                    Row("Steps / CFG (0 = wie oben, Turbo-Modell: 8 / max. 3)", Cols(_refSteps, _refCfg))),
+                    Row("Steps / CFG (0 = wie oben, Turbo-Modell: 8 / max. 3)", Cols(_refSteps, _refCfg)),
+                    Row("In Kacheln nachbessern (gegen Raster, meist schneller)", _refTiling)),
                 Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()),
                 Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
                     Btn("Nach Updates suchen", () => CheckUpdatesAsync(true))),
@@ -378,7 +380,7 @@ public sealed partial class MainPage : ContentPage
         SetItems(_refUpMethod, _refUpMethod.ItemsSource?.Cast<string>().Skip(1), S.RefinerUpscaleMethod);
         SetItems(_refMethod, _refMethod.ItemsSource?.Cast<string>().Skip(1), S.RefinerMethod);
         SetItems(_refModel, _refModel.ItemsSource?.Cast<string>().Skip(1), S.RefinerModel, "(wie das Bild)");
-        _refSteps.Text = S.RefinerSteps.ToString(); _refCfg.Text = Ui.F(S.RefinerCfg);
+        _refSteps.Text = S.RefinerSteps.ToString(); _refCfg.Text = Ui.F(S.RefinerCfg); _refTiling.IsToggled = S.RefinerTiling;
         _baseText.Text = S.Base is { Count: > 0 } b ? $"Weitere übernommene Einstellungen: {b.Count} ({string.Join(", ", b.Select(x => x.Key).Take(6))}{(b.Count > 6 ? " …" : "")})" : "";
         _suppress = false;
         ShowLoras();
@@ -411,7 +413,7 @@ public sealed partial class MainPage : ContentPage
         S.Sampler = GetItem(_sampler); S.Scheduler = GetItem(_scheduler); S.Vae = GetItem(_vae);
         S.RefinerControl = Ui.PD(_refControl.Text, 0.1); S.RefinerUpscale = Ui.PD(_refUpscale.Text, 2);
         S.RefinerUpscaleMethod = GetItem(_refUpMethod); S.RefinerMethod = GetItem(_refMethod); S.RefinerModel = GetItem(_refModel);
-        S.RefinerSteps = Math.Max(0, (int)Ui.PD(_refSteps.Text, 0)); S.RefinerCfg = Math.Max(0, Ui.PD(_refCfg.Text, 0));
+        S.RefinerSteps = Math.Max(0, (int)Ui.PD(_refSteps.Text, 0)); S.RefinerCfg = Math.Max(0, Ui.PD(_refCfg.Text, 0)); S.RefinerTiling = _refTiling.IsToggled;
     }
 
     public void SaveState()

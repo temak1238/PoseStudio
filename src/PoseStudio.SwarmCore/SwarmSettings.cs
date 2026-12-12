@@ -243,6 +243,9 @@ public sealed class SwarmSettings
     public string RefinerModel { get; set; } = "";
     public int RefinerSteps { get; set; }
     public double RefinerCfg { get; set; }
+    /// <summary>Nachbessern in Kacheln (SwarmUI „refinerdotiling“): das hochskalierte Bild wird in Stücken nahe der Trainingsgröße
+    /// gerechnet. Verhindert das feine Raster mancher Modelle auf doppelter Auflösung (z. B. Anima „One obsession“) und war im Test schneller.</summary>
+    public bool RefinerTiling { get; set; } = true;
     public Dictionary<string, SwarmSettings> Profiles { get; set; } = new();
     public string? WindowPlacement { get; set; }
 
@@ -333,6 +336,7 @@ public sealed class SwarmSettings
             RefinerMethod = S("refinermethod") ?? RefinerMethod;
             RefinerSteps = (int)(D("refinersteps") ?? 0);
             RefinerCfg = D("refinercfgscale") ?? 0;
+            if (p.ContainsKey("refinerdotiling")) RefinerTiling = p["refinerdotiling"]?.ToString() is "true" or "True";   // fehlt = Einstellung behalten
         }
         var b = new JsonObject();
         foreach (var (k, v) in p)
@@ -421,6 +425,7 @@ public sealed class SwarmSettings
         if (!string.IsNullOrWhiteSpace(RefinerUpscaleMethod)) p["refinerupscalemethod"] = RefinerUpscaleMethod;
         if (RefinerSteps > 0) p["refinersteps"] = RefinerSteps;
         if (RefinerCfg > 0) p["refinercfgscale"] = RefinerCfg;
+        if (RefinerTiling) p["refinerdotiling"] = true; else p.Remove("refinerdotiling");
         if (RefineTurbo(sent, isTurbo))
         {
             if (RefinerSteps <= 0) p["refinersteps"] = TurboModels.RefineSteps;
