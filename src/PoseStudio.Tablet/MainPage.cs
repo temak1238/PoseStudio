@@ -242,7 +242,7 @@ public sealed partial class MainPage : ContentPage
         Put(4, new Label { Text = "Einstellungen", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, Margin = new Thickness(0, 4, 0, 0) },
             Section("Server und Profil",
                     Row("SwarmUI", _url, connect), _server,
-                    new Label { Text = "Profil (Auswahl oben in der Kopfleiste)", TextColor = Ui.Muted, FontSize = 12 }, Cols(saveProfile, delProfile, Btn("Aus Historie …", PickHistoryAsync)), _baseText), Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()), Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
+                    Row("Profil", _profile), Cols(saveProfile, delProfile, Btn("Aus Historie …", PickHistoryAsync)), _baseText), Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()), Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
                     Btn("Nach Updates suchen", () => CheckUpdatesAsync(true))));
         var all = new Grid();
         foreach (var pg in _tabPages) all.Add(pg);
@@ -285,17 +285,13 @@ public sealed partial class MainPage : ContentPage
         });
 
         var clear = Btn("Liste leeren", ClearResultsAsync);
-        // Fortschritt als Karte über den Ergebnissen
-        var job = new Border { BackgroundColor = Ui.Panel, Stroke = Ui.Line, StrokeThickness = 1, Padding = new Thickness(14, 10),
-            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 },
-            Content = new VerticalStackLayout { Spacing = 8, Children = { _status, _progress } } };
         var head = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 12, Padding = new Thickness(6, 4, 0, 0) };
         head.Add(new Label { Text = "Ergebnisse", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, VerticalOptions = LayoutOptions.Center }, 0);
         head.Add(new Label { Text = "Antippen: groß anzeigen, teilen, in die Galerie", TextColor = Ui.Muted, FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation }, 1);
         head.Add(clear, 2);
 
-        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star) }, RowSpacing = 10, Padding = new Thickness(14, 14, 34, 10) };
-        g.Add(job, 0, 0); g.Add(head, 0, 1); g.Add(_resultList, 0, 2);
+        var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, RowSpacing = 10, Padding = new Thickness(14, 14, 34, 10) };
+        g.Add(head, 0, 0); g.Add(_resultList, 0, 1);
         return g;
     }
 
@@ -316,8 +312,7 @@ public sealed partial class MainPage : ContentPage
         foreach (var v in new View[] { _bar, _mainArea, _panel, _rail }) { Grid.SetRow(v, 0); Grid.SetColumn(v, 0); Grid.SetColumnSpan(v, 1); }
         _root.RowDefinitions.Add(new(GridLength.Auto));
         _profileChip.IsVisible = true;
-        _serverUrl.IsVisible = landscape;
-        _generate.WidthRequest = landscape ? 170 : 136;
+        _generate.WidthRequest = landscape ? 170 : 140;
         SetServerState(_serverState);
         _handle.IsVisible = landscape;
         _handleArrow.Text = _collapsed ? "‹" : "›";

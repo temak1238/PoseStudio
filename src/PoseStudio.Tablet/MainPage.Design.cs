@@ -13,8 +13,7 @@ public sealed partial class MainPage
     private int _tab = Preferences.Get("reiter", 0);
     private bool _collapsed = Preferences.Get("eingeklappt", false);
     private readonly Ellipse _dot = new() { WidthRequest = 10, HeightRequest = 10, Fill = Ui.Muted, VerticalOptions = LayoutOptions.Center };
-    private readonly Label _serverTitle = new() { Text = "SwarmUI", TextColor = Ui.Text, FontSize = 14, FontAttributes = FontAttributes.Bold };
-    private readonly Label _serverUrl = new() { TextColor = Ui.Muted, FontSize = 12, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1 };
+    private readonly Label _serverTitle = new() { Text = "SwarmUI", TextColor = Ui.Text, FontSize = 14, FontAttributes = FontAttributes.Bold, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation };
     private Grid _panel = null!, _rail = null!, _bar = null!;
     private Border _handle = null!, _profileChip = null!;
     private Label _handleArrow = null!;
@@ -76,22 +75,39 @@ public sealed partial class MainPage
     /// <summary>Kopfleiste.</summary>
     private Grid BuildBar()
     {
-        var server = Chip(new HorizontalStackLayout { Spacing = 10, Children = { _dot,
-            new VerticalStackLayout { Spacing = 0, VerticalOptions = LayoutOptions.Center, Children = { _serverTitle, _serverUrl } } } },
-            () => { if (_collapsed) SetCollapsed(false); ShowTab(4); });
-        _profile.BackgroundColor = Colors.Transparent; _profile.TextColor = Ui.Text; _profile.FontSize = 14; _profile.MinimumWidthRequest = 150;
-        _profileChip = Chip(new HorizontalStackLayout { Spacing = 8, Children = {
-            new Label { Text = "Profil", TextColor = Ui.Muted, FontSize = 12, VerticalOptions = LayoutOptions.Center }, _profile } }, () => _profile.Focus());
-        _profileChip.Padding = new Thickness(12, 0);
+        // Serverstatus mit Statuszeile und Fortschritt (füllt die freie Breite)
+        _status.FontSize = 12; _status.MaxLines = 1; _status.TextColor = Ui.Muted;
+        _progress.HeightRequest = 4; _progress.Margin = new Thickness(0, 4, 0, 0);
+        var info = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, ColumnSpacing = 10 };
+        info.Add(_dot, 0);
+        info.Add(new VerticalStackLayout { Spacing = 0, VerticalOptions = LayoutOptions.Center, Children = { _serverTitle, _status, _progress } }, 1);
+        var server = Chip(info, () => { if (_collapsed) SetCollapsed(false); ShowTab(4); });
+        server.HeightRequest = 56;
+        // Profil: nur ein Symbol-Knopf (selten gebraucht)
+        var icon = new Microsoft.Maui.Controls.Shapes.Path { Stroke = Ui.TextSoft, StrokeThickness = 2, WidthRequest = 22, HeightRequest = 22, Aspect = Stretch.Uniform,
+            Data = (Geometry)new PathGeometryConverter().ConvertFromInvariantString("M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5")! };
+        _profileChip = Chip(new Grid { Children = { icon } }, async () => await PickProfileAsync());
+        _profileChip.WidthRequest = 52; _profileChip.Padding = 0; _profileChip.HeightRequest = 48;
+        SemanticProperties.SetDescription(_profileChip, "Profil wählen");
         var more = new Button { Text = "⋯", FontSize = 20, BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, WidthRequest = 52, HeightRequest = 48, Padding = 0 };
         more.Clicked += async (_, _) => await ShowMoreAsync();
         _generate.HeightRequest = 48; _cancel.HeightRequest = 48; _clearQueue.HeightRequest = 48;
         _generate.FontSize = 16; _generate.WidthRequest = 170; _generate.CornerRadius = 12;
         _cancel.FontSize = 14; _cancel.Padding = new Thickness(16, 0);
         var g = new Grid { ColumnSpacing = 10, Padding = new Thickness(14, 8), BackgroundColor = Ui.Bar,
-            ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) } };
-        g.Add(server, 0); g.Add(_profileChip, 1); g.Add(_clearQueue, 3); g.Add(_cancel, 4); g.Add(_generate, 5); g.Add(more, 6);
+            ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) } };
+        g.Add(server, 0); g.Add(_profileChip, 1); g.Add(_clearQueue, 2); g.Add(_cancel, 3); g.Add(_generate, 4); g.Add(more, 5);
         return g;
+    }
+
+    private async Task PickProfileAsync()
+    {
+        var names = _profile.ItemsSource?.Cast<string>().ToList() ?? new();
+        if (names.Count <= 1) { await DisplayAlertAsync("Profil", "Noch keine Profile gespeichert (Einstellungen → Server und Profil).", "OK"); return; }
+        string current = _profile.SelectedIndex > 0 ? names[_profile.SelectedIndex] : "";
+        string? pick = await DisplayActionSheetAsync("Profil wählen" + (current != "" ? $" (aktiv: {current})" : ""), "Abbrechen", null, names.Skip(1).ToArray());
+        int i = pick == null ? -1 : names.IndexOf(pick);
+        if (i > 0) _profile.SelectedIndex = i;
     }
 
     private async Task ShowMoreAsync()
@@ -110,8 +126,8 @@ public sealed partial class MainPage
         _serverState = state;
         _dot.Fill = state switch { 2 => Ui.Ok, 1 => Ui.Accent, _ => Ui.Bad };
         string st = state switch { 2 => "verbunden", 1 => "verbinde …", _ => "getrennt" };
-        _serverTitle.Text = _landscape == false ? st : "SwarmUI · " + st;
-        _serverUrl.Text = (S.Url ?? "").Replace("http://", "").Replace("https://", "").TrimEnd('/');
+        string url = (S.Url ?? "").Replace("http://", "").Replace("https://", "").TrimEnd('/');
+        _serverTitle.Text = "SwarmUI · " + st + (_landscape == true && url != "" ? "  ·  " + url : "");
     }
 
     /// <summary>Bedienfeld: Reiter oben fest, Inhalt scrollt.</summary>
