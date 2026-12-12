@@ -3,9 +3,10 @@ using System.Text.RegularExpressions;
 namespace PoseStudio.Swarm;
 
 /// <summary>
-/// Erkennt Turbo-/Lightning-/LCM-Modelle (für wenige Schritte und kleine CFG trainiert). Beim Nachbessern mit den
-/// normalen Werten (z. B. 30 Schritte, CFG 4) auf doppelter Auflösung zeigen solche Modelle ein feines Raster
-/// (16-px-Kacheln des Modells). Erkannt wird:
+/// Erkennt Turbo-/Lightning-/LCM-Modelle (für wenige Schritte und kleine CFG trainiert), für die Option
+/// „Turbo-Modelle mit wenigen Schritten nachbessern“ (<see cref="SwarmSettings.RefineTurboAuto"/>). Das feine Raster beim
+/// Nachbessern auf doppelter Auflösung kommt nicht vom Turbo-Modell, sondern von der Auflösung – dagegen hilft
+/// <see cref="SwarmSettings.RefinerTiling"/>. Erkannt wird:
 /// <list type="bullet">
 /// <item>am Dateinamen oder Titel: turbo, lightning, lcm, dmd, hyper-sd, schnell, flash – aber nicht „nonturbo“/„non-turbo“;</item>
 /// <item>an der Modellbeschreibung aus SwarmUI (Civitai-Text): alle CFG-Empfehlungen höchstens 2 (z. B. „CFG 1“, „CFG 1,2-1,8“).</item>

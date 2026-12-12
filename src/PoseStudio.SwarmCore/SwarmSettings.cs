@@ -246,6 +246,9 @@ public sealed class SwarmSettings
     /// <summary>Nachbessern in Kacheln (SwarmUI „refinerdotiling“): das hochskalierte Bild wird in Stücken nahe der Trainingsgröße
     /// gerechnet. Verhindert das feine Raster mancher Modelle auf doppelter Auflösung (z. B. Anima „One obsession“) und war im Test schneller.</summary>
     public bool RefinerTiling { get; set; } = true;
+    /// <summary>Turbo-Modelle (<see cref="TurboModels"/>) beim Nachbessern automatisch mit wenigen Schritten und kleiner CFG rechnen,
+    /// solange Steps/CFG des Nachbesserns auf 0 stehen. Gegen das Raster nicht nötig (dafür <see cref="RefinerTiling"/>), daher aus.</summary>
+    public bool RefineTurboAuto { get; set; }
     public Dictionary<string, SwarmSettings> Profiles { get; set; } = new();
     public string? WindowPlacement { get; set; }
 
@@ -411,9 +414,9 @@ public sealed class SwarmSettings
     /// <summary>Nachbessern: dieselben Parameter (mit dem tatsächlichen Seed des Bildes) plus Refiner-Durchgang.</summary>
     /// <param name="familyOf">Modellfamilie zu einer Modell-Id (aus der Modellliste des Servers), für die passende VAE
     /// des Nachbesser-Modells, wenn es zu einer anderen Familie gehört als das Bild (z. B. Anima-Bild mit Illustrious nachbessern).</param>
-    /// <param name="isTurbo">Prüft, ob ein Modell ein Turbo-Modell ist (<see cref="TurboModels.Lookup"/>). Dann werden, solange
-    /// Schritte bzw. CFG des Nachbesserns auf 0 (automatisch) stehen, <see cref="TurboModels.RefineSteps"/> Schritte und höchstens
-    /// <see cref="TurboModels.RefineMaxCfg"/> CFG gesendet – sonst zeigt das Bild ein feines Raster.</param>
+    /// <param name="isTurbo">Prüft, ob ein Modell ein Turbo-Modell ist (<see cref="TurboModels.Lookup"/>). Ist <see cref="RefineTurboAuto"/> an
+    /// und stehen Schritte bzw. CFG des Nachbesserns auf 0 (automatisch), werden dann <see cref="TurboModels.RefineSteps"/> Schritte und höchstens
+    /// <see cref="TurboModels.RefineMaxCfg"/> CFG gesendet.</param>
     public JsonObject BuildRefine(JsonObject sent, long seed, Func<string, string?>? familyOf = null, Func<string, bool>? isTurbo = null)
     {
         var p = (JsonObject)sent.DeepClone();
@@ -446,7 +449,7 @@ public sealed class SwarmSettings
     /// <summary>Wird beim Nachbessern dieses Bildes die Turbo-Vorgabe genutzt (Turbo-Modell, Schritte oder CFG auf automatisch)?</summary>
     public bool RefineTurbo(JsonObject sent, Func<string, bool>? isTurbo)
     {
-        if (isTurbo == null || RefinerSteps > 0 && RefinerCfg > 0) return false;
+        if (!RefineTurboAuto || isTurbo == null || RefinerSteps > 0 && RefinerCfg > 0) return false;
         string model = !string.IsNullOrWhiteSpace(RefinerModel) ? RefinerModel : sent["model"]?.ToString() ?? "";
         return model != "" && isTurbo(model);
     }

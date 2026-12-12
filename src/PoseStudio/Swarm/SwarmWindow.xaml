@@ -327,11 +327,13 @@
                             </DockPanel>
                             <DockPanel Margin="0,1">
                                 <TextBlock Text="Steps / CFG" Style="{StaticResource Lbl}" />
-                                <TextBox x:Name="RefStepsBox" Width="50" ToolTip="0 = wie das Bild. Bei Turbo-Modellen (Name enthält z. B. turbo/lightning/lcm oder die Beschreibung empfiehlt CFG 1) nimmt Pose Studio bei 0 automatisch 8 Schritte und höchstens CFG 3 – sonst entsteht ein feines Raster im Bild." />
-                                <TextBox x:Name="RefCfgBox" Width="50" ToolTip="0 = wie das Bild. Bei Turbo-Modellen (Name enthält z. B. turbo/lightning/lcm oder die Beschreibung empfiehlt CFG 1) nimmt Pose Studio bei 0 automatisch 8 Schritte und höchstens CFG 3 – sonst entsteht ein feines Raster im Bild." Margin="6,0,0,0" HorizontalAlignment="Left" />
+                                <TextBox x:Name="RefStepsBox" Width="50" ToolTip="0 = wie das Bild (bei Turbo-Modellen mit der Option unten: 8 Schritte, höchstens CFG 3)." />
+                                <TextBox x:Name="RefCfgBox" Width="50" ToolTip="0 = wie das Bild (bei Turbo-Modellen mit der Option unten: 8 Schritte, höchstens CFG 3)." Margin="6,0,0,0" HorizontalAlignment="Left" />
                             </DockPanel>
                             <CheckBox x:Name="RefTilingCheck" Content="In Kacheln nachbessern" Margin="0,3,0,0"
                                       ToolTip="SwarmUI rechnet das hochskalierte Bild in Stücken nahe der Trainingsgröße des Modells. Verhindert das feine Raster, das manche Modelle (z. B. Anima „One obsession“) beim Nachbessern auf doppelter Auflösung zeigen, und ist meist schneller. Selten können Nähte zwischen den Kacheln sichtbar werden." />
+                            <CheckBox x:Name="RefTurboCheck" Content="Turbo-Modelle mit wenigen Schritten nachbessern" Margin="0,3,0,0"
+                                      ToolTip="Erkennt Turbo-Modelle am Namen oder Ordner (turbo, lightning, lcm, dmd, hyper-sd, schnell, flash) oder an der Modellbeschreibung (nur CFG-Empfehlungen bis 2). Stehen Steps/CFG oben auf 0, nimmt Pose Studio dann 8 Schritte und höchstens CFG 3." />
                         </StackPanel>
                     </Expander>
                 </StackPanel>

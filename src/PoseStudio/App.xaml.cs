@@ -515,8 +515,12 @@ public partial class App : Application
                     Check("HyperRealism", Swarm.TurboModels.IsTurbo("SDXL/HyperRealism_v3"), false);
 
                     var s = new Swarm.SwarmSettings();
+                    Check("Turbo-Option standardmäßig aus", s.RefineTurboAuto, false);
                     var sent = new System.Text.Json.Nodes.JsonObject { ["model"] = "Anima/One obsession_animaV5turbo", ["cfgscale"] = 4.0, ["steps"] = 30 };
                     var p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
+                    Check("Turbo-Option aus: keine Turbo-Werte", p.ContainsKey("refinersteps") || p.ContainsKey("refinercfgscale"), false);
+                    s.RefineTurboAuto = true;
+                    p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
                     Check("Turbo-Bild: refinersteps 8, CFG 3", p["refinersteps"]?.ToString() == "8" && p["refinercfgscale"]?.ToString() == "3", true);
                     sb.AppendLine("  Hinweis: " + s.RefineTurboNote(p));
                     s.RefinerSteps = 12; p = s.BuildRefine(sent, 5, null, Swarm.TurboModels.Lookup(Array.Empty<Swarm.SwarmModel>()));
