@@ -60,21 +60,19 @@ public partial class MainActivity
         (HoldMode.Right, "Rechte Hand"), (HoldMode.Left, "Linke Hand"),
         (HoldMode.BothRightTop, "Beide Hände (rechte oben)"), (HoldMode.BothLeftTop, "Beide Hände (linke oben)"),
     };
-    private LinearLayout _propBox = null!;
+    private LinearLayout? _propBox;
     private PropSettings _prop = new();
 
-    private View BuildProp()
+    /// <summary>Abschnitt „Objekt in der Hand“ im Reiter Figur (wird mit dem Reiter neu aufgebaut).</summary>
+    private void AddProp(LinearLayout parent)
     {
-        var holder = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _propBox = Section(holder, "Objekt in der Hand");
+        _propBox = Section(parent, "Objekt in der Hand");
         FillProp();
-        _view.PropMoved += () => RunOnUiThread(RefreshProp);
-        return holder;
     }
 
     private void FillProp()
     {
-        var b = _propBox;
+        var b = _propBox; if (b == null) return;
         b.RemoveAllViews();
         b.AddView(MakeSpinner(PropTypeNames.Select(p => p.Name).ToList(), Math.Max(0, Array.FindIndex(PropTypeNames, p => p.Type == _prop.Type)), i =>
         {
@@ -109,7 +107,7 @@ public partial class MainActivity
         bool push = !_propUndoPushed; _propUndoPushed = true;
         _view.Change(m => { if (push) _view.PushUndo(); m.SetProp(p); m.GroundToFloor(); }, notify: false);
         // erst nach einer Pause wieder einen Rückgängig-Schritt anlegen (ein Regler-Zug = ein Schritt)
-        _propBox.RemoveCallbacks(ResetPropUndo); _propBox.PostDelayed(ResetPropUndo, 800);
+        _propBox?.RemoveCallbacks(ResetPropUndo); _propBox?.PostDelayed(ResetPropUndo, 800);
     }
 
     private void ResetPropUndo() => _propUndoPushed = false;
@@ -124,7 +122,7 @@ public partial class MainActivity
             {
                 bool changedType = p.Type != _prop.Type || p.Hold != _prop.Hold;
                 _prop = p;
-                if (changedType || _propBox.Visibility == ViewStates.Visible) FillProp();
+                if (_propBox != null && (changedType || _propBox.Visibility == ViewStates.Visible)) FillProp();
             });
         });
     }

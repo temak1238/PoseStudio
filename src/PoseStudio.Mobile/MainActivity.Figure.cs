@@ -47,6 +47,7 @@ public partial class MainActivity
         FillFigureList(_clothBox);
         FillBody(_clothBox);
         AddHands(_clothBox);
+        AddProp(_clothBox);
         _clothSec = Section(_clothBox, "Kleidung");
         if (st == FigureStyle.Mannequin) { _clothSec.AddView(Note("Die Gliederpuppe trägt keine Kleidung.")); return; }
         if (st.IsReal())
@@ -183,31 +184,12 @@ public partial class MainActivity
     private Button ColorButton(Func<string> get, Action<string> set)
     {
         var b = new Button(this) { Text = "" };
-        b.SetMinWidth(Dp(48)); b.SetMinimumWidth(Dp(48));
-        void Paint() => b.Background?.SetTint(Color.ParseColor(G.Color.Parse(get(), G.Colors.Gray).ToString()));
+        b.SetMinWidth(Dp(56)); b.SetMinimumWidth(Dp(56)); b.SetMinHeight(Dp(40)); b.SetMinimumHeight(Dp(40));
+        b.StateListAnimator = null;
+        void Paint() => b.Background = Ds.Round(this, Color.ParseColor(G.Color.Parse(get(), G.Colors.Gray).ToString()), 10, Ds.Stroke);
         Paint();
-        b.Click += (_, _) => PickColor(c => { set(c); Paint(); });
+        b.Click += (_, _) => PickColor(get(), c => { set(c); Paint(); });
         return b;
-    }
-
-    /// <summary>Farbauswahl aus einer Palette.</summary>
-    private void PickColor(Action<string> picked)
-    {
-        var grid = new GridLayout(this) { ColumnCount = 8 };
-        grid.SetPadding(Dp(12), Dp(12), Dp(12), Dp(12));
-        AlertDialog? dlg = null;
-        foreach (var hex in ColorPresets)
-        {
-            var sw = new View(this);
-            sw.SetBackgroundColor(Color.ParseColor(hex));
-            var lp = new GridLayout.LayoutParams { Width = Dp(40), Height = Dp(40) };
-            lp.SetMargins(Dp(4), Dp(4), Dp(4), Dp(4));
-            sw.LayoutParameters = lp;
-            sw.Click += (_, _) => { picked(hex); dlg?.Dismiss(); };
-            grid.AddView(sw);
-        }
-        dlg = new AlertDialog.Builder(this).SetTitle("Farbe")!.SetView(grid)!.SetNegativeButton("Abbrechen", (_, _) => { })!.Create();
-        dlg!.Show();
     }
 
     private void Slider(LinearLayout box, string label, double min, double max, Func<double> get, Action<double> set, bool live = false, double step = 1)

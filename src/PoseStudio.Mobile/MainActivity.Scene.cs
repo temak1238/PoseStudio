@@ -44,7 +44,10 @@ public partial class MainActivity
         {
             var btn = MakeButton(name, (_, _) => act());
             btn.SetMinWidth(0); btn.SetMinimumWidth(0);
-            grid.AddView(btn, new GridLayout.LayoutParams(GridLayout.InvokeSpec(GridLayout.Undefined, 1f), GridLayout.InvokeSpec(GridLayout.Undefined, 1f)) { Width = 0 });
+            btn.SetSingleLine(true); btn.TextSize = 14; btn.SetPadding(Dp(4), 0, Dp(4), 0);
+            var lp = new GridLayout.LayoutParams(GridLayout.InvokeSpec(GridLayout.Undefined), GridLayout.InvokeSpec(GridLayout.Undefined, 1f)) { Width = 0 };
+            lp.SetMargins(Dp(3), Dp(3), Dp(3), Dp(3));
+            grid.AddView(btn, lp);
         }
         Cam("Vorne", () => _view.CameraPreset(0, 5)); Cam("3/4", () => _view.CameraPreset(35, 5));
         Cam("Seite", () => _view.CameraPreset(90, 5)); Cam("Hinten", () => _view.CameraPreset(180, 5));
@@ -71,16 +74,7 @@ public partial class MainActivity
 
         // ---- Hintergrund
         b = Section(root, "Hintergrund");
-        var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        foreach (var hex in BgPresets)
-        {
-            var sw = new View(this);
-            sw.SetBackgroundColor(Color.ParseColor(hex));
-            var lp = new LinearLayout.LayoutParams(Dp(26), Dp(26)) { RightMargin = Dp(4) };
-            sw.Click += (_, _) => { _bgColor = hex; ApplyScene(); };
-            line.AddView(sw, lp);
-        }
-        b.AddView(line);
+        b.AddView(SwatchRow(BgPresets, () => _bgColor, hex => { _bgColor = hex; ApplyScene(); }));
         Check(b, "Boden (Raster)", () => _floor, v => { _floor = v; ApplyScene(); });
         Check(b, "Schatten am Boden", () => _shadow, v => { _shadow = v; ApplyScene(); });
         var imgRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
@@ -105,6 +99,7 @@ public partial class MainActivity
         if (_set.Type is SetType.Studio or SetType.Room)
         {
             var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            row.SetGravity(GravityFlags.CenterVertical);
             row.AddView(Label(_set.Type == SetType.Room ? "Wandfarbe  " : "Studiofarbe  "));
             row.AddView(ColorButton(() => _set.Color, c => { _set.Color = c; ApplyScene(); }));
             b.AddView(row);

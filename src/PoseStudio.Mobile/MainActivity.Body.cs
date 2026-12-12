@@ -22,15 +22,7 @@ public partial class MainActivity
     private void FillBody(LinearLayout parent)
     {
         var b = Section(parent, "Körper");
-        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        foreach (var hex in BodyPresets)
-        {
-            var sw = new View(this);
-            sw.SetBackgroundColor(Color.ParseColor(hex));
-            sw.Click += (_, _) => { _bodyColor = hex; var c = BodyColorFor(CurrentStyle, _bodyColor); _view.Change(m => m.BodyColor = c); SaveState(); };
-            row.AddView(sw, new LinearLayout.LayoutParams(Dp(22), Dp(22)) { RightMargin = Dp(3) });
-        }
-        b.AddView(row);
+        b.AddView(SwatchRow(BodyPresets, () => _bodyColor ?? "#E3BEA2", hex => { _bodyColor = hex; var c = BodyColorFor(CurrentStyle, _bodyColor); _view.Change(m => m.BodyColor = c); SaveState(); }));
         b.AddView(MakeButton("Standardfarbe", (_, _) => { _bodyColor = null; var c = BodyColorFor(CurrentStyle, _bodyColor); _view.Change(m => m.BodyColor = c); SaveState(); }));
         void P(string label, double min, double max, Func<Proportions, double> get, Action<Proportions, double> set) =>
             Slider(b, label, min, max, () => get(_props), v => { set(_props, v); RebuildFigure(); });

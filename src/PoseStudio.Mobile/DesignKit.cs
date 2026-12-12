@@ -186,6 +186,7 @@ public static class Ds
         s.Background = Round(c, Ds.Field, 12);
         s.SetPadding(Dp(c, 12), 0, Dp(c, 12), 0);
         s.SetMinimumHeight(Dp(c, 48));
+        s.SetPopupBackgroundDrawable(Round(c, Ds.Surface, 12, Ds.Stroke));
         return s;
     }
 

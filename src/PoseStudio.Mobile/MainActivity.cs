@@ -167,6 +167,7 @@ public partial class MainActivity : Activity
             CreateFigures = () => startSpecs.Select(sp => BuildFrom(sp, sp.Pose ?? startPose)).ToList(),
             StartActive = _active, StartCamera = saved?.Camera,
         };
+        _view.PropMoved += () => RunOnUiThread(RefreshProp);
         _view.StateChanged += (poses, active, cam) => RunOnUiThread(() => { _lastPoses = poses; _lastCam = cam; SaveState(); RefreshFingers(); RefreshProp(); });
         _view.ActiveChanged += OnActiveChanged;
         ApplyScene();
@@ -308,8 +309,9 @@ public partial class MainActivity : Activity
         LinearLayout Pair(View a, View b)
         {
             var r = new LinearLayout(this) { Orientation = Orientation.Horizontal }.Gap(this, 8);
-            r.AddView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
-            r.AddView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+            foreach (var v in new[] { a, b }) if (v is Button bt) { bt.SetSingleLine(true); bt.Ellipsize = Android.Text.TextUtils.TruncateAt.End; bt.TextSize = 14; bt.SetPadding(Dp(6), 0, Dp(6), 0); }
+            r.AddView(a, new LinearLayout.LayoutParams(0, Dp(48), 1));
+            r.AddView(b, new LinearLayout.LayoutParams(0, Dp(48), 1));
             return r;
         }
         // Standort der Figur bleibt (wichtig bei mehreren Figuren)
@@ -318,7 +320,6 @@ public partial class MainActivity : Activity
             MakeButton("Grundstellung", (_, _) => _view.Change(m => { _view.PushUndo(); var r = m.RootPosition; m.ResetAll(); m.RootPosition = r; m.Update(); m.GroundToFloor(); }))));
         pose.AddView(Pair(MakeButton("Vorlage wählen …", (_, _) => ChooseTemplate()), MakeButton("Als Vorlage …", (_, _) => SaveUserTemplate())));
         pose.AddView(Pair(MakeButton("Aus Foto …", (_, _) => ChoosePhoto()), BuildModelButton()));
-        pose.AddView(BuildProp());
         var help = new TextView(this)
         {
             Text = "Antippen: Körperteil wählen\nAm Körper ziehen: bewegen (Hand/Fuß folgen dem Finger, Becken verschiebt die Figur)\n" +
@@ -453,12 +454,18 @@ public partial class MainActivity : Activity
 
     private TabletState? LoadState()
     {
-        try
+        var prefs = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private);
+        var json = prefs?.GetString("zustand", null);
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<TabletState>(json); }
+        catch (Exception ex)
         {
-            var json = GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.GetString("zustand", null);
-            return string.IsNullOrEmpty(json) ? null : System.Text.Json.JsonSerializer.Deserialize<TabletState>(json);
+            // nicht still verwerfen: Sicherung behalten (wird nicht überschrieben) und melden
+            prefs?.Edit()?.PutString("zustand_defekt", json)?.Commit();
+            SaveCrash(new InvalidOperationException("Gemerkter Zustand nicht lesbar", ex), crash: false);
+            Toast.MakeText(this, "Gemerkter Zustand war nicht lesbar – Sicherung behalten, Start mit Standard.", ToastLength.Long)?.Show();
+            return null;
         }
-        catch { return null; }
     }
 
     /// <summary>Zustand speichern (aus jedem Thread; SharedPreferences schreibt im Hintergrund).</summary>
@@ -604,6 +611,6 @@ public partial class MainActivity : Activity
 
     private int Dp(int v) => (int)(v * (Resources?.DisplayMetrics?.Density ?? 1));
 
-    protected override void OnPause() { base.OnPause(); _view.OnPause(); }
+    protected override void OnPause() { SaveState(); base.OnPause(); _view.OnPause(); }
     protected override void OnResume() { base.OnResume(); _view.OnResume(); }
 }
