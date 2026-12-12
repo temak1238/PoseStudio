@@ -306,6 +306,7 @@ public partial class MainActivity : Activity
         panel.AddView(joint);
 
         var pose = _poseSection = new LinearLayout(this) { Orientation = Orientation.Vertical }.Gap(this, 8);
+        pose.AddView(BuildJointPicker());
         pose.AddView(Ds.Caption(this, "Ganze Pose"));
         LinearLayout Pair(View a, View b)
         {
@@ -329,6 +330,7 @@ public partial class MainActivity : Activity
         help.SetTextColor(Color.Argb(0x90, 0xFF, 0xFF, 0xFF)); help.TextSize = 12;
         help.SetPadding(0, Dp(12), 0, 0);
         _help = help;
+        AddHands(pose);
         pose.AddView(help);
         panel.AddView(pose);
 
@@ -359,6 +361,7 @@ public partial class MainActivity : Activity
     {
         bool same = j != null && _joint != null && j.Id == _joint.Id;
         _joint = j;
+        MarkPicker(j?.Id);
         if (j == null)
         {
             _jointTitle.Text = "Kein Körperteil gewählt";

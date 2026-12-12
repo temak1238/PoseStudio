@@ -275,6 +275,15 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         UndoChanged?.Invoke(true, _redo.Count > 0);
     });
 
+    /// <summary>Gelenk über die Liste wählen (statt Antippen im Bild).</summary>
+    public void SelectJoint(string id) => QueueEvent(() =>
+    {
+        var m = Figure; var j = m?.Joints.FirstOrDefault(x => x.Id == id);
+        if (m == null || j == null) return;
+        m.Select(j);
+        NotifySelection(); RequestRender();
+    });
+
     /// <summary>Werte des gewählten Gelenks an die Oberfläche melden (GL-Thread).</summary>
     public void NotifySelection()
     {
