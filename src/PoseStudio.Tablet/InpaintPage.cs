@@ -1,0 +1,367 @@
+using System.Text.Json.Nodes;
+using Microsoft.Maui.Controls.Shapes;
+using PoseStudio.Swarm;
+
+namespace PoseStudio.Tablet;
+
+/// <summary>Inpaint auf dem Tablet: Bereich übermalen (Maske), optional mit Farbe skizzieren, SwarmUI zeichnet ihn neu.
+/// Quer: Bild links, rechts Werkzeuge + Einstellungen + Ergebnisse. Hoch: Bild oben, Werkzeugzeile, darunter das Bedienfeld.
+/// Aufträge laufen über die normale Warteschlange; die Ergebnisse landen in der Liste und zusätzlich unten auf dieser Seite.</summary>
+public sealed class InpaintPage : ContentPage
+{
+    /// <summary>Auftrag einreihen; <c>done</c> bekommt die fertigen Ergebnisse.</summary>
+    public delegate Task EnqueueJob(JsonObject p, int count, string what, Action<IReadOnlyList<ResultItem>> done);
+
+    private readonly JsonObject _baseParams;
+    private readonly EnqueueJob _enqueue;
+    private readonly Func<(double Progress, string Status)> _state;
+    private readonly InpaintCanvas _canvas = new();
+    private readonly Button _undo, _redo, _go, _toolMask, _toolColor, _toolErase;
+    private readonly Slider _size = new() { Minimum = 8, Maximum = 400 }, _strength = new() { Minimum = 0.1, Maximum = 1 }, _context = new() { Minimum = 1.2, Maximum = 4 };
+    private readonly Label _sizeText = Value(), _strengthText = Value(), _contextText = Value();
+    private readonly Editor _prompt = new() { Placeholder = "z. B. hand holding a red apple, detailed fingers", AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 70, FontSize = 15, TextColor = Ui.Text, PlaceholderColor = Ui.Muted, BackgroundColor = Ui.PanelLight };
+    private readonly CheckBox _prepend = new() { Color = Ui.Accent };
+    private readonly Picker _count = new() { ItemsSource = new[] { "1", "2", "3", "4" }, TextColor = Ui.Text, BackgroundColor = Ui.PanelLight };
+    private readonly Entry _seed = Field("-1 = zufällig"), _steps = Field("0 = wie Bild"), _cfg = Field("0 = wie Bild");
+    private readonly HorizontalStackLayout _swatches = new() { Spacing = 8 };
+    private readonly Label _status = new() { TextColor = Ui.Muted, FontSize = 13, LineBreakMode = LineBreakMode.WordWrap };
+    private readonly ProgressBar _progress = new() { ProgressColor = Ui.Accent, HeightRequest = 4, IsVisible = false };
+    private readonly HorizontalStackLayout _results = new() { Spacing = 8 };
+    private readonly Label _resultsHead = new() { Text = "Ergebnisse · antippen = darauf weiterarbeiten", TextColor = Ui.Muted, FontSize = 13, IsVisible = false };
+    private readonly VerticalStackLayout _more = new() { Spacing = 10, IsVisible = false };
+    private readonly Button _moreToggle;
+    private readonly View _prependRow, _contextRow, _strengthRow, _sizeRow, _toolRow, _clear;
+    private readonly Grid _root = new();
+    private bool? _landscape;
+    private int _pending;
+    private IDispatcherTimer? _timer;
+    private readonly TaskCompletionSource _closed = new();
+
+    private static readonly string[] SwatchColors = { "#E53935", "#FB8C00", "#FDD835", "#43A047", "#1E88E5", "#8E24AA", "#F48FB1", "#8D6E63", "#FFFFFF", "#212121" };
+
+    private InpaintPage(string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state)
+    {
+        _baseParams = baseParams;
+        _enqueue = enqueue;
+        _state = state;
+        BackgroundColor = Ui.Page;
+        Title = "Bearbeiten";
+
+        _undo = IconButton("↶", () => _canvas.Undo());
+        _redo = IconButton("↷", () => _canvas.Redo());
+        _go = new Button { Text = "Neu zeichnen", BackgroundColor = Ui.Accent, TextColor = Colors.White, FontAttributes = FontAttributes.Bold, CornerRadius = 10, HeightRequest = 44, Padding = new Thickness(18, 0) };
+        _go.Clicked += async (_, _) => await GoAsync();
+        var back = new Button { Text = "‹ Zurück", BackgroundColor = Colors.Transparent, TextColor = Ui.Text, FontSize = 15, HeightRequest = 44, Padding = new Thickness(6, 0) };
+        back.Clicked += async (_, _) => await CloseAsync();
+        var bar = new Grid
+        {
+            ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) },
+            ColumnSpacing = 8, Padding = new Thickness(8, 6), BackgroundColor = Ui.Bar,
+        };
+        bar.Add(back, 0);
+        bar.Add(new Label { Text = "Bearbeiten", TextColor = Ui.Text, FontSize = 17, FontAttributes = FontAttributes.Bold, VerticalOptions = LayoutOptions.Center }, 1);
+        bar.Add(_undo, 2); bar.Add(_redo, 3); bar.Add(_go, 4);
+
+        // Werkzeuge
+        _toolMask = Segment("● Maske", InpaintCanvas.Tool.Mask);
+        _toolColor = Segment("◐ Farbe", InpaintCanvas.Tool.Color);
+        _toolErase = Segment("⌫ Radierer", InpaintCanvas.Tool.Erase);
+        _toolRow = new Border
+        {
+            BackgroundColor = Ui.PanelLight, StrokeThickness = 0, Padding = 3, StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            Content = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 3, Children = { _toolMask } },
+        };
+        var segGrid = (Grid)((Border)_toolRow).Content!;
+        segGrid.Add(_toolColor, 1); segGrid.Add(_toolErase, 2);
+        foreach (var hex in SwatchColors)
+        {
+            var c = Color.FromArgb(hex);
+            var sw = new Border { BackgroundColor = c, WidthRequest = 34, HeightRequest = 34, StrokeShape = new RoundRectangle { CornerRadius = 17 }, Stroke = Ui.Stroke, StrokeThickness = 2 };
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => { _canvas.PaintColor = c; ShowSwatches(); };
+            sw.GestureRecognizers.Add(tap);
+            _swatches.Add(sw);
+        }
+        _swatches.IsVisible = false;
+        _size.Value = Preferences.Get("ip_groesse", 64.0);
+        _size.ValueChanged += (_, _) => { _canvas.BrushSize = (float)_size.Value; _sizeText.Text = $"{_size.Value:0} px"; Preferences.Set("ip_groesse", _size.Value); };
+        _sizeRow = SliderRow("Größe", _size, _sizeText);
+        _clear = new Button { Text = "Leeren", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, HeightRequest = 40, Padding = new Thickness(14, 0) };
+        ((Button)_clear).Clicked += (_, _) => _canvas.ClearAll();
+
+        // Einstellungen
+        _prepend.IsChecked = Preferences.Get("ip_davor", true);
+        _prependRow = new HorizontalStackLayout { Spacing = 4, Children = { _prepend, new Label { Text = "Prompt des Bildes davor setzen", TextColor = Ui.Text, FontSize = 14, VerticalOptions = LayoutOptions.Center } } };
+        _strength.Value = Preferences.Get("ip_staerke", 0.75);
+        _strength.ValueChanged += (_, _) => _strengthText.Text = De(_strength.Value, "0.00");
+        _strengthRow = new VerticalStackLayout { Spacing = 0, Children = { SliderRow("Stärke", _strength, _strengthText),
+            new Label { Text = "0,4–0,6 korrigiert · 0,8–1 zeichnet neu", TextColor = Ui.Muted, FontSize = 12 } } };
+        _context.Value = Preferences.Get("ip_umgebung", 2.0);
+        _context.ValueChanged += (_, _) => { _contextText.Text = De(_context.Value, "0.0") + "×"; _canvas.Context = _context.Value; _canvas.Invalidate(); };
+        _contextRow = new VerticalStackLayout { Spacing = 0, Children = { SliderRow("Umgebung", _context, _contextText),
+            new Label { Text = "So viel vom Bild drumherum sieht das Modell (gestrichelter Rahmen)", TextColor = Ui.Muted, FontSize = 12 } } };
+        _count.SelectedIndex = Math.Clamp(Preferences.Get("ip_anzahl", 2) - 1, 0, 3);
+        _moreToggle = new Button { BackgroundColor = Colors.Transparent, TextColor = Ui.Muted, FontSize = 14, HeightRequest = 40, Padding = new Thickness(0), HorizontalOptions = LayoutOptions.Start };
+        _moreToggle.Clicked += (_, _) => { _more.IsVisible = !_more.IsVisible; ShowMoreText(); };
+        _more.Add(Labeled("Anzahl", _count));
+        _more.Add(Labeled("Seed", _seed));
+        _more.Add(new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 10, Children = { Labeled("Steps", _steps) } });
+        var stepsGrid = (Grid)_more.Children[^1];
+        stepsGrid.Add(Labeled("CFG", _cfg), 1);
+
+        _canvas.Changed += UpdateButtons;
+        _canvas.Load(imagePath);
+        _canvas.BrushSize = (float)_size.Value;
+        _canvas.Context = _context.Value;
+        _sizeText.Text = $"{_size.Value:0} px";
+        _strengthText.Text = De(_strength.Value, "0.00");
+        _contextText.Text = De(_context.Value, "0.0") + "×";
+        SetTool(InpaintCanvas.Tool.Mask);
+        UpdateButtons();
+        _status.Text = "Bereich übermalen, der neu entstehen soll, dann „Neu zeichnen“.";
+
+        var page = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
+        page.Add(bar, 0, 0);
+        page.Add(_root, 0, 1);
+        Content = page;
+    }
+
+    // ------------------------------------------------------------------ Aufbau
+
+    private static Label Value() => new() { TextColor = Ui.Text, FontSize = 14, VerticalOptions = LayoutOptions.Center, HorizontalTextAlignment = TextAlignment.End, WidthRequest = 64 };
+    private static Entry Field(string placeholder) => new() { Placeholder = placeholder, Keyboard = Keyboard.Numeric, TextColor = Ui.Text, PlaceholderColor = Ui.Muted, BackgroundColor = Ui.PanelLight };
+    private static string De(double v, string fmt) => v.ToString(fmt, System.Globalization.CultureInfo.GetCultureInfo("de-DE"));
+
+    private static Grid SliderRow(string title, Slider s, Label value)
+    {
+        s.MinimumTrackColor = Ui.Accent; s.MaximumTrackColor = Ui.Stroke; s.ThumbColor = Ui.AccentText;
+        var g = new Grid { ColumnDefinitions = { new(new GridLength(84)), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 6 };
+        g.Add(new Label { Text = title, TextColor = Ui.Text, FontSize = 14, VerticalOptions = LayoutOptions.Center }, 0);
+        g.Add(s, 1); g.Add(value, 2);
+        return g;
+    }
+
+    private static View Labeled(string title, View v) => new VerticalStackLayout { Spacing = 4, Children = { new Label { Text = title, TextColor = Ui.Muted, FontSize = 13 }, v } };
+
+    private static Button IconButton(string text, Action act)
+    {
+        var b = new Button { Text = text, FontSize = 20, BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, WidthRequest = 48, HeightRequest = 44, Padding = 0 };
+        b.Clicked += (_, _) => act();
+        return b;
+    }
+
+    private Button Segment(string text, InpaintCanvas.Tool tool)
+    {
+        var b = new Button { Text = text, FontSize = 14, CornerRadius = 9, HeightRequest = 40, Padding = new Thickness(4, 0), BorderWidth = 0 };
+        b.Clicked += (_, _) => SetTool(tool);
+        return b;
+    }
+
+    private void SetTool(InpaintCanvas.Tool t)
+    {
+        _canvas.Mode = t;
+        foreach (var (b, tool) in new[] { (_toolMask, InpaintCanvas.Tool.Mask), (_toolColor, InpaintCanvas.Tool.Color), (_toolErase, InpaintCanvas.Tool.Erase) })
+        {
+            b.BackgroundColor = tool == t ? Ui.AccentSoft : Colors.Transparent;
+            b.TextColor = tool == t ? Ui.AccentText : Ui.Muted;
+        }
+        _swatches.IsVisible = t == InpaintCanvas.Tool.Color;
+        ShowSwatches();
+    }
+
+    private void ShowSwatches()
+    {
+        foreach (var v in _swatches.Children.OfType<Border>())
+        {
+            bool sel = v.BackgroundColor.ToArgbHex() == _canvas.PaintColor.ToArgbHex();
+            v.Stroke = sel ? Ui.AccentText : Ui.Stroke;
+            v.StrokeThickness = sel ? 3 : 2;
+        }
+    }
+
+    private void ShowMoreText() =>
+        _moreToggle.Text = (_more.IsVisible ? "▾ " : "▸ ") + (_landscape == true ? "Mehr (Anzahl, Seed, Steps)" : "Mehr (Umgebung, Anzahl, Seed)");
+
+    private void UpdateButtons()
+    {
+        _undo.IsEnabled = _canvas.CanUndo; _redo.IsEnabled = _canvas.CanRedo;
+        _undo.Opacity = _canvas.CanUndo ? 1 : 0.4; _redo.Opacity = _canvas.CanRedo ? 1 : 0.4;
+    }
+
+    private static void Detach(View v) { if (v.Parent is Layout l) l.Remove(v); }
+
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        if (width <= 0 || height <= 0) return;
+        bool land = width > height;
+        if (_landscape == land) return;
+        _landscape = land;
+        ApplyLayout(land);
+    }
+
+    private void ApplyLayout(bool land)
+    {
+        foreach (var v in new View[] { _canvas, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _moreToggle, _more, _resultsHead, _status, _progress })
+            Detach(v);
+        Detach(_resultsScroll);
+        foreach (var v in _more.Children.OfType<View>().Where(v => v == _prependRow || v == _contextRow).ToList()) _more.Remove(v);
+        _root.Children.Clear();
+        _root.RowDefinitions.Clear(); _root.ColumnDefinitions.Clear();
+
+        var stage = new Grid { BackgroundColor = Ui.Viewport };
+        stage.Add(_canvas);
+        var fit = new Button { Text = "⤢ Einpassen", FontSize = 13, BackgroundColor = Color.FromRgba(0, 0, 0, 0.45), TextColor = Colors.White, CornerRadius = 10, HeightRequest = 36, Padding = new Thickness(10, 0),
+            HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start, Margin = 8 };
+        fit.Clicked += (_, _) => _canvas.ResetView();
+        stage.Add(fit);
+        stage.Add(new Label { Text = "Ein Finger malt · zwei Finger zoomen und verschieben", TextColor = Colors.White, FontSize = 12, BackgroundColor = Color.FromRgba(0, 0, 0, 0.45),
+            Padding = new Thickness(10, 4), HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, Margin = 8, InputTransparent = true });
+
+        var sizeAndClear = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
+        sizeAndClear.Add(_sizeRow, 0); sizeAndClear.Add(_clear, 1);
+
+        if (land)
+        {
+            _root.ColumnDefinitions.Add(new(GridLength.Star));
+            _root.ColumnDefinitions.Add(new(new GridLength(390)));
+            _root.Add(stage, 0, 0);
+            var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 12) };
+            panel.Add(_toolRow); panel.Add(_swatches); panel.Add(sizeAndClear);
+            panel.Add(new BoxView { HeightRequest = 1, Color = Ui.Line });
+            panel.Add(Labeled("Was soll hier entstehen?", _prompt));
+            panel.Add(_prependRow); panel.Add(_strengthRow); panel.Add(_contextRow);
+            panel.Add(_moreToggle); panel.Add(_more);
+            panel.Add(_progress); panel.Add(_status);
+            panel.Add(_resultsHead); panel.Add(_resultsScroll);
+            var side = new ScrollView { Content = panel, BackgroundColor = Ui.Panel };
+            _root.Add(new Border { Content = side, StrokeThickness = 0, BackgroundColor = Ui.Panel }, 1, 0);
+        }
+        else
+        {
+            _root.RowDefinitions.Add(new(new GridLength(5, GridUnitType.Star)));
+            _root.RowDefinitions.Add(new(GridLength.Auto));
+            _root.RowDefinitions.Add(new(new GridLength(4, GridUnitType.Star)));
+            _root.Add(stage, 0, 0);
+            var tools = new VerticalStackLayout { Spacing = 8, Padding = new Thickness(12, 8), BackgroundColor = Ui.Bar };
+            tools.Add(_toolRow); tools.Add(_swatches); tools.Add(sizeAndClear);
+            _root.Add(tools, 0, 1);
+            _more.Insert(0, _contextRow);
+            _more.Insert(0, _prependRow);
+            var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 10) };
+            panel.Add(Labeled("Was soll hier entstehen?", _prompt));
+            panel.Add(_strengthRow);
+            panel.Add(_moreToggle); panel.Add(_more);
+            panel.Add(_progress); panel.Add(_status);
+            panel.Add(_resultsHead); panel.Add(_resultsScroll);
+            _root.Add(new ScrollView { Content = panel, BackgroundColor = Ui.Panel }, 0, 2);
+        }
+        ShowMoreText();
+    }
+
+    private ScrollView? _resultsScrollField;
+    private ScrollView _resultsScroll => _resultsScrollField ??= new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = _results, IsVisible = false };
+
+    // ------------------------------------------------------------------ Auftrag
+
+    private async Task GoAsync()
+    {
+        if (_canvas.Box is not { } box) { _status.Text = "Erst einen Bereich übermalen (Maske oder Farbe)."; return; }
+        var o = new Inpaint.Options
+        {
+            Prompt = _prompt.Text ?? "",
+            PrependImagePrompt = _prepend.IsChecked,
+            Strength = Math.Round(_strength.Value, 2),
+            Context = Math.Round(_context.Value, 1),
+            Blur = 8,
+            Count = _count.SelectedIndex + 1,
+            Seed = long.TryParse((_seed.Text ?? "").Trim(), out var sd) ? sd : -1,
+            Steps = int.TryParse((_steps.Text ?? "").Trim(), out var st) ? st : 0,
+            Cfg = Ui.PD(_cfg.Text, 0),
+        };
+        Preferences.Set("ip_davor", o.PrependImagePrompt); Preferences.Set("ip_staerke", _strength.Value);
+        Preferences.Set("ip_umgebung", _context.Value); Preferences.Set("ip_anzahl", o.Count);
+        _go.IsEnabled = false;
+        try
+        {
+            _status.Text = "Bereite Bild und Maske vor …";
+            int w = _canvas.ImageWidth, h = _canvas.ImageHeight;
+            var (img, mask) = await Task.Run(() => (_canvas.InitImage(), _canvas.MaskPng()));
+            var p = Inpaint.Build(_baseParams, Ui.DataUrl(img), Ui.DataUrl(mask), w, h, box, o);
+            _pending += o.Count;
+            await _enqueue(p, o.Count, Inpaint.Caption(o), OnResults);
+            _status.Text = $"Eingereiht ({o.Count} Bild{(o.Count > 1 ? "er" : "")}). Ergebnisse erscheinen hier und in der Liste.";
+            StartTimer();
+        }
+        catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }
+        finally { _go.IsEnabled = true; }
+    }
+
+    private void OnResults(IReadOnlyList<ResultItem> items)
+    {
+        _pending = Math.Max(0, _pending - Math.Max(1, items.Count));
+        if (_closed.Task.IsCompleted) return;
+        foreach (var r in items.Where(r => r.LocalPath != null))
+        {
+            var img = new Image { Source = ImageSource.FromFile(r.LocalPath), HeightRequest = 96, WidthRequest = 140, Aspect = Aspect.AspectFill };
+            var b = new Border { Content = img, StrokeThickness = 2, Stroke = Ui.Stroke, StrokeShape = new RoundRectangle { CornerRadius = 8 } };
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => UseResult(r, b);
+            b.GestureRecognizers.Add(tap);
+            _results.Insert(0, b);
+        }
+        _resultsHead.IsVisible = _resultsScroll.IsVisible = _results.Count > 0;
+        _status.Text = items.Count > 0 ? $"{items.Count} Ergebnis(se) fertig – antippen, um darauf weiterzuarbeiten." : "Keine Bilder erhalten.";
+    }
+
+    private void UseResult(ResultItem r, Border tile)
+    {
+        try
+        {
+            _canvas.Load(r.LocalPath!);
+            foreach (var b in _results.Children.OfType<Border>()) b.Stroke = b == tile ? Ui.Accent : Ui.Stroke;
+            _status.Text = "Arbeite auf diesem Ergebnis weiter – die Maske bleibt stehen.";
+        }
+        catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }
+    }
+
+    private void StartTimer()
+    {
+        if (_timer != null) return;
+        _timer = Dispatcher.CreateTimer();
+        _timer.Interval = TimeSpan.FromMilliseconds(400);
+        _timer.Tick += (_, _) =>
+        {
+            var (pr, st) = _state();
+            bool busy = _pending > 0 && (st ?? "").StartsWith("Generiere");
+            _progress.IsVisible = busy;
+            if (!busy) return;
+            _progress.Progress = pr;
+            _status.Text = st;
+        };
+        _timer.Start();
+    }
+
+    // ------------------------------------------------------------------ Schließen
+
+    private async Task CloseAsync()
+    {
+        if (_closed.Task.IsCompleted) return;
+        if (_canvas.HasStrokes && _results.Count == 0 && _pending == 0
+            && !await DisplayAlertAsync("Bearbeiten", "Die Maske geht verloren. Trotzdem schließen?", "Schließen", "Weiter malen")) return;
+        _closed.TrySetResult();
+        _timer?.Stop();
+        await Navigation.PopModalAsync();
+        _canvas.Release();
+    }
+
+    protected override bool OnBackButtonPressed() { _ = CloseAsync(); return true; }
+
+    /// <summary>Seite für ein Ergebnis öffnen. <paramref name="baseParams"/>: Parameter, mit denen das Bild entstand.</summary>
+    public static async Task ShowAsync(INavigation nav, string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state)
+    {
+        var p = new InpaintPage(imagePath, baseParams, enqueue, state);
+        await nav.PushModalAsync(p);
+        await p._closed.Task;
+    }
+}

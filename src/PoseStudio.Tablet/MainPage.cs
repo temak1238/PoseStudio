@@ -277,8 +277,11 @@ public sealed partial class MainPage : ContentPage
             star.SetBinding(Button.TextProperty, nameof(ResultItem.StarText));
             star.SetBinding(IsEnabledProperty, nameof(ResultItem.CanStar));
             star.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await ToggleStarAsync(r); };
-            var buttons = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
-            buttons.Add(refine, 0); buttons.Add(seed, 1); buttons.Add(star, 2);
+            var edit = new Button { Text = "✎", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
+            edit.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
+            edit.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await InpaintAsync(r); };
+            var buttons = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
+            buttons.Add(refine, 0); buttons.Add(edit, 1); buttons.Add(seed, 2); buttons.Add(star, 3);
             var g = new VerticalStackLayout { Spacing = 8, Children = { new Border { Content = img, StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 } }, cap, buttons } };
             return new Border { Content = g, BackgroundColor = Ui.Panel, Stroke = Ui.Line, StrokeThickness = 1, Padding = 10, Margin = 6,
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 } };
@@ -1008,10 +1011,32 @@ public sealed partial class MainPage : ContentPage
                              + (S.RefineTurbo(sentNow, turbo) ? S.RefineTurboNote(p) : "") + ")");
     }
 
+    /// <summary>Inpaint-Seite für ein Ergebnis öffnen; Grundlage sind die Parameter, mit denen es entstand (sonst die aktuellen Einstellungen).</summary>
+    private async Task InpaintAsync(ResultItem item)
+    {
+        if (item.LocalPath == null || !File.Exists(item.LocalPath)) { _status.Text = "Die Bilddatei fehlt."; return; }
+        ReadUi();
+        JsonObject baseParams;
+        if (item.Sent is { } sent) baseParams = sent;
+        else
+        {
+            var s = S.CloneProfile();
+            s.UseInitImage = false; s.UseControlNet = false;
+            baseParams = s.BuildParams("", 1024, 1024, null);
+        }
+        try
+        {
+            await InpaintPage.ShowAsync(Navigation, item.LocalPath, baseParams,
+                async (p, count, what, done) => { if (await EnsureClientAsync()) await RunAsync(p, count, what, done); else throw new InvalidOperationException("Keine Verbindung zu SwarmUI."); },
+                () => (_progress.Progress, _status.Text ?? ""));
+        }
+        catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }
+    }
+
     // ------------------------------------------------------------------ Warteschlange
 
     /// <summary>Ein Auftrag: Parameter (Seed schon gewürfelt), Platzhalter-Kacheln in der Ergebnisliste.</summary>
-    private sealed record Job(JsonObject P, int Count, string What, long BaseSeed, List<ResultItem> Pending);
+    private sealed record Job(JsonObject P, int Count, string What, long BaseSeed, List<ResultItem> Pending, Action<IReadOnlyList<ResultItem>>? Done = null);
     /// <summary>Auftrag, dessen Verbindung abriss, nachdem er schon bei SwarmUI war. SwarmUI arbeitet ihn trotzdem zu Ende (getestet) –
     /// die Bilder werden aus der Historie nachgeholt (erkannt an Seed und Prompt). Erst wenn die Sitzung <see cref="Session"/> nichts
     /// mehr rechnet und trotzdem Bilder fehlen, wird der Rest neu eingereiht.</summary>
@@ -1023,11 +1048,11 @@ public sealed partial class MainPage : ContentPage
     private static string QueueFile => Path.Combine(FileSystem.AppDataDirectory, "queue.json");
 
     /// <summary>Auftrag einreihen – „Generieren“ bleibt bedienbar, die Aufträge laufen nacheinander.</summary>
-    private Task RunAsync(JsonObject p, int count, string what)
+    private Task RunAsync(JsonObject p, int count, string what, Action<IReadOnlyList<ResultItem>>? done = null)
     {
         // Zufallsseed selbst würfeln: so ist der Seed jedes Bildes bekannt (Nachbessern und Nachholen brauchen ihn)
         if ((p["seed"]?.GetValue<long>() ?? -1) < 0) p["seed"] = (long)Random.Shared.Next(1, int.MaxValue);
-        _queue.Add(new Job(p, count, what, p["seed"]!.GetValue<long>(), AddPlaceholders(count, "In der Warteschlange: " + what)));
+        _queue.Add(new Job(p, count, what, p["seed"]!.GetValue<long>(), AddPlaceholders(count, "In der Warteschlange: " + what), done));
         _resultList.ScrollTo(0, position: ScrollToPosition.Start, animate: false);
         if (_running != null) _status.Text = $"Eingereiht: {what}";
         _ = AskNotificationsAsync();
@@ -1118,7 +1143,7 @@ public sealed partial class MainPage : ContentPage
 
     private async Task ExecuteAsync(Job job)
     {
-        var (p, _, what, baseSeed, pending) = job;
+        var (p, _, what, baseSeed, pending, _) = job;
         var client = _client;
         if (client == null) { RequeueAndPause(job, "Keine Verbindung zu SwarmUI"); return; }
         var cts = _cts = new CancellationTokenSource();
@@ -1158,6 +1183,7 @@ public sealed partial class MainPage : ContentPage
             }
             foreach (var left in pending.Where(x => !x.Done)) _results.Remove(left);
             SaveIndex();
+            try { job.Done?.Invoke(pending.Where(x => x.Done).ToList()); } catch { }
             _status.Text = $"Fertig: {res.Count} Bild(er) in {sw.Elapsed.TotalSeconds:F0} s – auch in der SwarmUI-Historie." + Queued();
         }
         catch (Exception) when (cts.IsCancellationRequested)
@@ -1558,6 +1584,7 @@ public sealed partial class MainPage : ContentPage
         switch (action)
         {
             case ViewerAction.Refine: await RefineAsync(r); break;
+            case ViewerAction.Inpaint: await InpaintAsync(r); break;
             case ViewerAction.UseSeed: _seed.Text = r.Seed.ToString(); _status.Text = $"Seed {r.Seed} übernommen."; break;
             case ViewerAction.UseAsImage: await UseImageAsync(await File.ReadAllBytesAsync(r.LocalPath!)); _status.Text = "Ergebnis als eigenes Bild gesetzt."; break;
             case ViewerAction.ToggleStar: await ToggleStarAsync(r); break;
