@@ -10,6 +10,13 @@ namespace PoseStudio;
 
 public partial class App : Application
 {
+    private static System.Windows.Media.Imaging.BitmapSource LoadBmp(byte[] data)
+    {
+        var bi = new System.Windows.Media.Imaging.BitmapImage();
+        bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.StreamSource = new MemoryStream(data); bi.EndInit(); bi.Freeze();
+        return bi;
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -546,6 +553,92 @@ public partial class App : Application
                 catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); ok = false; }
                 sb.AppendLine(ok ? "ALLES OK" : "FEHLGESCHLAGEN");
                 File.WriteAllText(e.Args[1], sb.ToString());
+                Environment.Exit(0);
+            });
+            return;
+        }
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--inpaint-open")
+        {
+            // --inpaint-open <bild>: nur das Inpaint-Fenster öffnen (zum Ansehen, ohne Server)
+            Theme.Apply("Dunkel");
+            var iw = new Swarm.InpaintWindow(e.Args[1], new System.Text.Json.Nodes.JsonObject { ["prompt"] = "1girl" }, (_, _, _, done) => done(Array.Empty<Swarm.SwarmResultItem>()));
+            MainWindow = iw;
+            iw.Show();
+            return;
+        }
+
+        if (e.Args.Length >= 3 && e.Args[0] == "--inpaint-test")
+        {
+            // --inpaint-test <bild> <ausgabe.txt> [swarm-url] [modell]: Inpaint-Fenster bedienen (Maske, Rahmen, Parameter, Rückgängig);
+            // mit Adresse zusätzlich ein echter Durchlauf: Ergebnis in Originalgröße, außerhalb der Maske unverändert, innen verändert
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                var sb = new System.Text.StringBuilder();
+                try
+                {
+                    Theme.Apply("Dunkel");
+                    var baseP = new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["prompt"] = "1girl, rainbow hair, beach <segment:face> detailed face", ["negativeprompt"] = "worst quality, lowres",
+                        ["model"] = e.Args.Length >= 5 ? e.Args[4] : "Illustrious/JANKUTrainedNoobaiRouwei_v50.safetensors",
+                        ["steps"] = 20, ["cfgscale"] = 5, ["controlnetmodel"] = "x", ["refinerupscale"] = 2,
+                    };
+                    Swarm.InpaintWindow.EnqueueJob none = (_, _, _, done) => done(Array.Empty<Swarm.SwarmResultItem>());
+                    var w = new Swarm.InpaintWindow(e.Args[1], baseP, none);
+                    w.Show();
+                    await Task.Delay(800);
+                    sb.Append(w.SelfTest());
+                    // Segment-Block und ControlNet/Refiner fallen weg
+                    var job = w.BuildJob(out _)!.Value;
+                    bool clean = !job.P["prompt"]!.ToString().Contains("<segment") && !job.P.ContainsKey("controlnetmodel") && !job.P.ContainsKey("refinerupscale");
+                    sb.AppendLine($"Segment/ControlNet/Refiner entfernt: {clean}" + (clean ? "" : " FEHLER"));
+                    if (e.Args.Length >= 4)
+                    {
+                        var c = new Swarm.SwarmClient(e.Args[3]);
+                        await c.ConnectAsync();
+                        job.P["images"] = 1;
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        var res = await c.GenerateAsync(job.P, null, CancellationToken.None);
+                        var bytes = await c.DownloadAsync(res[0].Path);
+                        string outPng = Path.ChangeExtension(e.Args[2], ".png");
+                        File.WriteAllBytes(outPng, bytes);
+                        var a = Swarm.InpaintWindow.Gray(LoadBmp(File.ReadAllBytes(e.Args[1])));
+                        var bmpB = LoadBmp(bytes); var b = Swarm.InpaintWindow.Gray(bmpB);
+                        var src = LoadBmp(File.ReadAllBytes(e.Args[1]));
+                        var m = Swarm.InpaintWindow.Gray(w.RenderMask());
+                        bool same = bmpB.PixelWidth == src.PixelWidth && bmpB.PixelHeight == src.PixelHeight;
+                        sb.AppendLine($"Ergebnis {bmpB.PixelWidth}×{bmpB.PixelHeight} in {sw.Elapsed.TotalSeconds:F0} s" + (same ? "" : " FEHLER (Größe)"));
+                        if (same)
+                        {
+                            // Abstand zur Maske grob über die Maske selbst: innen = Maske > 200, außen = weit weg (Maske 0 und 80 px Rand)
+                            int W = src.PixelWidth, H = src.PixelHeight; double din = 0, dout = 0; int nin = 0, nout = 0;
+                            var box = Swarm.Inpaint.MaskBox(m, W, H)!.Value;
+                            for (int y = 0; y < H; y += 2) for (int x = 0; x < W; x += 2)
+                            {
+                                int i = y * W + x; double d = Math.Abs(a[i] - b[i]);
+                                if (m[i] > 200) { din += d; nin++; }
+                                else if (x < box.X - 80 || x > box.X + box.W + 80 || y < box.Y - 80 || y > box.Y + box.H + 80) { dout += d; nout++; }
+                            }
+                            double mi = din / Math.Max(1, nin), mo = dout / Math.Max(1, nout);
+                            sb.AppendLine($"Abweichung innen {mi:F1}, außen {mo:F2}" + (mo < 3 && mi > mo * 2 ? "" : " FEHLER"));
+                        }
+                    }
+                    w.Close();
+                    if (e.Args.Length >= 4)
+                    {
+                        // ganzer Weg über das SwarmUI-Fenster (Warteschlange, Ergebnisliste, Ergebnisse im Inpaint-Fenster)
+                        Swarm.SwarmWindow.OutputOverride = Path.Combine(Path.GetTempPath(), "posestudio-inpaint-test");
+                        var app = new AppSettings(); app.Swarm.Url = e.Args[3];
+                        var swarmWin = new Swarm.SwarmWindow(app.Swarm, new MainWindow()) { ShowActivated = false };
+                        swarmWin.Show();
+                        sb.AppendLine(await swarmWin.TestInpaintAsync(e.Args[1], baseP));
+                        swarmWin.Close();
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); }
+                File.WriteAllText(e.Args[2], sb.ToString());
                 Environment.Exit(0);
             });
             return;

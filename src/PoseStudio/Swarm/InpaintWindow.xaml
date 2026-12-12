@@ -1,0 +1,173 @@
+<Window x:Class="PoseStudio.Swarm.InpaintWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pose Studio – Bild bearbeiten" Width="1440" Height="900" MinWidth="980" MinHeight="620"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource WindowBg}" Icon="/Assets/PoseStudio.ico">
+    <Window.Resources>
+        <Style x:Key="Seg" TargetType="RadioButton">
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedText}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="7" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <TextBlock Text="{TemplateBinding Content}" VerticalAlignment="Center" FontSize="13" Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource WindowFg}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBg}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentSoftFg}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Height" Value="36" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Werkzeuge -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource BarBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="14,9">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <TextBlock Text="Bild bearbeiten" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,0" />
+                    <Border Background="{DynamicResource FieldBg}" CornerRadius="9" Padding="3" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ToolMask" Style="{StaticResource Seg}" GroupName="Tool" Content="● Maske" IsChecked="True" Checked="Tool_Checked"
+                                         ToolTip="Bereich übermalen, der neu gezeichnet werden soll" />
+                            <RadioButton x:Name="ToolColor" Style="{StaticResource Seg}" GroupName="Tool" Content="◐ Farbe" Checked="Tool_Checked"
+                                         ToolTip="Grobe Farbskizze malen – wird zusammen mit der Maske neu gezeichnet (Stärke 0,6–0,8 nehmen, bei 1 sind die Farben weg)" />
+                            <RadioButton x:Name="ToolErase" Style="{StaticResource Seg}" GroupName="Tool" Content="⌫ Radierer" Checked="Tool_Checked" />
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="ColorButton" Width="30" Height="30" MinHeight="0" Margin="8,0,0,0" Padding="0" Click="PickColor_Click" ToolTip="Farbe für die Skizze" IsEnabled="False">
+                        <Border x:Name="ColorSwatch" Width="20" Height="20" CornerRadius="5" Background="#E5484D" />
+                    </Button>
+                    <Rectangle Width="1" Height="26" Fill="{DynamicResource LineBrush}" Margin="12,0" />
+                    <TextBlock Text="Größe" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" Margin="0,0,8,0" />
+                    <Slider x:Name="SizeSlider" Width="120" Minimum="6" Maximum="400" Value="64" VerticalAlignment="Center" ValueChanged="Size_Changed" />
+                    <TextBlock x:Name="SizeText" Width="52" Margin="8,0,0,0" VerticalAlignment="Center" Text="64 px" />
+                    <TextBlock Text="Weich" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" Margin="6,0,8,0"
+                               ToolTip="Weicher Übergang zwischen neuem und altem Bild (Unschärfe der Maske)" />
+                    <Slider x:Name="BlurSlider" Width="90" Minimum="0" Maximum="48" Value="8" VerticalAlignment="Center" />
+                    <Rectangle Width="1" Height="26" Fill="{DynamicResource LineBrush}" Margin="12,0" />
+                    <Button Content="↶" Width="36" Height="32" FontSize="15" Click="Undo_Click" ToolTip="Rückgängig (Strg+Z)" />
+                    <Button Content="↷" Width="36" Height="32" FontSize="15" Click="Redo_Click" ToolTip="Wiederholen (Strg+Y)" />
+                    <Button Content="Leeren" Height="32" Click="Clear_Click" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <CheckBox x:Name="ShowMaskCheck" Content="Maske zeigen" IsChecked="True" VerticalAlignment="Center" Margin="0,0,12,0" Click="ShowMask_Click" />
+                    <Button Content="Einpassen" Height="32" Click="Fit_Click" />
+                    <Button Content="100 %" Height="32" Click="Actual_Click" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Bedienfeld rechts -->
+        <Border DockPanel.Dock="Right" Width="360" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="18,12" LastChildFill="True">
+                    <Button DockPanel.Dock="Left" Content="Schließen" Height="36" Padding="16,0" Click="Close_Click" />
+                    <Button x:Name="GoButton" Style="{StaticResource Primary}" Content="Neu zeichnen" Margin="8,0,0,0" Click="Go_Click" />
+                </DockPanel>
+                <Rectangle DockPanel.Dock="Bottom" Height="1" Fill="{DynamicResource LineBrush}" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="18,16,18,10">
+                        <TextBlock Text="Was soll hier entstehen?" FontWeight="SemiBold" FontSize="14" />
+                        <TextBox x:Name="PromptBox" Height="90" Margin="0,8,0,0" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                 ToolTip="Englische Tags wie beim Generieren, z. B. „wide brim straw hat“. Leer = Prompt des Bildes." />
+                        <CheckBox x:Name="PrependCheck" Content="Prompt des Bildes davor setzen (Stil, Charakter)" IsChecked="True" Margin="0,8,0,0" />
+
+                        <DockPanel Margin="0,18,0,0">
+                            <TextBlock x:Name="StrengthText" DockPanel.Dock="Right" Text="0,75" />
+                            <TextBlock Text="Stärke" />
+                        </DockPanel>
+                        <Slider x:Name="StrengthSlider" Minimum="0.1" Maximum="1" Value="0.75" SmallChange="0.05" LargeChange="0.1" Margin="0,6,0,0" ValueChanged="Slider_Changed" />
+                        <TextBlock Text="0,4–0,6 korrigiert, was da ist · 0,8–1 zeichnet neu" FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,4,0,0" />
+
+                        <DockPanel Margin="0,16,0,0">
+                            <TextBlock x:Name="ContextText" DockPanel.Dock="Right" Text="2,0×" />
+                            <TextBlock Text="Umgebung" />
+                        </DockPanel>
+                        <Slider x:Name="ContextSlider" Minimum="1.2" Maximum="4" Value="2" SmallChange="0.1" LargeChange="0.5" Margin="0,6,0,0" ValueChanged="Slider_Changed" />
+                        <TextBlock Text="So viel größer als die Maske sieht das Modell den Ausschnitt (gestrichelter Rahmen). Kleiner = mehr Details, größer = passt besser ins Bild."
+                                   FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
+                        <Grid Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="10" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Anzahl" />
+                                <ComboBox x:Name="CountCombo" Margin="0,6,0,0" SelectedIndex="1">
+                                    <ComboBoxItem Content="1" /><ComboBoxItem Content="2" /><ComboBoxItem Content="3" /><ComboBoxItem Content="4" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Seed (-1 = zufällig)" />
+                                <TextBox x:Name="SeedBox" Text="-1" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Expander Header="Mehr (Steps, CFG – sonst wie beim Bild)" Margin="0,16,0,0">
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="10" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Steps (0 = wie Bild)" />
+                                    <TextBox x:Name="StepsBox" Text="0" Margin="0,6,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="CFG (0 = wie Bild)" />
+                                    <TextBox x:Name="CfgBox" Text="0" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Expander>
+
+                        <TextBlock Text="Ergebnisse dieser Bearbeitung · Klick = darauf weiterarbeiten" FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,22,0,6" TextWrapping="Wrap" />
+                        <ItemsControl x:Name="ResultStrip">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Margin="0,0,8,8" Padding="2" Click="Result_Click" Tag="{Binding}" ToolTip="Auf diesem Ergebnis weiterarbeiten">
+                                        <Image Source="{Binding Thumb}" Height="96" Stretch="Uniform" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="StatusText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedText}" FontSize="12" />
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Bild -->
+        <Grid Background="{DynamicResource ViewportBg}">
+            <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" PreviewMouseWheel="Scroller_MouseWheel">
+                <Grid x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid.LayoutTransform><ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1" /></Grid.LayoutTransform>
+                    <Image x:Name="BaseImage" Stretch="Fill" />
+                    <InkCanvas x:Name="Ink" Background="Transparent" Cursor="Cross" MouseMove="Ink_MouseMove" MouseLeave="Ink_MouseLeave" />
+                    <Canvas IsHitTestVisible="False">
+                        <Rectangle x:Name="ContextRect" Stroke="White" StrokeDashArray="6 4" Visibility="Collapsed" />
+                        <Ellipse x:Name="BrushRing" Stroke="White" Visibility="Collapsed" />
+                    </Canvas>
+                </Grid>
+            </ScrollViewer>
+            <TextBlock HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,0,10" FontSize="12" Foreground="{DynamicResource MutedText}"
+                       Text="Linke Maustaste malt · Strg + Mausrad zoomt · Mausrad bzw. Umschalt + Mausrad verschiebt · Strg+Z / Strg+Y" />
+        </Grid>
+    </DockPanel>
+</Window>

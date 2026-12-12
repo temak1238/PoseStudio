@@ -2297,7 +2297,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         BodyHexBox.Text = ToHex(c);
     }
 
-    private static Color? PickColor(Color initial)
+    internal static Color? PickColor(Color initial)
     {
         using var dlg = new System.Windows.Forms.ColorDialog
         {

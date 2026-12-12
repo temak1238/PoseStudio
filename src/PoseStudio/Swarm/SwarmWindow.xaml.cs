@@ -636,14 +636,14 @@ public partial class SwarmWindow : Window
 
     // ------------------------------------------------------------------ Warteschlange (wie in der Tablet-App)
 
-    private sealed record QueuedJob(JsonObject P, int Count, string What);
+    private sealed record QueuedJob(JsonObject P, int Count, string What, Action<IReadOnlyList<SwarmResultItem>>? Done = null);
     private readonly List<QueuedJob> _queue = new();
     private bool _running;
 
     /// <summary>Auftrag einreihen; die Parameter (Szene, Einstellungen) sind zu diesem Zeitpunkt festgehalten.</summary>
-    private void Enqueue(JsonObject p, int count, string what)
+    private void Enqueue(JsonObject p, int count, string what, Action<IReadOnlyList<SwarmResultItem>>? done = null)
     {
-        _queue.Add(new QueuedJob(p, count, what));
+        _queue.Add(new QueuedJob(p, count, what, done));
         if (_running) StatusText.Text = $"Eingereiht ({_queue.Count} wartend): {what}";
         UpdateQueueUi();
         if (!_running) _ = PumpAsync();
@@ -660,7 +660,8 @@ public partial class SwarmWindow : Window
                 var job = _queue[0];
                 _queue.RemoveAt(0);
                 UpdateQueueUi();
-                await RunAsync(job.P, job.Count, job.What);
+                var finished = await RunAsync(job.P, job.Count, job.What);
+                try { job.Done?.Invoke(finished); } catch { }
             }
         }
         finally { _running = false; UpdateQueueUi(); }
@@ -814,6 +815,41 @@ public partial class SwarmWindow : Window
         finally { _s.UseControlNet = cn; _s.ControlFromImage = fromImg; _s.UseInitImage = init; _s.ImageControlKind = kind; _s.ControlModel = model; _cnImagePath = null; _cnScene = false; }
     }
 
+    /// <summary>Testmodus: Inpaint über die echte Warteschlange – Ergebnis kommt im Fenster und in der Ergebnisliste an.</summary>
+    internal async Task<string> TestInpaintAsync(string imagePath, JsonObject baseParams)
+    {
+        if (_client == null) await ConnectAsync();
+        var tcs = new TaskCompletionSource<IReadOnlyList<SwarmResultItem>>();
+        var w = new InpaintWindow(imagePath, baseParams, (p, count, what, done) => Enqueue(p, count, what, items => { done(items); tcs.TrySetResult(items); })) { Owner = this };
+        w.Show();
+        await Task.Delay(500);
+        var job = w.TestStroke();
+        w.TestGo();
+        var items = await Task.WhenAny(tcs.Task, Task.Delay(300000)) == tcs.Task ? tcs.Task.Result : Array.Empty<SwarmResultItem>();
+        int inList = _results.Count(r => items.Contains(r) && r.Caption.StartsWith("Inpaint"));
+        string strip = w.TestStripCount().ToString();
+        w.Close();
+        bool ok = items.Count == 2 && inList == 2 && strip == "2" && items.All(i => i.LocalPath != null && File.Exists(i.LocalPath));
+        return $"Warteschlange: {items.Count} Ergebnis(se), in der Liste {inList}, im Fenster {strip}, Unterschrift „{items.FirstOrDefault()?.Caption}“" + (ok ? "" : " FEHLER");
+    }
+
+    /// <summary>Ergebnis im Inpaint-Fenster bearbeiten (Bereich übermalen und neu zeichnen lassen).</summary>
+    private void Inpaint_Click(object sender, RoutedEventArgs e)
+    {
+        if (((Button)sender).Tag is not SwarmResultItem { LocalPath: { } path } item || !File.Exists(path)) return;
+        ReadUi();
+        JsonObject baseParams;
+        try { baseParams = item.Sent ?? BuildGenerateParams().P; }
+        catch (Exception ex) { StatusText.Text = "Vorbereiten fehlgeschlagen: " + ex.Message; return; }
+        var w = new InpaintWindow(path, baseParams, async (p, count, what, done) =>
+        {
+            if (_client == null) await ConnectAsync();
+            if (_client == null) { done(Array.Empty<SwarmResultItem>()); return; }
+            Enqueue(p, count, what, done);
+        }) { Owner = this };
+        w.Show();
+    }
+
     private async void Refine_Click(object sender, RoutedEventArgs e)
     {
         if (((Button)sender).Tag is not SwarmResultItem { Sent: { } sent } item) return;
@@ -827,8 +863,9 @@ public partial class SwarmWindow : Window
                       + (_s.RefineTurbo(sent, turbo) ? _s.RefineTurboNote(p) : "") + ")");
     }
 
-    private async Task RunAsync(JsonObject p, int count, string what)
+    private async Task<IReadOnlyList<SwarmResultItem>> RunAsync(JsonObject p, int count, string what)
     {
+        var finished = new List<SwarmResultItem>();
         // Zufallsseed selbst würfeln: so ist der Seed jedes Bildes bekannt (Nachbessern braucht ihn)
         if ((p["seed"]?.GetValue<long>() ?? -1) < 0) p["seed"] = (long)Random.Shared.Next(1, int.MaxValue);
         long baseSeed = p["seed"]!.GetValue<long>();
@@ -869,6 +906,7 @@ public partial class SwarmWindow : Window
                 item.ServerPath = res[i].Path;
                 item.Done = true;
                 SaveResult(item);
+                finished.Add(item);
             }
             foreach (var left in pending.Where(x => !x.Done)) _results.Remove(left);
             SaveResultIndex();
@@ -888,6 +926,7 @@ public partial class SwarmWindow : Window
         {
             Progress.Value = 0;
         }
+        return finished;
     }
 
     private async void Cancel_Click(object sender, RoutedEventArgs e)

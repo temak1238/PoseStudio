@@ -1,4 +1,4 @@
-<Window x:Class="PoseStudio.Swarm.SwarmWindow"
+﻿<Window x:Class="PoseStudio.Swarm.SwarmWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Pose Studio – SwarmUI" Width="1500" Height="950" MinWidth="900" MinHeight="600"
@@ -364,6 +364,7 @@
                                     <TextBlock Text="{Binding Caption}" Foreground="{DynamicResource StatusText}" TextWrapping="Wrap" Margin="0,3" />
                                     <WrapPanel IsEnabled="{Binding Done}">
                                         <Button Content="Nachbessern" Margin="0,0,4,2" Click="Refine_Click" Tag="{Binding}" ToolTip="Gleiches Bild mit Refiner und Hochskalierung" />
+                                        <Button Content="✎ Bearbeiten" Margin="0,0,4,2" Click="Inpaint_Click" Tag="{Binding}" ToolTip="Bereich übermalen und neu zeichnen lassen (Inpaint)" />
                                         <Button Content="Seed übernehmen" Margin="0,0,4,2" Click="UseSeed_Click" Tag="{Binding}" />
                                         <Button Content="{Binding StarText}" IsEnabled="{Binding CanStar}" Margin="0,0,4,2" Click="Star_Click" Tag="{Binding}" Foreground="{DynamicResource GoldText}" ToolTip="Stern in SwarmUI setzen/entfernen – SwarmUI legt das Bild dann zusätzlich unter „Starred“ ab" />
                                         <Button Content="Als Referenzbild" Margin="0,0,4,2" Click="UseAsReference_Click" Tag="{Binding}" ToolTip="Im Hauptfenster als Referenzfoto der aktiven Figur einblenden" />
