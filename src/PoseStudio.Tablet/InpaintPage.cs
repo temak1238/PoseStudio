@@ -11,17 +11,28 @@ public sealed class InpaintPage : ContentPage
 {
     /// <summary>Auftrag einreihen; <c>done</c> bekommt die fertigen Ergebnisse.</summary>
     public delegate Task EnqueueJob(JsonObject p, int count, string what, Action<IReadOnlyList<ResultItem>> done);
+    /// <summary>Gewähltes Modell: Id ("" = wie das Bild), Anzeigename, VAE der neuen Familie (null = gleiche Familie).</summary>
+    public sealed record ModelPick(string Id, string Label, string? FamilyVae);
+    /// <summary>Modell wählen lassen; bekommt das Modell des Bildes, null = abgebrochen.</summary>
+    public delegate Task<ModelPick?> PickModel(string imageModel);
 
     private readonly JsonObject _baseParams;
     private readonly EnqueueJob _enqueue;
     private readonly Func<(double Progress, string Status)> _state;
     private readonly InpaintCanvas _canvas = new();
-    private readonly Button _undo, _redo, _go, _toolMask, _toolColor, _toolErase;
+    private readonly Button _undo, _redo, _go, _toolMask, _toolColor, _toolErase, _toolPan, _modelButton;
+    private readonly PickModel? _pickModel;
+    private ModelPick _model = new("", "", null);
+    private readonly Label _modelNote = new() { TextColor = Ui.Muted, FontSize = 12, IsVisible = false, LineBreakMode = LineBreakMode.WordWrap };
+    private readonly Label _hint = new() { TextColor = Colors.White, FontSize = 12, BackgroundColor = Color.FromRgba(0, 0, 0, 0.45), Padding = new Thickness(10, 4),
+        HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, Margin = 8, InputTransparent = true };
+    private readonly List<Button> _variantButtons = new();
+    private int _variants = 1;
+    private View _variantRow = null!, _modelRow = null!;
     private readonly Slider _size = new() { Minimum = 8, Maximum = 400 }, _strength = new() { Minimum = 0.1, Maximum = 1 }, _context = new() { Minimum = 1.2, Maximum = 4 };
     private readonly Label _sizeText = Value(), _strengthText = Value(), _contextText = Value();
     private readonly Editor _prompt = new() { Placeholder = "z. B. hand holding a red apple, detailed fingers", AutoSize = EditorAutoSizeOption.TextChanges, MinimumHeightRequest = 70, FontSize = 15, TextColor = Ui.Text, PlaceholderColor = Ui.Muted, BackgroundColor = Ui.PanelLight };
     private readonly CheckBox _prepend = new() { Color = Ui.Accent };
-    private readonly Picker _count = new() { ItemsSource = new[] { "1", "2", "3", "4" }, TextColor = Ui.Text, BackgroundColor = Ui.PanelLight };
     private readonly Entry _seed = Field("-1 = zufällig"), _steps = Field("0 = wie Bild"), _cfg = Field("0 = wie Bild");
     private readonly HorizontalStackLayout _swatches = new() { Spacing = 8 };
     private readonly Label _status = new() { TextColor = Ui.Muted, FontSize = 13, LineBreakMode = LineBreakMode.WordWrap };
@@ -40,9 +51,10 @@ public sealed class InpaintPage : ContentPage
 
     private static readonly string[] SwatchColors = { "#E53935", "#FB8C00", "#FDD835", "#43A047", "#1E88E5", "#8E24AA", "#F48FB1", "#8D6E63", "#FFFFFF", "#212121" };
 
-    private InpaintPage(string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state)
+    private InpaintPage(string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state, PickModel? pickModel, string? note)
     {
         _baseParams = baseParams;
+        _pickModel = pickModel;
         _enqueue = enqueue;
         _state = state;
         BackgroundColor = Ui.Page;
@@ -67,13 +79,14 @@ public sealed class InpaintPage : ContentPage
         _toolMask = Segment("● Maske", InpaintCanvas.Tool.Mask);
         _toolColor = Segment("◐ Farbe", InpaintCanvas.Tool.Color);
         _toolErase = Segment("⌫ Radierer", InpaintCanvas.Tool.Erase);
+        _toolPan = Segment("✋ Hand", InpaintCanvas.Tool.Pan);
         _toolRow = new Border
         {
             BackgroundColor = Ui.PanelLight, StrokeThickness = 0, Padding = 3, StrokeShape = new RoundRectangle { CornerRadius = 12 },
-            Content = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 3, Children = { _toolMask } },
+            Content = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 3, Children = { _toolMask } },
         };
         var segGrid = (Grid)((Border)_toolRow).Content!;
-        segGrid.Add(_toolColor, 1); segGrid.Add(_toolErase, 2);
+        segGrid.Add(_toolColor, 1); segGrid.Add(_toolErase, 2); segGrid.Add(_toolPan, 3);
         foreach (var hex in SwatchColors)
         {
             var c = Color.FromArgb(hex);
@@ -101,10 +114,31 @@ public sealed class InpaintPage : ContentPage
         _context.ValueChanged += (_, _) => { _contextText.Text = De(_context.Value, "0.0") + "×"; _canvas.Context = _context.Value; _canvas.Invalidate(); };
         _contextRow = new VerticalStackLayout { Spacing = 0, Children = { SliderRow("Umgebung", _context, _contextText),
             new Label { Text = "So viel vom Bild drumherum sieht das Modell (gestrichelter Rahmen)", TextColor = Ui.Muted, FontSize = 12 } } };
-        _count.SelectedIndex = Math.Clamp(Preferences.Get("ip_anzahl", 2) - 1, 0, 3);
+        // Varianten: eigene Anzahl nur für den Bearbeiter (unabhängig von der normalen Generierung), Standard 1
+        _variants = Math.Clamp(Preferences.Get("ip_varianten", 1), 1, 4);
+        var varGrid = new Grid { ColumnSpacing = 3 };
+        for (int i = 1; i <= 4; i++)
+        {
+            int n = i;
+            varGrid.ColumnDefinitions.Add(new(GridLength.Star));
+            var b = new Button { Text = n == 1 ? "1 Bild" : $"{n}", FontSize = 14, CornerRadius = 9, HeightRequest = 38, Padding = new Thickness(4, 0), BorderWidth = 0 };
+            b.Clicked += (_, _) => { _variants = n; Preferences.Set("ip_varianten", n); ShowVariants(); };
+            _variantButtons.Add(b);
+            varGrid.Add(b, i - 1);
+        }
+        _variantRow = Labeled("Varianten (mehrere Versionen auf einmal)", new Border { BackgroundColor = Ui.PanelLight, StrokeThickness = 0, Padding = 3,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 }, Content = varGrid });
+        ShowVariants();
+
+        // Modell: wie das Bild oder ein anderes (z. B. realistisch für Fotos)
+        _modelButton = new Button { BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, HeightRequest = 42, FontSize = 14, Padding = new Thickness(12, 0),
+            LineBreakMode = LineBreakMode.TailTruncation };
+        _modelButton.Clicked += async (_, _) => await ChooseModelAsync();
+        _modelRow = Labeled("Modell", new VerticalStackLayout { Spacing = 4, Children = { _modelButton, _modelNote } });
+        _modelRow.IsVisible = pickModel != null;
+        ShowModel();
         _moreToggle = new Button { BackgroundColor = Colors.Transparent, TextColor = Ui.Muted, FontSize = 14, HeightRequest = 40, Padding = new Thickness(0), HorizontalOptions = LayoutOptions.Start };
         _moreToggle.Clicked += (_, _) => { _more.IsVisible = !_more.IsVisible; ShowMoreText(); };
-        _more.Add(Labeled("Anzahl", _count));
         _more.Add(Labeled("Seed", _seed));
         _more.Add(new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star) }, ColumnSpacing = 10, Children = { Labeled("Steps", _steps) } });
         var stepsGrid = (Grid)_more.Children[^1];
@@ -119,7 +153,7 @@ public sealed class InpaintPage : ContentPage
         _contextText.Text = De(_context.Value, "0.0") + "×";
         SetTool(InpaintCanvas.Tool.Mask);
         UpdateButtons();
-        _status.Text = "Bereich übermalen, der neu entstehen soll, dann „Neu zeichnen“.";
+        _status.Text = "Bereich übermalen, der neu entstehen soll, dann „Neu zeichnen“." + (string.IsNullOrWhiteSpace(note) ? "" : "\n" + note);
 
         var page = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) } };
         page.Add(bar, 0, 0);
@@ -161,13 +195,44 @@ public sealed class InpaintPage : ContentPage
     private void SetTool(InpaintCanvas.Tool t)
     {
         _canvas.Mode = t;
-        foreach (var (b, tool) in new[] { (_toolMask, InpaintCanvas.Tool.Mask), (_toolColor, InpaintCanvas.Tool.Color), (_toolErase, InpaintCanvas.Tool.Erase) })
+        foreach (var (b, tool) in new[] { (_toolMask, InpaintCanvas.Tool.Mask), (_toolColor, InpaintCanvas.Tool.Color), (_toolErase, InpaintCanvas.Tool.Erase), (_toolPan, InpaintCanvas.Tool.Pan) })
         {
             b.BackgroundColor = tool == t ? Ui.AccentSoft : Colors.Transparent;
             b.TextColor = tool == t ? Ui.AccentText : Ui.Muted;
         }
         _swatches.IsVisible = t == InpaintCanvas.Tool.Color;
         ShowSwatches();
+        _hint.Text = t == InpaintCanvas.Tool.Pan ? "Ein Finger verschiebt · zwei Finger zoomen" : "Ein Finger malt · zwei Finger zoomen und verschieben";
+    }
+
+    private void ShowVariants()
+    {
+        for (int i = 0; i < _variantButtons.Count; i++)
+        {
+            bool sel = i + 1 == _variants;
+            _variantButtons[i].BackgroundColor = sel ? Ui.AccentSoft : Colors.Transparent;
+            _variantButtons[i].TextColor = sel ? Ui.AccentText : Ui.Muted;
+        }
+    }
+
+    private string ImageModel => _baseParams["model"]?.ToString() ?? "";
+
+    private void ShowModel()
+    {
+        string img = ImageModel == "" ? "Standardmodell" : System.IO.Path.GetFileName(ImageModel);
+        _modelButton.Text = _model.Id == "" ? $"Wie das Bild · {img}  ▾" : $"{_model.Label}  ▾";
+        _modelNote.Text = _model.FamilyVae != null ? "Andere Modellfamilie: LoRAs des Bildes fallen weg, passende VAE wird genommen." : "";
+        _modelNote.IsVisible = _model.FamilyVae != null;
+    }
+
+    private async Task ChooseModelAsync()
+    {
+        if (_pickModel == null) return;
+        try
+        {
+            if (await _pickModel(ImageModel) is { } m) { _model = m; ShowModel(); }
+        }
+        catch (Exception ex) { _status.Text = "Modellwahl: " + ex.Message; }
     }
 
     private void ShowSwatches()
@@ -181,7 +246,7 @@ public sealed class InpaintPage : ContentPage
     }
 
     private void ShowMoreText() =>
-        _moreToggle.Text = (_more.IsVisible ? "▾ " : "▸ ") + (_landscape == true ? "Mehr (Anzahl, Seed, Steps)" : "Mehr (Umgebung, Anzahl, Seed)");
+        _moreToggle.Text = (_more.IsVisible ? "▾ " : "▸ ") + (_landscape == true ? "Mehr (Seed, Steps, CFG)" : "Mehr (Umgebung, Seed, Steps)");
 
     private void UpdateButtons()
     {
@@ -203,7 +268,7 @@ public sealed class InpaintPage : ContentPage
 
     private void ApplyLayout(bool land)
     {
-        foreach (var v in new View[] { _canvas, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _moreToggle, _more, _resultsHead, _status, _progress })
+        foreach (var v in new View[] { _canvas, _hint, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _variantRow, _modelRow, _moreToggle, _more, _resultsHead, _status, _progress })
             Detach(v);
         Detach(_resultsScroll);
         foreach (var v in _more.Children.OfType<View>().Where(v => v == _prependRow || v == _contextRow).ToList()) _more.Remove(v);
@@ -216,8 +281,7 @@ public sealed class InpaintPage : ContentPage
             HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start, Margin = 8 };
         fit.Clicked += (_, _) => _canvas.ResetView();
         stage.Add(fit);
-        stage.Add(new Label { Text = "Ein Finger malt · zwei Finger zoomen und verschieben", TextColor = Colors.White, FontSize = 12, BackgroundColor = Color.FromRgba(0, 0, 0, 0.45),
-            Padding = new Thickness(10, 4), HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, Margin = 8, InputTransparent = true });
+        stage.Add(_hint);
 
         var sizeAndClear = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 10 };
         sizeAndClear.Add(_sizeRow, 0); sizeAndClear.Add(_clear, 1);
@@ -231,7 +295,7 @@ public sealed class InpaintPage : ContentPage
             panel.Add(_toolRow); panel.Add(_swatches); panel.Add(sizeAndClear);
             panel.Add(new BoxView { HeightRequest = 1, Color = Ui.Line });
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
-            panel.Add(_prependRow); panel.Add(_strengthRow); panel.Add(_contextRow);
+            panel.Add(_prependRow); panel.Add(_strengthRow); panel.Add(_contextRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
             panel.Add(_progress); panel.Add(_status);
             panel.Add(_resultsHead); panel.Add(_resultsScroll);
@@ -251,7 +315,7 @@ public sealed class InpaintPage : ContentPage
             _more.Insert(0, _prependRow);
             var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 10) };
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
-            panel.Add(_strengthRow);
+            panel.Add(_strengthRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
             panel.Add(_progress); panel.Add(_status);
             panel.Add(_resultsHead); panel.Add(_resultsScroll);
@@ -275,13 +339,15 @@ public sealed class InpaintPage : ContentPage
             Strength = Math.Round(_strength.Value, 2),
             Context = Math.Round(_context.Value, 1),
             Blur = 8,
-            Count = _count.SelectedIndex + 1,
+            Count = _variants,
             Seed = long.TryParse((_seed.Text ?? "").Trim(), out var sd) ? sd : -1,
             Steps = int.TryParse((_steps.Text ?? "").Trim(), out var st) ? st : 0,
             Cfg = Ui.PD(_cfg.Text, 0),
+            Model = _model.Id,
+            FamilyVae = _model.Id == "" ? null : _model.FamilyVae,
         };
         Preferences.Set("ip_davor", o.PrependImagePrompt); Preferences.Set("ip_staerke", _strength.Value);
-        Preferences.Set("ip_umgebung", _context.Value); Preferences.Set("ip_anzahl", o.Count);
+        Preferences.Set("ip_umgebung", _context.Value);
         _go.IsEnabled = false;
         try
         {
@@ -290,7 +356,7 @@ public sealed class InpaintPage : ContentPage
             var (img, mask) = await Task.Run(() => (_canvas.InitImage(), _canvas.MaskPng()));
             var p = Inpaint.Build(_baseParams, Ui.DataUrl(img), Ui.DataUrl(mask), w, h, box, o);
             _pending += o.Count;
-            await _enqueue(p, o.Count, Inpaint.Caption(o), OnResults);
+            await _enqueue(p, o.Count, Inpaint.Caption(o) + (_model.Id != "" ? ", Modell " + _model.Label : ""), OnResults);
             _status.Text = $"Eingereiht ({o.Count} Bild{(o.Count > 1 ? "er" : "")}). Ergebnisse erscheinen hier und in der Liste.";
             StartTimer();
         }
@@ -359,10 +425,12 @@ public sealed class InpaintPage : ContentPage
 
     protected override bool OnBackButtonPressed() { _ = CloseAsync(); return true; }
 
-    /// <summary>Seite für ein Ergebnis öffnen. <paramref name="baseParams"/>: Parameter, mit denen das Bild entstand.</summary>
-    public static async Task ShowAsync(INavigation nav, string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state)
+    /// <summary>Seite für ein Bild öffnen. <paramref name="baseParams"/>: Parameter, mit denen das Bild entstand (fremde Bilder:
+    /// aktuelle Einstellungen plus Metadaten des Bildes). <paramref name="note"/>: Zusatzhinweis im Status.</summary>
+    public static async Task ShowAsync(INavigation nav, string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state,
+                                       PickModel? pickModel = null, string? note = null)
     {
-        var p = new InpaintPage(imagePath, baseParams, enqueue, state);
+        var p = new InpaintPage(imagePath, baseParams, enqueue, state, pickModel, note);
         await nav.PushModalAsync(p);
         await p._closed.Task;
     }

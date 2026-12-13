@@ -26,13 +26,21 @@ public static class Inpaint
         /// <summary>0 = wie beim Bild.</summary>
         public int Steps { get; set; }
         public double Cfg { get; set; }
+        /// <summary>Anderes Modell als beim Bild ("" = wie das Bild).</summary>
+        public string Model { get; set; } = "";
+        /// <summary>Nur bei einem Modell aus einer anderen Familie: deren VAE ("None" = im Modell enthalten). LoRAs des Bildes
+        /// passen dann nicht mehr und fallen weg. null = Familie gleich, nichts tauschen.</summary>
+        public string? FamilyVae { get; set; }
     }
+
+    /// <summary>Höchster Wert, den SwarmUI für <c>maskshrinkgrow</c> annimmt.</summary>
+    public const int MaxGrow = 512;
 
     /// <summary>Rand um die Maske in Pixeln, damit der Ausschnitt etwa <paramref name="context"/>-mal so groß ist wie die Maske.</summary>
     public static int ContextGrow(int boxWidth, int boxHeight, double context)
     {
         double side = Math.Max(boxWidth, boxHeight);
-        return Math.Clamp((int)Math.Round(side * Math.Max(0, context - 1) / 2), 16, 2048);
+        return Math.Clamp((int)Math.Round(side * Math.Max(0, context - 1) / 2), 16, MaxGrow);
     }
 
     /// <summary>Begrenzungsrechteck der gemalten Maske (Graustufen, ein Byte je Pixel, &gt; 8 = gemalt). Null, wenn nichts gemalt ist.</summary>
@@ -62,6 +70,7 @@ public static class Inpaint
         var p = (JsonObject)baseParams.DeepClone();
         foreach (var key in p.Select(kv => kv.Key).Where(k => DropPrefixes.Any(k.StartsWith)).ToList()) p.Remove(key);
         string basePrompt = StripSegments(p["prompt"]?.ToString() ?? "");
+        if (o.FamilyVae != null) basePrompt = StripLoraTags(basePrompt);
         string own = o.Prompt.Trim();
         p["prompt"] = own == "" ? basePrompt : o.PrependImagePrompt && basePrompt != "" ? basePrompt.TrimEnd(' ', ',') + ", " + own : own;
         p["images"] = Math.Clamp(o.Count, 1, 16);
@@ -77,7 +86,39 @@ public static class Inpaint
         p["maskshrinkgrow"] = ContextGrow(maskBox.W, maskBox.H, o.Context);
         if (o.Steps > 0) p["steps"] = o.Steps;
         if (o.Cfg > 0) p["cfgscale"] = o.Cfg;
+        if (o.Model.Trim() != "") p["model"] = o.Model.Trim();
+        if (o.FamilyVae != null)
+        {
+            foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("lora")).ToList()) p.Remove(key);
+            if (o.FamilyVae.Trim() is var vae && vae != "" && !vae.Equals("Automatic", StringComparison.OrdinalIgnoreCase)) p["vae"] = vae; else p.Remove("vae");
+        }
         return p;
+    }
+
+    private static readonly string[] FromImage = { "prompt", "negativeprompt", "model", "loras", "loraweights", "lorasectionconfinement", "steps", "cfgscale", "sampler", "scheduler", "vae" };
+
+    /// <summary>Grundlage für ein fremdes Bild: die aktuellen Einstellungen (<paramref name="profile"/>), aber ohne deren Prompt –
+    /// der gehört zu einem anderen Bild. Was die Metadaten des Bildes (<see cref="ImageMeta"/>) hergeben, ersetzt die Einstellungen;
+    /// bringt das Bild ein Modell mit, fallen die LoRAs der Einstellungen weg.</summary>
+    public static JsonObject ForeignBase(JsonObject profile, JsonObject? imageParams)
+    {
+        var p = (JsonObject)profile.DeepClone();
+        p["prompt"] = "";
+        if (imageParams == null) return p;
+        if (imageParams.ContainsKey("model"))
+            foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("lora")).ToList()) p.Remove(key);
+        foreach (var key in FromImage)
+            if (imageParams[key] is { } v) p[key] = v.DeepClone();
+        return p;
+    }
+
+    /// <summary>&lt;lora:…&gt;-Angaben aus dem Prompt entfernen (beim Wechsel in eine andere Modellfamilie).</summary>
+    public static string StripLoraTags(string prompt)
+    {
+        string s = Regex.Replace(prompt, @"<lora:[^>]*>", "", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"[ \t]+", " ");
+        s = Regex.Replace(s, @"\s*,(\s*,)*\s*", ", ");
+        return s.Trim(' ', ',');
     }
 
     /// <summary>Refiner-Blöcke &lt;segment:…&gt; aus dem Prompt entfernen (gelten beim Inpaint nicht).</summary>

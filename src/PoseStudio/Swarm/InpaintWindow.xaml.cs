@@ -31,12 +31,36 @@ public partial class InpaintWindow : Window
     private BitmapSource _image = null!;
     private Color _sketchColor = Color.FromRgb(0xE5, 0x48, 0x4D);
     private bool _ready;
+    private readonly List<string> _modelIds = new() { "" };
+    private readonly Func<string, string, string?>? _familyVae;
+    /// <summary>Zuletzt gewählte Anzahl Varianten (gilt für die Sitzung, unabhängig von der normalen Generierung).</summary>
+    private static int s_variants = 1;
+    // Verschieben (Hand, Leertaste, mittlere Maustaste)
+    private bool _spaceDown, _panning;
+    private Point _panStart;
+    private double _panH, _panV;
 
-    public InpaintWindow(string imagePath, JsonObject baseParams, EnqueueJob enqueue)
+    /// <param name="models">Modelle von SwarmUI für die Modellwahl (leer: nur „wie das Bild“).</param>
+    /// <param name="familyVae">(Modell des Bildes, neues Modell) → VAE der neuen Familie, null = gleiche Familie.</param>
+    /// <param name="note">Hinweis oben im Bedienfeld (z. B. was aus einem fremden Bild übernommen wurde).</param>
+    public InpaintWindow(string imagePath, JsonObject baseParams, EnqueueJob enqueue, IReadOnlyList<SwarmModel>? models = null,
+                         Func<string, string, string?>? familyVae = null, string? note = null)
     {
         InitializeComponent();
         _baseParams = baseParams;
         _enqueue = enqueue;
+        _familyVae = familyVae;
+        string imgModel = ImageModel == "" ? "Standardmodell" : Path.GetFileName(ImageModel);
+        ModelCombo.Items.Add($"Wie das Bild · {imgModel}");
+        foreach (var m in (models ?? Array.Empty<SwarmModel>()).OrderBy(m => m.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            _modelIds.Add(m.Id);
+            ModelCombo.Items.Add(m.Id + (m.Family != "" ? $"  ({SwarmModel.FamilyLabel(m.Family)})" : ""));
+        }
+        ModelCombo.SelectedIndex = 0;
+        ModelCombo.IsEnabled = _modelIds.Count > 1;
+        (s_variants switch { 2 => Var2, 3 => Var3, 4 => Var4, _ => Var1 }).IsChecked = true;
+        if (!string.IsNullOrWhiteSpace(note)) { SourceNote.Text = note; SourceNote.Visibility = Visibility.Visible; }
         ResultStrip.ItemsSource = _strip;
         Ink.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(Snapshot);
         Ink.StrokeCollected += (_, _) => UpdateContextRect();
@@ -48,7 +72,25 @@ public partial class InpaintWindow : Window
         {
             if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Z) { Undo(); e.Handled = true; }
             else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Y) { Redo(); e.Handled = true; }
+            else if (e.Key == Key.Space && Keyboard.FocusedElement is not TextBox)
+            {
+                if (!_spaceDown) { _spaceDown = true; SetTool(); }
+                e.Handled = true;
+            }
         };
+        PreviewKeyUp += (_, e) => { if (e.Key == Key.Space && _spaceDown) { _spaceDown = false; SetTool(); } };
+        Deactivated += (_, _) => { if (_spaceDown) { _spaceDown = false; SetTool(); } };
+    }
+
+    private string ImageModel => _baseParams["model"]?.ToString() ?? "";
+    private string ChosenModel => ModelCombo.SelectedIndex > 0 ? _modelIds[ModelCombo.SelectedIndex] : "";
+    private string? ChosenFamilyVae => ChosenModel == "" ? null : _familyVae?.Invoke(ImageModel, ChosenModel);
+    private int Variants => Var4.IsChecked == true ? 4 : Var3.IsChecked == true ? 3 : Var2.IsChecked == true ? 2 : 1;
+
+    private void Model_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (ModelNote == null) return;
+        ModelNote.Visibility = ChosenFamilyVae != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Bild laden (Maske bleibt, damit man auf einem Ergebnis gleich weitermachen kann).</summary>
@@ -81,6 +123,15 @@ public partial class InpaintWindow : Window
         double size = Math.Round(SizeSlider.Value);
         SizeText.Text = $"{size:0} px";
         ColorButton.IsEnabled = ToolColor.IsChecked == true;
+        Ink.UseCustomCursor = true;
+        if (ToolPan.IsChecked == true || _spaceDown)
+        {
+            Ink.EditingMode = InkCanvasEditingMode.None;
+            Ink.Cursor = Cursors.Hand;
+            BrushRing.Visibility = Visibility.Collapsed;
+            return;
+        }
+        Ink.Cursor = Cursors.Cross;
         if (ToolErase.IsChecked == true)
         {
             Ink.EditingMode = InkCanvasEditingMode.EraseByPoint;
@@ -153,9 +204,52 @@ public partial class InpaintWindow : Window
         e.Handled = true;
     }
 
+    private bool PanTool => ToolPan.IsChecked == true || _spaceDown;
+
+    private void Scroller_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle || e.ChangedButton == MouseButton.Left && PanTool)
+        {
+            // nicht auf den Scrollbalken
+            if (e.OriginalSource is DependencyObject d && FindParent<System.Windows.Controls.Primitives.ScrollBar>(d) != null) return;
+            _panning = true;
+            _panStart = e.GetPosition(Scroller);
+            _panH = Scroller.HorizontalOffset; _panV = Scroller.VerticalOffset;
+            Scroller.CaptureMouse();
+            Scroller.Cursor = Cursors.SizeAll;
+            e.Handled = true;
+        }
+    }
+
+    private void Scroller_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_panning) return;
+        var p = e.GetPosition(Scroller);
+        Scroller.ScrollToHorizontalOffset(_panH - (p.X - _panStart.X));
+        Scroller.ScrollToVerticalOffset(_panV - (p.Y - _panStart.Y));
+        e.Handled = true;
+    }
+
+    private void Scroller_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_panning) return;
+        _panning = false;
+        Scroller.ReleaseMouseCapture();
+        Scroller.Cursor = null;
+        e.Handled = true;
+    }
+
+    private static T? FindParent<T>(DependencyObject d) where T : DependencyObject
+    {
+        for (var x = d; x != null; x = x is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(x) : LogicalTreeHelper.GetParent(x))
+            if (x is T t) return t;
+        return null;
+    }
+
     /// <summary>Umriss des Pinsels unter der Maus.</summary>
     private void Ink_MouseMove(object sender, MouseEventArgs e)
     {
+        if (PanTool) { BrushRing.Visibility = Visibility.Collapsed; return; }
         var pt = e.GetPosition(Ink);
         double d = Math.Round(SizeSlider.Value);
         BrushRing.Width = BrushRing.Height = d;
@@ -269,10 +363,12 @@ public partial class InpaintWindow : Window
             Strength = StrengthSlider.Value,
             Context = ContextSlider.Value,
             Blur = (int)Math.Round(BlurSlider.Value),
-            Count = CountCombo.SelectedIndex + 1,
+            Count = Variants,
             Seed = long.TryParse(SeedBox.Text?.Trim(), out var seed) ? seed : -1,
             Steps = int.TryParse(StepsBox.Text?.Trim(), out var st) ? Math.Max(0, st) : 0,
             Cfg = double.TryParse((CfgBox.Text ?? "").Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cfg) ? Math.Max(0, cfg) : 0,
+            Model = ChosenModel,
+            FamilyVae = ChosenFamilyVae,
         };
         bool sketch = Ink.Strokes.Any(s => s.DrawingAttributes.ContainsPropertyData(ColorStroke));
         string init = sketch ? PngDataUrl(RenderInit()) : FileDataUrl(_imagePath);
@@ -286,8 +382,9 @@ public partial class InpaintWindow : Window
         Snapshot();
         var job = BuildJob(out var problem);
         if (job is not { } j) { StatusText.Text = problem; return; }
+        s_variants = j.O.Count;
         StatusText.Text = "Eingereiht – Fortschritt im SwarmUI-Fenster.";
-        _enqueue(j.P, j.O.Count, Inpaint.Caption(j.O), items =>
+        _enqueue(j.P, j.O.Count, Inpaint.Caption(j.O) + (j.O.Model != "" ? ", Modell " + Path.GetFileName(j.O.Model) : ""), items =>
         {
             foreach (var it in items.Where(i => i.LocalPath != null && i.Image != null)) _strip.Insert(0, new StripItem(it.LocalPath!, it.Image!));
             StatusText.Text = items.Count > 0 ? $"Fertig: {items.Count} Bild(er). Klick auf ein Ergebnis arbeitet darauf weiter." : "Kein Ergebnis.";
@@ -336,13 +433,95 @@ public partial class InpaintWindow : Window
         return sb.ToString();
     }
 
+    /// <summary>Testmodus: Hand-Werkzeug, Varianten, Modellwahl im Fenster.</summary>
+    internal string ToolTest()
+    {
+        var sb = new System.Text.StringBuilder();
+        ToolPan.IsChecked = true; SetTool();
+        bool pan = Ink.EditingMode == InkCanvasEditingMode.None;
+        ToolMask.IsChecked = true; _spaceDown = true; SetTool();
+        bool space = Ink.EditingMode == InkCanvasEditingMode.None;
+        _spaceDown = false; SetTool();
+        bool back = Ink.EditingMode == InkCanvasEditingMode.Ink;
+        sb.AppendLine($"Hand-Werkzeug malt nicht {pan}, Leertaste {space}, danach wieder Maske {back}" + (pan && space && back ? "" : " FEHLER"));
+        Var3.IsChecked = true;
+        bool v = Variants == 3; Var1.IsChecked = true; v &= Variants == 1;
+        sb.AppendLine($"Varianten wählbar {v}" + (v ? "" : " FEHLER"));
+        sb.AppendLine($"Modelle in der Auswahl: {ModelCombo.Items.Count - 1}");
+        return sb.ToString();
+    }
+
+    /// <summary>Testmodus ohne Fenster: Metadaten fremder Bilder, Drehung/Verkleinerung, Grundlage und Modellwechsel.</summary>
+    internal static string ForeignTest(string dir)
+    {
+        var sb = new System.Text.StringBuilder();
+        Directory.CreateDirectory(dir);
+        static BitmapSource Solid(int w, int h)
+        {
+            var px = new byte[w * h * 3];
+            for (int i = 0; i < px.Length; i += 3) { px[i] = 40; px[i + 1] = 120; px[i + 2] = 200; }
+            return BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr24, null, px, w * 3);
+        }
+        // 1) SwarmUI-PNG, zu groß
+        string json = "{\"sui_image_params\":{\"prompt\":\"1girl, red dress <lora:abc>\",\"negativeprompt\":\"bad\",\"model\":\"Illustrious/xyz\",\"loras\":[\"abc\"],\"loraweights\":[\"0.8\"],\"steps\":24,\"seed\":5}}";
+        var meta = new BitmapMetadata("png");
+        meta.SetQuery("/tEXt/{str=parameters}", json);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(Solid(3000, 1500), null, meta, null));
+        string big = Path.Combine(dir, "swarm-gross.png");
+        using (var fs = File.Create(big)) enc.Save(fs);
+        var m1 = ImageMeta.Read(File.ReadAllBytes(big));
+        bool ok1 = m1?["model"]?.ToString() == "Illustrious/xyz" && m1["steps"]?.ToString() == "24";
+        sb.AppendLine($"SwarmUI-PNG gelesen: {ImageMeta.Describe(m1)}" + (ok1 ? "" : " FEHLER"));
+        var (p1, n1) = ForeignImage.Prepare(big);
+        var b1 = BitmapFrame.Create(new Uri(p1), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        bool ok2 = b1.PixelWidth == 2048 && b1.PixelHeight == 1024;
+        sb.AppendLine($"Verkleinert: {b1.PixelWidth}×{b1.PixelHeight} ({n1})" + (ok2 ? "" : " FEHLER"));
+        // 2) Gedrehtes Handyfoto (EXIF 6 = 90°)
+        var jm = new BitmapMetadata("jpg");
+        jm.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
+        var je = new JpegBitmapEncoder();
+        je.Frames.Add(BitmapFrame.Create(Solid(400, 200), null, jm, null));
+        string rot = Path.Combine(dir, "foto-gedreht.jpg");
+        using (var fs = File.Create(rot)) je.Save(fs);
+        var (p2, n2) = ForeignImage.Prepare(rot);
+        var b2 = BitmapFrame.Create(new Uri(p2), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        bool ok3 = b2.PixelWidth == 200 && b2.PixelHeight == 400;
+        sb.AppendLine($"Gedrehtes Foto: {b2.PixelWidth}×{b2.PixelHeight} ({n2})" + (ok3 ? "" : " FEHLER"));
+        bool noMeta = ImageMeta.Read(File.ReadAllBytes(rot)) == null;
+        sb.AppendLine($"Foto ohne Bilddaten erkannt: {noMeta}" + (noMeta ? "" : " FEHLER"));
+        // 3) SwarmUI-JPG (EXIF als UTF-16) und A1111-Text
+        var fake = new List<byte> { 0xFF, 0xD8, 0xFF, 0xE1 };
+        fake.AddRange(System.Text.Encoding.Unicode.GetBytes(json));
+        bool ok4 = ImageMeta.Read(fake.ToArray())?["model"]?.ToString() == "Illustrious/xyz";
+        var a1 = ImageMeta.Parse("a cat, hat\nNegative prompt: ugly\nSteps: 28, Sampler: Euler a, CFG scale: 6.5, Seed: 1, Model: foo");
+        bool ok5 = a1?["prompt"]?.ToString() == "a cat, hat" && a1["negativeprompt"]?.ToString() == "ugly" && a1["steps"]?.ToString() == "28" && a1["cfgscale"]?.ToString() == "6.5" && !a1.ContainsKey("model");
+        sb.AppendLine($"SwarmUI-JPG {ok4}, A1111-Text {ok5}" + (ok4 && ok5 ? "" : " FEHLER"));
+        // 4) Grundlage: eigener Prompt fällt weg, Modell des Bildes ersetzt LoRAs der Einstellungen
+        var profile = new JsonObject { ["prompt"] = "mein charakter", ["model"] = "Anima/a1", ["loras"] = new JsonArray("x"), ["sampler"] = "euler", ["steps"] = 30 };
+        var fb0 = Inpaint.ForeignBase(profile, null);
+        var fb1 = Inpaint.ForeignBase(profile, m1);
+        bool ok6 = fb0["prompt"]!.ToString() == "" && fb0["model"]!.ToString() == "Anima/a1" && fb1["model"]!.ToString() == "Illustrious/xyz"
+                   && fb1["loras"]!.ToJsonString() == "[\"abc\"]" && fb1["sampler"]!.ToString() == "euler" && fb1["steps"]!.ToString() == "24";
+        sb.AppendLine($"Grundlage fremdes Bild: {ok6}" + (ok6 ? "" : " FEHLER"));
+        // 5) Anderes Modell aus anderer Familie: LoRAs und <lora:…> weg, VAE gesetzt
+        var o = new Inpaint.Options { Model = "Real/photo", FamilyVae = "None", Prompt = "hat" };
+        var bp = Inpaint.Build(fb1, "data:x", "data:y", 100, 100, (10, 10, 20, 20), o);
+        bool ok7 = bp["model"]!.ToString() == "Real/photo" && !bp.ContainsKey("loras") && !bp.ContainsKey("loraweights") && bp["vae"]!.ToString() == "None"
+                   && !bp["prompt"]!.ToString().Contains("<lora") && bp["prompt"]!.ToString() == "1girl, red dress, hat";
+        var same = Inpaint.Build(fb1, "data:x", "data:y", 100, 100, (10, 10, 20, 20), new Inpaint.Options { Model = "Illustrious/other" });
+        ok7 &= same.ContainsKey("loras") && same["model"]!.ToString() == "Illustrious/other";
+        sb.AppendLine($"Modellwechsel: {bp["prompt"]} | {ok7}" + (ok7 ? "" : " FEHLER"));
+        return sb.ToString();
+    }
+
     internal bool TestStroke()
     {
         int w = _image.PixelWidth, h = _image.PixelHeight;
         ToolMask.IsChecked = true; SizeSlider.Value = 80; SetTool();
         Ink.Strokes.Add(new Stroke(new StylusPointCollection { new StylusPoint(w * 0.42, h * 0.12), new StylusPoint(w * 0.55, h * 0.14) }, Ink.DefaultDrawingAttributes.Clone()));
         Snapshot();
-        PromptBox.Text = "straw hat"; CountCombo.SelectedIndex = 1;
+        PromptBox.Text = "straw hat"; Var2.IsChecked = true;
         return true;
     }
 

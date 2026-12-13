@@ -8,11 +8,11 @@ using APaint = Android.Graphics.Paint;
 namespace PoseStudio.Tablet;
 
 /// <summary>Malfläche fürs Inpaint: Bild anzeigen, mit einem Finger Maske / Farbskizze malen oder radieren,
-/// mit zwei Fingern zoomen und verschieben. Maske und Farbe liegen als Android-Bitmaps in Arbeitsauflösung
+/// mit zwei Fingern zoomen und verschieben (Werkzeug Hand: ein Finger verschiebt). Maske und Farbe liegen als Android-Bitmaps in Arbeitsauflösung
 /// (lange Seite höchstens 2048 px) und werden beim Rückgängig aus der Strichliste neu gezeichnet.</summary>
 public sealed class InpaintCanvas : GraphicsView, IDrawable
 {
-    public enum Tool { Mask, Color, Erase }
+    public enum Tool { Mask, Color, Erase, Pan }
     private sealed record Stroke(Tool Tool, int Argb, float Width, List<(float X, float Y)> Points);
 
     private const int MaxWork = 2048;
@@ -44,7 +44,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     // Ansicht: Bildpunkt → Ansicht = p * scale + offset; scale = fit * zoom, offset = zentriert + pan
     private float _zoom = 1, _panX, _panY;
     // Gesten
-    private enum Mode2 { None, Draw, Gesture }
+    private enum Mode2 { None, Draw, Gesture, Pan }
     private Mode2 _mode;
     private float _g0Zoom, _g0PanX, _g0PanY, _g0Dist;
     private PointF _g0Center;
@@ -91,6 +91,13 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     private float Scale => Fit * _zoom;
     private float OffX => (float)(Width - ImageWidth * Scale) / 2 + _panX;
     private float OffY => (float)(Height - ImageHeight * Scale) / 2 + _panY;
+    /// <summary>Das Bild nicht ganz aus der Ansicht schieben: seine Mitte bleibt innerhalb von Bild bzw. Ansicht.</summary>
+    private void ClampPan()
+    {
+        float mx = (float)Math.Max(ImageWidth * Scale, Width) / 2, my = (float)Math.Max(ImageHeight * Scale, Height) / 2;
+        _panX = Math.Clamp(_panX, -mx, mx); _panY = Math.Clamp(_panY, -my, my);
+    }
+
     private (float X, float Y) ToImage(PointF v) => ((v.X - OffX) / Scale, (v.Y - OffY) / Scale);
 
     public void Draw(ICanvas canvas, RectF dirtyRect)
@@ -161,6 +168,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
                 float s1 = Fit * _zoom;
                 _panX = c.X - ix * s1 - (float)(Width - ImageWidth * s1) / 2;
                 _panY = c.Y - iy * s1 - (float)(Height - ImageHeight * s1) / 2;
+                ClampPan();
             }
             Invalidate();
             return;
@@ -168,6 +176,13 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         if (t.Length == 0) return;
         if (_mode == Mode2.Gesture) return;   // ein Finger bleibt nach dem Zoomen liegen: nichts malen
         if (_mode == Mode2.None && phase != 0) return;   // Restfinger nach einer Geste malt erst nach neuem Aufsetzen
+        if (_mode == Mode2.Pan || _mode == Mode2.None && Mode == Tool.Pan)
+        {
+            if (_mode == Mode2.None) { _mode = Mode2.Pan; _g0PanX = _panX; _g0PanY = _panY; _g0Center = t[0]; }
+            else { _panX = _g0PanX + t[0].X - _g0Center.X; _panY = _g0PanY + t[0].Y - _g0Center.Y; ClampPan(); }
+            Invalidate();
+            return;
+        }
         var (x, y) = ToImage(t[0]);
         _finger = t[0];
         if (_mode == Mode2.None)

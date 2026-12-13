@@ -289,10 +289,13 @@ public sealed partial class MainPage : ContentPage
 
         var clear = Btn("Liste leeren", ClearResultsAsync);
         clear.HeightRequest = 36; clear.MinimumHeightRequest = 36; clear.Padding = new Thickness(12, 0); clear.FontSize = 13;
-        var head = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 12, Padding = new Thickness(6, 0, 0, 0) };
+        var editOwn = Btn("✎ Bild bearbeiten …", EditForeignImageAsync);
+        editOwn.HeightRequest = 36; editOwn.MinimumHeightRequest = 36; editOwn.Padding = new Thickness(12, 0); editOwn.FontSize = 13;
+        var head = new Grid { ColumnDefinitions = { new(GridLength.Auto), new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 12, Padding = new Thickness(6, 0, 0, 0) };
         head.Add(new Label { Text = "Ergebnisse", FontSize = 17, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, VerticalOptions = LayoutOptions.Center }, 0);
         head.Add(new Label { Text = "Antippen: groß anzeigen, teilen, in die Galerie", TextColor = Ui.Muted, FontSize = 12, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation }, 1);
-        head.Add(clear, 2);
+        head.Add(editOwn, 2);
+        head.Add(clear, 3);
 
         var g = new Grid { RowDefinitions = { new(GridLength.Auto), new(GridLength.Star) }, RowSpacing = 6, Padding = new Thickness(14, 8, 34, 10) };
         g.Add(head, 0, 0); g.Add(_resultList, 0, 1);
@@ -1024,13 +1027,58 @@ public sealed partial class MainPage : ContentPage
             s.UseInitImage = false; s.UseControlNet = false;
             baseParams = s.BuildParams("", 1024, 1024, null);
         }
+        await OpenInpaintAsync(item.LocalPath, baseParams, null);
+    }
+
+    /// <summary>Fremdes Bild (Galerie, Dateien, SMB) im Bearbeiter öffnen. Prompt, Modell und LoRAs kommen aus den Metadaten des
+    /// Bildes, wenn es welche hat (SwarmUI, A1111), sonst aus den aktuellen Einstellungen – ohne deren Prompt.</summary>
+    private async Task EditForeignImageAsync()
+    {
+        if (await PickImageFileAsync("Bild bearbeiten") is not { } file) return;
         try
         {
-            await InpaintPage.ShowAsync(Navigation, item.LocalPath, baseParams,
+            _status.Text = "Bild wird vorbereitet …";
+            var data = await ReadAllAsync(file);
+            var meta = ImageMeta.Read(data);
+            var (path, note) = await Task.Run(() => ForeignImage.Prepare(data, file.FileName));
+            ReadUi();
+            var s = S.CloneProfile();
+            s.UseInitImage = false; s.UseControlNet = false;
+            var baseParams = Inpaint.ForeignBase(s.BuildParams("", 1024, 1024, null), meta);
+            string info = string.Join(" · ", new[] { note, ImageMeta.Describe(meta) }.Where(x => x != ""));
+            if (meta == null) info = string.Join(" · ", new[] { note, "Keine Bilddaten gefunden: Modell aus den aktuellen Einstellungen, Prompt leer." }.Where(x => x != ""));
+            _status.Text = "";
+            await OpenInpaintAsync(path, baseParams, info);
+        }
+        catch (Exception ex) { _status.Text = "Bild bearbeiten: " + ex.Message; }
+    }
+
+    private async Task OpenInpaintAsync(string path, JsonObject baseParams, string? note)
+    {
+        try
+        {
+            await InpaintPage.ShowAsync(Navigation, path, baseParams,
                 async (p, count, what, done) => { if (await EnsureClientAsync()) await RunAsync(p, count, what, done); else throw new InvalidOperationException("Keine Verbindung zu SwarmUI."); },
-                () => (_progress.Progress, _status.Text ?? ""));
+                () => (_progress.Progress, _status.Text ?? ""), PickInpaintModelAsync, note);
         }
         catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }
+    }
+
+    /// <summary>Modell für den Bearbeiter wählen. Andere Familie als das Bild: deren zuletzt genutzte VAE (sonst die im Modell enthaltene).</summary>
+    private async Task<InpaintPage.ModelPick?> PickInpaintModelAsync(string imageModel)
+    {
+        if (_models.Count == 0) await ConnectAsync();
+        if (_models.Count == 0) { await DisplayAlertAsync("Modell", "Noch keine Verbindung zu SwarmUI.", "OK"); return null; }
+        var tiles = new List<Tile> { new() { Label = "Wie das Bild", Sub = imageModel == "" ? "Standardmodell" : Path.GetFileName(imageModel), Tag = "" } };
+        tiles.AddRange(_models.Select(m => new Tile { Label = Path.GetFileNameWithoutExtension(m.Name), Sub = m.Title, Image = Ui.Web(m.PreviewUrl), Tag = m }));
+        var pick = await TilePickerPage.ShowAsync(Navigation, new TilePickerPage("Modell für die Bearbeitung", tiles, t => t.Tag is SwarmModel sm ? sm.Folder : "", tileWidth: 190, imageHeight: 240));
+        if (pick == null) return null;
+        if (pick.Tag is not SwarmModel m) return new InpaintPage.ModelPick("", "", null);
+        string oldFam = FindModel(imageModel)?.Family ?? "", newFam = m.Family;
+        string? vae = null;
+        if (newFam != "" && oldFam != newFam)
+            vae = S.VaeByFamily.GetValueOrDefault(newFam) ?? (FindModel(S.Model)?.Family == newFam ? S.Vae : SwarmSettings.AutoVae);
+        return new InpaintPage.ModelPick(m.Id, Path.GetFileNameWithoutExtension(m.Name), vae);
     }
 
     // ------------------------------------------------------------------ Warteschlange

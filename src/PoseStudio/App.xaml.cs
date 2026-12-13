@@ -590,6 +590,8 @@ public partial class App : Application
                     w.Show();
                     await Task.Delay(800);
                     sb.Append(w.SelfTest());
+                    sb.Append(w.ToolTest());
+                    sb.Append(Swarm.InpaintWindow.ForeignTest(Path.Combine(Path.GetTempPath(), "posestudio-foreign-test")));
                     // Segment-Block und ControlNet/Refiner fallen weg
                     var job = w.BuildJob(out _)!.Value;
                     bool clean = !job.P["prompt"]!.ToString().Contains("<segment") && !job.P.ContainsKey("controlnetmodel") && !job.P.ContainsKey("refinerupscale");

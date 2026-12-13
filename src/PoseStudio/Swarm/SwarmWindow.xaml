@@ -343,9 +343,11 @@
         <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Background="{DynamicResource TileBg2}" />
 
         <!-- ================= Ergebnisse ================= -->
-        <DockPanel Grid.Column="2">
+        <DockPanel Grid.Column="2" AllowDrop="True" Drop="Results_Drop" DragOver="Results_DragOver">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                 <Button DockPanel.Dock="Right" Content="Liste leeren" Click="ClearResults_Click" />
+                <Button DockPanel.Dock="Right" Content="✎ Bild bearbeiten …" Margin="0,0,8,0" Click="EditForeign_Click"
+                        ToolTip="Ein beliebiges Bild öffnen und Bereiche neu zeichnen lassen. Bilder lassen sich auch hierher ziehen." />
                 <TextBlock Text="Ergebnisse" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
             </DockPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto" Background="{DynamicResource ResultBg}">

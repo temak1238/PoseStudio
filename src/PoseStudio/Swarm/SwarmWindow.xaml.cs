@@ -841,13 +841,66 @@ public partial class SwarmWindow : Window
         JsonObject baseParams;
         try { baseParams = item.Sent ?? BuildGenerateParams().P; }
         catch (Exception ex) { StatusText.Text = "Vorbereiten fehlgeschlagen: " + ex.Message; return; }
+        OpenInpaint(path, baseParams, null);
+    }
+
+    private void OpenInpaint(string path, JsonObject baseParams, string? note)
+    {
         var w = new InpaintWindow(path, baseParams, async (p, count, what, done) =>
         {
             if (_client == null) await ConnectAsync();
             if (_client == null) { done(Array.Empty<SwarmResultItem>()); return; }
             Enqueue(p, count, what, done);
-        }) { Owner = this };
+        }, _models, InpaintFamilyVae, note) { Owner = this };
         w.Show();
+    }
+
+    /// <summary>VAE fürs Bearbeiten mit einem Modell aus einer anderen Familie als das Bild; null = gleiche Familie.</summary>
+    private string? InpaintFamilyVae(string imageModel, string newModel)
+    {
+        string oldFam = FamilyOf(imageModel) ?? "", newFam = FamilyOf(newModel) ?? "";
+        if (newFam == "" || oldFam == newFam) return null;
+        return _s.VaeByFamily.GetValueOrDefault(newFam) ?? (FamilyOf(_s.Model) == newFam ? _s.Vae : SwarmSettings.AutoVae);
+    }
+
+    private static readonly string[] ImageExts = { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
+
+    private void EditForeign_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Bild bearbeiten", Filter = "Bilder|*.png;*.jpg;*.jpeg;*.webp;*.bmp|Alle Dateien|*.*" };
+        if (dlg.ShowDialog(this) == true) EditForeign(dlg.FileName);
+    }
+
+    private void Results_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Length > 0 && ImageExts.Contains(Path.GetExtension(f[0]).ToLowerInvariant())
+            ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Results_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] f && f.Length > 0 && ImageExts.Contains(Path.GetExtension(f[0]).ToLowerInvariant()))
+            EditForeign(f[0]);
+    }
+
+    /// <summary>Fremdes Bild im Bearbeiter öffnen: Prompt, Modell und LoRAs aus den Metadaten (SwarmUI, A1111), sonst die
+    /// aktuellen Einstellungen ohne deren Prompt.</summary>
+    private void EditForeign(string file)
+    {
+        try
+        {
+            ReadUi();
+            var meta = ImageMeta.Read(File.ReadAllBytes(file));
+            var (path, note) = ForeignImage.Prepare(file);
+            var prof = _s.CloneProfile();
+            prof.UseInitImage = false; prof.UseControlNet = false;
+            var baseParams = Inpaint.ForeignBase(prof.BuildParams("", 1024, 1024, null), meta);
+            string info = meta != null ? ImageMeta.Describe(meta) : "Keine Bilddaten gefunden: Modell aus den aktuellen Einstellungen, Prompt leer.";
+            string full = string.Join(" · ", new[] { Path.GetFileName(file), note, info }.Where(x => !string.IsNullOrEmpty(x)));
+            OpenInpaint(path, baseParams, full);
+        }
+        catch (Exception ex) { StatusText.Text = "Bild bearbeiten: " + ex.Message; }
     }
 
     private async void Refine_Click(object sender, RoutedEventArgs e)
