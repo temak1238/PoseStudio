@@ -1691,32 +1691,30 @@ public sealed partial class MainPage : ContentPage
     {
         bool mirrored = _t.ResultFolder != null && ResultMirror.HasAccess(_t.ResultFolder);
         string local = AndroidStore.ResultsFolder;
-        _status.Text = "Lese Ergebnisordner …";
-        List<(string Name, DateTime Date, bool Starred)> files;
-        try
+        // Ordner im Hintergrund lesen (über SMB kann das dauern) – der Dialog geht sofort auf und zeigt den Fortschritt
+        var filesTask = Task.Run(() =>
         {
-            files = await Task.Run(() =>
-            {
-                var all = new Dictionary<string, (DateTime, bool)>(StringComparer.OrdinalIgnoreCase);
-                if (Directory.Exists(local))
-                    foreach (var f in Directory.EnumerateFiles(local).Where(f => ResultPrune.IsResultImage(Path.GetFileName(f))))
-                    {
-                        string? side = null; try { if (File.Exists(f + ".json")) side = File.ReadAllText(f + ".json"); } catch { }
-                        all[Path.GetFileName(f)] = ResultPrune.InfoOf(side, File.GetLastWriteTime(f));
-                    }
-                if (mirrored)
-                    foreach (var (n, d, st) in ResultMirror.Infos(_t.ResultFolder!))
-                        all.TryAdd(n, (d, st));
-                return all.Select(kv => (kv.Key, kv.Value.Item1, kv.Value.Item2)).ToList();
-            });
-        }
-        catch (Exception ex) { _status.Text = "Ergebnisordner nicht lesbar: " + ex.Message; return; }
-        _status.Text = "";
+            var all = new Dictionary<string, (DateTime, bool)>(StringComparer.OrdinalIgnoreCase);
+            if (Directory.Exists(local))
+                foreach (var f in Directory.EnumerateFiles(local).Where(f => ResultPrune.IsResultImage(Path.GetFileName(f))))
+                {
+                    string? side = null; try { if (File.Exists(f + ".json")) side = File.ReadAllText(f + ".json"); } catch { }
+                    all[Path.GetFileName(f)] = ResultPrune.InfoOf(side, File.GetLastWriteTime(f));
+                }
+            if (mirrored)
+                foreach (var (n, d, st) in ResultMirror.Infos(_t.ResultFolder!))
+                    all.TryAdd(n, (d, st));
+            return all.Select(kv => (Name: kv.Key, Date: kv.Value.Item1, Starred: kv.Value.Item2)).ToList();
+        });
         var entries = _results.Where(r => r.Done).Select(r => (Name: Path.GetFileName(r.LocalPath ?? ""), Date: ResultPrune.DateOf(r.LocalPath, r.ServerPath), r.Starred)).ToList();
-        if (entries.Count == 0 && files.Count == 0) { _status.Text = "Liste und Ergebnisordner sind leer."; return; }
         string where = mirrored ? $"auf dem Tablet und im Ergebnis-Ordner ({AndroidStore.FolderLabel(_t.ResultFolder!)}/{ResultMirror.SubFolder})" : "auf dem Tablet";
-        if (await ClearResultsPage.ShowAsync(Navigation, S, entries.Select(e => (e.Date, e.Starred)).ToList(), files.Select(f => (f.Date, f.Starred, entries.Any(e => e.Name == f.Name))).ToList(), where)
+        var forPage = filesTask.ContinueWith(t => (IReadOnlyList<(DateTime Date, bool Starred, bool Listed)>)t.Result
+            .Select(f => (f.Date, f.Starred, entries.Any(e => e.Name == f.Name))).ToList(), TaskScheduler.Default);
+        if (await ClearResultsPage.ShowAsync(Navigation, S, entries.Select(e => (e.Date, e.Starred)).ToList(), forPage, where)
             is not var (days, starred)) return;
+        List<(string Name, DateTime Date, bool Starred)> files;
+        try { files = await filesTask; }
+        catch (Exception ex) { _status.Text = "Ergebnisordner nicht lesbar: " + ex.Message; return; }
         S.ClearKeepDays = days; S.ClearKeepStarred = starred; SaveSoon();
         if (mirrored)
         {
