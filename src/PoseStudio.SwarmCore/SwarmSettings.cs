@@ -417,9 +417,19 @@ public sealed class SwarmSettings
     /// <param name="isTurbo">Prüft, ob ein Modell ein Turbo-Modell ist (<see cref="TurboModels.Lookup"/>). Ist <see cref="RefineTurboAuto"/> an
     /// und stehen Schritte bzw. CFG des Nachbesserns auf 0 (automatisch), werden dann <see cref="TurboModels.RefineSteps"/> Schritte und höchstens
     /// <see cref="TurboModels.RefineMaxCfg"/> CFG gesendet.</param>
-    public JsonObject BuildRefine(JsonObject sent, long seed, Func<string, string?>? familyOf = null, Func<string, bool>? isTurbo = null)
+    /// <param name="resultImage">Das fertige Bild als data-URL. Pflicht bei Inpaint-Ergebnissen (<see cref="Inpaint.IsInpaint"/>):
+    /// deren Parameter zeigen auf das Bild vor der Bearbeitung und eine Maske – nachgebessert wird aber das ganze fertige Bild
+    /// (Init-Bild = Ergebnis, Creativity 0, keine Maske), sonst arbeitet der Refiner nur im Maskenausschnitt.</param>
+    public JsonObject BuildRefine(JsonObject sent, long seed, Func<string, string?>? familyOf = null, Func<string, bool>? isTurbo = null, string? resultImage = null)
     {
         var p = (JsonObject)sent.DeepClone();
+        if (Inpaint.IsInpaint(sent))
+        {
+            if (resultImage == null) throw new InvalidOperationException("Zum Nachbessern eines bearbeiteten Bildes fehlt die Bilddatei.");
+            foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("mask")).ToList()) p.Remove(key);
+            p["initimage"] = resultImage;
+            p["initimagecreativity"] = 0;
+        }
         p["images"] = 1;
         p["seed"] = seed;
         p["refinercontrolpercentage"] = RefinerControl;

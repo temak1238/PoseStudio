@@ -626,6 +626,32 @@ public partial class App : Application
                             double mi = din / Math.Max(1, nin), mo = dout / Math.Max(1, nout);
                             sb.AppendLine($"Abweichung innen {mi:F1}, außen {mo:F2}" + (mo < 3 && mi > mo * 2 ? "" : " FEHLER"));
                         }
+                        // Nachbessern eines bearbeiteten Bildes: das ganze fertige Bild, nicht nur der Maskenausschnitt
+                        var rs = new Swarm.SwarmSettings { RefinerUpscale = 1, RefinerControl = 0.3 };
+                        string resUrl = (bytes[0] == 0x89 ? "data:image/png;base64," : "data:image/jpeg;base64,") + Convert.ToBase64String(bytes);
+                        var rp = rs.BuildRefine(job.P, long.Parse(job.P["seed"]!.ToString()), null, null, resUrl);
+                        bool rclean = !rp.ContainsKey("maskimage") && !rp.ContainsKey("maskshrinkgrow") && rp["initimagecreativity"]!.ToString() == "0" && rp["initimage"]!.ToString() == resUrl;
+                        sb.AppendLine($"Nachbessern-Parameter ohne Maske, Init = Ergebnis: {rclean}" + (rclean ? "" : " FEHLER"));
+                        bool threw = false;
+                        try { rs.BuildRefine(job.P, 1); } catch (InvalidOperationException) { threw = true; }
+                        sb.AppendLine($"Ohne Bilddatei abgelehnt: {threw}" + (threw ? "" : " FEHLER"));
+                        sw.Restart();
+                        var r2 = await c.GenerateAsync(rp, null, CancellationToken.None);
+                        var refined = await c.DownloadAsync(r2[0].Path);
+                        File.WriteAllBytes(Path.ChangeExtension(e.Args[2], ".refined.png"), refined);
+                        var bmpR = LoadBmp(refined);
+                        if (bmpR.PixelWidth == bmpB.PixelWidth && bmpR.PixelHeight == bmpB.PixelHeight)
+                        {
+                            var g = Swarm.InpaintWindow.Gray(bmpR);
+                            int W = bmpR.PixelWidth, H = bmpR.PixelHeight; var box = Swarm.Inpaint.MaskBox(m, W, H)!.Value;
+                            double dout = 0; int nout = 0;
+                            for (int y = 0; y < H; y += 2) for (int x = 0; x < W; x += 2)
+                                if (x < box.X - 600 || x > box.X + box.W + 600 || y < box.Y - 600 || y > box.Y + box.H + 600) { dout += Math.Abs(g[y * W + x] - b[y * W + x]); nout++; }
+                            double mo = dout / Math.Max(1, nout);
+                            // ganz weit weg von der Maske muss sich auch etwas tun (Refiner über das ganze Bild), aber das Bild bleibt erkennbar
+                            sb.AppendLine($"Nachgebessert {W}×{H} in {sw.Elapsed.TotalSeconds:F0} s, Abweichung fern der Maske {mo:F2}" + (mo > 0.5 && mo < 40 ? "" : " FEHLER"));
+                        }
+                        else sb.AppendLine($"Nachgebessert {bmpR.PixelWidth}×{bmpR.PixelHeight} FEHLER (Größe)");
                     }
                     w.Close();
                     if (e.Args.Length >= 4)

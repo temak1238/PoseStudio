@@ -95,6 +95,9 @@ public static class Inpaint
         return p;
     }
 
+    /// <summary>Sind das Parameter eines Inpaint-Auftrags (mit Maske)?</summary>
+    public static bool IsInpaint(JsonObject p) => p.ContainsKey("maskimage");
+
     private static readonly string[] FromImage = { "prompt", "negativeprompt", "model", "loras", "loraweights", "lorasectionconfinement", "steps", "cfgscale", "sampler", "scheduler", "vae" };
 
     /// <summary>Grundlage für ein fremdes Bild: die aktuellen Einstellungen (<paramref name="profile"/>), aber ohne deren Prompt –

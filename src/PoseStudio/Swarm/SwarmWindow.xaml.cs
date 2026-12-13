@@ -910,7 +910,13 @@ public partial class SwarmWindow : Window
         if (_client == null) await ConnectAsync();
         if (_client == null) return;
         var turbo = TurboModels.Lookup(_models);
-        var p = _s.BuildRefine(sent, item.Seed, FamilyOf, turbo);
+        JsonObject p;
+        try
+        {
+            string? img = Inpaint.IsInpaint(sent) && item.LocalPath is { } lp && File.Exists(lp) ? BytesToDataUrl(File.ReadAllBytes(lp)) : null;
+            p = _s.BuildRefine(sent, item.Seed, FamilyOf, turbo, img);
+        }
+        catch (Exception ex) { StatusText.Text = "Nachbessern: " + ex.Message; return; }
         Enqueue(p, 1, $"Nachgebessert (Seed {item.Seed}, ×{F(_s.RefinerUpscale)}, Refiner {F(_s.RefinerControl * 100)} %"
                       + (_s.RefinerModel != "" ? $", Modell {Path.GetFileName(_s.RefinerModel)}" : "")
                       + (_s.RefineTurbo(sent, turbo) ? _s.RefineTurboNote(p) : "") + ")");

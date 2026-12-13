@@ -1012,7 +1012,9 @@ public sealed partial class MainPage : ContentPage
         if (!await EnsureClientAsync()) return;
         string? Fam(string id) => _models.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase) || m.Name.Equals(id, StringComparison.OrdinalIgnoreCase))?.Family;
         var turbo = TurboModels.Lookup(_models);
-        var p = S.BuildRefine(sentNow, item.Seed, Fam, turbo);
+        // bearbeitete Bilder: das fertige Bild nachbessern, nicht nur den Maskenausschnitt
+        string? img = Inpaint.IsInpaint(sentNow) && item.LocalPath is { } lp && File.Exists(lp) ? Ui.DataUrl(await File.ReadAllBytesAsync(lp)) : null;
+        var p = S.BuildRefine(sentNow, item.Seed, Fam, turbo, img);
         await RunAsync(p, 1, $"Nachgebessert (Seed {item.Seed}, ×{Ui.F(S.RefinerUpscale)}, Refiner {Ui.F(S.RefinerControl * 100)} %"
                              + (S.RefinerModel != "" ? $", Modell {Path.GetFileName(S.RefinerModel)}" : "")
                              + (S.RefineTurbo(sentNow, turbo) ? S.RefineTurboNote(p) : "") + ")");
