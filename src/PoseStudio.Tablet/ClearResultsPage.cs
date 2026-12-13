@@ -5,7 +5,7 @@ namespace PoseStudio.Tablet;
 /// <summary>„Liste leeren“: auswählen, was bleibt – Bilder der letzten N Tage und/oder alle mit Stern.</summary>
 public sealed class ClearResultsPage : ContentPage
 {
-    private readonly TaskCompletionSource<(int Days, bool Starred)?> _done = new();
+    private readonly TaskCompletionSource<(int Days, bool Starred)?> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Entry _days = new() { Keyboard = Keyboard.Numeric, WidthRequest = 70, HorizontalTextAlignment = TextAlignment.End, BackgroundColor = Ui.Panel, TextColor = Colors.White };
     private readonly Switch _star = new() { OnColor = Ui.Accent, VerticalOptions = LayoutOptions.Center };
     private readonly Label _hint = new() { TextColor = Ui.Muted, FontSize = 13 };
@@ -54,11 +54,15 @@ public sealed class ClearResultsPage : ContentPage
 
     private int Days() => int.TryParse((_days.Text ?? "").Trim(), out var d) ? Math.Clamp(d, 0, 3650) : 0;
 
+    private bool _closing;
+
+    /// <summary>Erst schließen, dann das Ergebnis melden (sonst läuft das Aufräumen, während die Seite noch offen ist).</summary>
     private async Task CloseAsync((int, bool)? result)
     {
-        if (_done.Task.IsCompleted) return;
-        _done.TrySetResult(result);
-        await Navigation.PopModalAsync();
+        if (_closing) return;
+        _closing = true;
+        try { await Navigation.PopModalAsync(); }
+        finally { _done.TrySetResult(result); }
     }
 
     protected override bool OnBackButtonPressed() { _ = CloseAsync(null); return true; }

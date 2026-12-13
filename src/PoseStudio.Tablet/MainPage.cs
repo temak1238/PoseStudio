@@ -96,6 +96,7 @@ public sealed partial class MainPage : ContentPage
 
     public MainPage()
     {
+        s_report = m => _status.Text = m;
         _t = TabletSettings.Load();
         S.TakeSegmentsFromPrompt();   // alte Prompts mit <segment:…> in Refiner-Zeilen umwandeln
         BackgroundColor = Ui.Page;
@@ -145,9 +146,12 @@ public sealed partial class MainPage : ContentPage
     private static Button Btn(string text, Func<Task> act, bool accent = false)
     {
         var b = new Button { Text = text, BackgroundColor = accent ? Ui.Accent : Ui.PanelLight, TextColor = Colors.White };
-        b.Clicked += async (_, _) => { try { await act(); } catch (Exception ex) { Debug.WriteLine(ex); } };
+        b.Clicked += async (_, _) => { try { await act(); } catch (Exception ex) { Debug.WriteLine(ex); s_report?.Invoke($"{text}: {ex.Message}"); } };
         return b;
     }
+
+    /// <summary>Fehler aus Knopf-Aktionen in die Statuszeile (statt sie still zu verschlucken).</summary>
+    private static Action<string>? s_report;
 
     private View BuildSettings()
     {
@@ -1714,7 +1718,18 @@ public sealed partial class MainPage : ContentPage
         if (await ClearResultsPage.ShowAsync(Navigation, S, entries.Select(e => (e.Date, e.Starred)).ToList(), files.Select(f => (f.Date, f.Starred, entries.Any(e => e.Name == f.Name))).ToList(), where)
             is not var (days, starred)) return;
         S.ClearKeepDays = days; S.ClearKeepStarred = starred; SaveSoon();
-        if (mirrored) await _syncLock.WaitAsync();   // laufenden Upload abwarten, bevor Dateien verschwinden
+        if (mirrored)
+        {
+            // laufenden Abgleich abwarten, bevor Dateien verschwinden – aber nicht endlos (SMB kann hängen)
+            _status.Text = "Warte auf den Abgleich mit dem Ergebnis-Ordner …";
+            if (!await _syncLock.WaitAsync(TimeSpan.FromSeconds(30)))
+            {
+                _status.Text = "Der Abgleich mit dem Ergebnis-Ordner antwortet nicht – Aufräumen abgebrochen. Bitte gleich noch einmal versuchen.";
+                return;
+            }
+            _status.Text = "Räume auf …";
+        }
+        else _status.Text = "Räume auf …";
         int removed = 0, deleted = 0;
         try
         {
