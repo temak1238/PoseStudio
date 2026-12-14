@@ -1003,7 +1003,7 @@ public sealed partial class MainPage : ContentPage
                 : $", ControlNet {Ui.F(s.ControlStrength)}";
             var regions = src == 1 ? TemplateRegions : null;
             if (s.UsesRegional(regions)) what += s.SameCharacter ? $", Character Sheet ({regions!.Count})" : $", Prompt je Figur ({regions!.Count})";
-            var p = s.BuildParams(init, w, h, cn, regions, CurrentFamily);
+            var p = s.BuildParams(init, w, h, cn, regions, CurrentFamily, src == 1 ? _templateViews : null);
             await RunAsync(p, s.Count, what);
         }
         catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }

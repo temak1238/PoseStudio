@@ -9,6 +9,8 @@ public sealed partial class MainPage
 {
     private readonly VerticalStackLayout _figuresBox = new() { Spacing = 8, IsVisible = false };
     private List<FigureRegions.Region> _regions = new();
+    /// <summary>Ansicht je Figur aus der Vorlage (vorlage.json, neuere Exporte), sonst null.</summary>
+    private List<string>? _templateViews;
     private string? _regionsFor;
 
     /// <summary>Bereiche der aktuellen Vorlage (leer, wenn keine Posen-Vorlage oder nur eine Figur).</summary>
@@ -22,6 +24,9 @@ public sealed partial class MainPage
         if (uri == _regionsFor && _figuresBox.Children.Count > 0) return;
         _regionsFor = uri;
         var list = new List<FigureRegions.Region>();
+        List<string>? views = null;
+        if (t?.Files.GetValueOrDefault(TabletTemplate.InfoFile) is { } infoUri)
+            try { views = await Task.Run(() => System.Text.Json.JsonSerializer.Deserialize<TabletTemplate.Info>(AndroidStore.Read(infoUri))?.Views); } catch { }
         if (uri != null)
         {
             try
@@ -39,6 +44,7 @@ public sealed partial class MainPage
         }
         if (uri != _regionsFor) return;   // inzwischen andere Vorlage
         _regions = list;
+        _templateViews = views is { Count: > 0 } ? views : null;
         BuildFiguresBox();
     }
 
@@ -68,7 +74,14 @@ public sealed partial class MainPage
         if (S.SameCharacter)
         {
             _figuresBox.Add(new Label { FontSize = 12, TextColor = Ui.Muted, LineBreakMode = LineBreakMode.WordWrap,
-                Text = "Charakter und Aussehen oben eintragen (gilt für alle Figuren). Pose Studio ergänzt „multiple views“ (und hält Schrift per Negativ-Prompt fern); je Figur optional ein Zusatz (Pose, Ansicht wie „from behind“, Ausdruck)." });
+                Text = "Charakter und Aussehen oben eintragen (gilt für alle Figuren). Pose Studio ergänzt „multiple views“ (und hält Schrift per Negativ-Prompt fern); je Figur optional ein Zusatz (Pose, Ausdruck)."
+                       + (_templateViews == null ? " Diese Vorlage ist älter und kennt die Ansichten nicht – „from behind“ usw. ins Zusatzfeld schreiben oder die Vorlage neu exportieren." : "") });
+            if (_templateViews != null)
+            {
+                var auto = new Switch { IsToggled = S.SheetViews, OnColor = Ui.Accent, VerticalOptions = LayoutOptions.Center };
+                auto.Toggled += (_, e) => { S.SheetViews = e.Value; SaveSoon(); BuildFiguresBox(); };
+                _figuresBox.Add(new HorizontalStackLayout { Spacing = 8, Children = { auto, new Label { Text = "Ansicht je Figur automatisch (aus der Vorlage)", TextColor = Ui.Text, FontSize = 14, VerticalOptions = LayoutOptions.Center } } });
+            }
             foreach (var r in regions) _figuresBox.Add(SheetSection(r.Figure, FigureRegions.GermanLocation(regions, r.Figure)));
             return;
         }
@@ -78,9 +91,10 @@ public sealed partial class MainPage
     private View SheetSection(int fi, string location)
     {
         var fp = S.FigurePromptAt(fi);
-        var e = new Entry { Text = fp.SheetText, Placeholder = "Zusatz, z. B. from behind, arms crossed", TextColor = Ui.Text, PlaceholderColor = Ui.Muted };
+        string view = S.SheetViews && _templateViews != null && fi < _templateViews.Count ? _templateViews[fi] : "";
+        var e = new Entry { Text = fp.SheetText, Placeholder = view != "" ? "Zusatz, z. B. arms crossed, smile" : "Zusatz, z. B. from behind, arms crossed", TextColor = Ui.Text, PlaceholderColor = Ui.Muted };
         e.TextChanged += (_, _) => { fp.SheetText = e.Text ?? ""; SaveSoon(); };
-        return Row($"Figur {fi + 1} ({location})", e);
+        return Row($"Figur {fi + 1} ({location})" + (view != "" ? $"\n{FigureRegions.GermanView(view)}" : ""), e);
     }
 
     private View FigureSection(int fi, string location)

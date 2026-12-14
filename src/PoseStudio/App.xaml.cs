@@ -831,6 +831,13 @@ public partial class App : Application
                     sb.AppendLine("Ansichten: " + string.Join(" | ", regions.Select(r => $"Figur {r.Figure + 1} {Swarm.FigureRegions.GermanLocation(regions, r.Figure)}: {views[r.Figure]}")));
                     bool vOk = views.Length >= 3 && views[0] == "facing viewer" && views[1] == "from side" && views[2] == "from behind" && regions.Count == 3;
                     sb.AppendLine($"Ansichten erkannt: {vOk}" + (vOk ? "" : " FEHLER"));
+                    // Tablet-Vorlage bringt die Ansichten mit
+                    string? tdir = mw.ExportTabletTemplate(Path.Combine(dir, "export"), "test");
+                    var info = tdir == null ? null : System.Text.Json.JsonSerializer.Deserialize<Swarm.TabletTemplate.Info>(File.ReadAllText(Path.Combine(tdir, Swarm.TabletTemplate.InfoFile)));
+                    bool tOk = info?.Views is { Count: >= 3 } tv && tv[0] == "facing viewer" && tv[1] == "from side" && tv[2] == "from behind";
+                    var old = System.Text.Json.JsonSerializer.Deserialize<Swarm.TabletTemplate.Info>("{\"Horizon\":0.4}");
+                    tOk &= old != null && old.Views == null && Math.Abs(old.Horizon - 0.4) < 1e-9;
+                    sb.AppendLine($"Tablet-Vorlage mit Ansichten: {(info?.Views is { } vv ? string.Join(", ", vv) : "keine")}, alte Vorlage lesbar {old?.Views == null}" + (tOk ? "" : " FEHLER"));
                     string main = "masterpiece, best quality, 1girl, long red hair, ponytail, green eyes, white blouse, black pleated skirt, red ribbon, simple background, white background, full body";
                     string Det(int i) => views[i];
                     var M = Swarm.FigureRegions.Mode.Sentences;

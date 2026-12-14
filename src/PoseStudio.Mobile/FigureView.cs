@@ -326,7 +326,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
                 double elev = Math.Asin(Math.Clamp(Camera.LookDirection.Y, -1, 1)) * 180 / Math.PI;
                 double horizon = PoseStudio.Swarm.NoiseMixer.HorizonRow(h, elev, Camera.VerticalFov) / h;
                 RequestRender();
-                done(new TemplateImages(w, h, looks, pose, regions, mask, horizon), null);
+                done(new TemplateImages(w, h, looks, pose, regions, mask, horizon, PoseStudio.Rendering.ViewTags.Of(figs, Camera)), null);
             }
             catch (Exception ex) { done(null, ex); }
         });
@@ -575,4 +575,4 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
 }
 
 /// <summary>Gerenderte Bilder einer Tablet-Vorlage (RGBA, Zeile 0 oben).</summary>
-public sealed record TemplateImages(int W, int H, byte[][] Looks, byte[] Pose, byte[] Regions, byte[] Mask, double Horizon);
+public sealed record TemplateImages(int W, int H, byte[][] Looks, byte[] Pose, byte[] Regions, byte[] Mask, double Horizon, List<string>? Views = null);

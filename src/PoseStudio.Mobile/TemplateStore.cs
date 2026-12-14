@@ -61,7 +61,7 @@ public static class TemplateStore
         for (int i = 0; i < img.Mask.Length; i++) { byte v = img.Mask[i]; gray[i * 4] = gray[i * 4 + 1] = gray[i * 4 + 2] = v; gray[i * 4 + 3] = 255; }
         Write(TabletTemplate.MaskFile, "image/png", Encode(gray, img.W, img.H, Bitmap.CompressFormat.Png!, 100));
         Write(TabletTemplate.InfoFile, "application/json",
-            System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new TabletTemplate.Info { Horizon = img.Horizon })));
+            System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new TabletTemplate.Info { Horizon = img.Horizon, Views = img.Views })));
         return folder;
     }
 

@@ -25,6 +25,9 @@ public static class TabletTemplate
     {
         /// <summary>Horizontlinie als Anteil der Bildhöhe von oben (kann außerhalb 0…1 liegen).</summary>
         public double Horizon { get; set; } = 0.5;
+        /// <summary>Ansicht je Figur von der Kamera aus („facing viewer“, „from side“, „from behind“; Index = Figur) – für Character Sheets.
+        /// Fehlt bei älteren Vorlagen.</summary>
+        public List<string>? Views { get; set; }
     }
 
     /// <summary>Vorschaubild der Vorlage (bevorzugt Cel-Shading).</summary>
