@@ -63,6 +63,8 @@ public sealed class InpaintPage : ContentPage
     private readonly Label _extendInfo = new() { TextColor = Ui.Muted, FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
     private readonly List<Button> _formatButtons = new(), _anchorButtons = new(), _extraButtons = new();
     private int _format = -1, _anchor = 1, _extra;
+    /// <summary>Freie Lage beim Erweitern: Anteil des freien Platzes links/oben (per Ziehen oder über die Knöpfe).</summary>
+    private double _extFx = 0.5, _extFy = 0.5;
     private string? _extendLabel;
     private bool? _landscape;
     private int _pending;
@@ -179,7 +181,7 @@ public sealed class InpaintPage : ContentPage
             fmtGrid.Add(b, i % 4, i / 4);
         }
         _extendBox.Add(Labeled("Format", SegFrame(fmtGrid)));
-        _extendBox.Add(Labeled("Wo bleibt das Bild?", SegFrame(SegGrid(_anchorButtons, new[] { "Bild links", "Mitte", "Bild rechts" }, n => { _anchor = n; ShowExtend(); }))));
+        _extendBox.Add(Labeled("Wo bleibt das Bild?", SegFrame(SegGrid(_anchorButtons, new[] { "Bild links", "Mitte", "Bild rechts" }, n => { SetAnchor(n); ShowExtend(); }))));
         _extendBox.Add(Labeled("Zusätzlich ringsum (weiter weg)", SegFrame(SegGrid(_extraButtons, Outpaint.Extras.Select(e => e.Label).ToArray(), n => { _extra = n; ShowExtend(); }))));
         _extendBox.Add(_extendInfo);
         _extendGo = new Button { Text = "Leinwand erweitern", BackgroundColor = Ui.AccentSoft, TextColor = Ui.AccentText, CornerRadius = 10, HeightRequest = 42, Padding = new Thickness(14, 0), HorizontalOptions = LayoutOptions.Start };
@@ -206,6 +208,21 @@ public sealed class InpaintPage : ContentPage
         _pasteBox.Add(_pasteDetails);
         ShowPaste();
 
+        _canvas.PreviewDragged += (dx, dy) =>
+        {
+            if (CurrentPlan() is not { } p) return;
+            double s = p.ImgW / (double)_canvas.ImageWidth;
+            if (p.CanvasW > p.ImgW) _extFx = Math.Clamp(_extFx + dx * s / (p.CanvasW - p.ImgW), 0, 1);
+            if (p.CanvasH > p.ImgH) _extFy = Math.Clamp(_extFy + dy * s / (p.CanvasH - p.ImgH), 0, 1);
+            _anchor = -1;
+            UpdatePreview();
+        };
+        _canvas.PreviewDragEnded += () =>
+        {
+            _extFx = Outpaint.Snap(_extFx); _extFy = Outpaint.Snap(_extFy);
+            MatchAnchor();
+            ShowExtend();
+        };
         _canvas.Changed += UpdateButtons;
         _canvas.Load(imagePath);
         _canvas.BrushSize = (float)_size.Value;
@@ -312,25 +329,63 @@ public sealed class InpaintPage : ContentPage
         var labels = Outpaint.AnchorLabels(dir != false);
         _anchorButtons[0].Text = labels[0]; _anchorButtons[2].Text = labels[2];
         _anchorButtons[0].IsEnabled = _anchorButtons[2].IsEnabled = dir != null;
-        var p = Outpaint.Compute(w, h, fmt.Ratio, _anchor / 2.0, Outpaint.Extras[_extra].Value);
+        var p = Outpaint.ComputeAt(w, h, fmt.Ratio, _extFx, _extFy, Outpaint.Extras[_extra].Value);
         _extendGo.IsEnabled = p.Changed;
         _extendGo.Opacity = p.Changed ? 1 : 0.5;
         _extendInfo.Text = !p.Changed ? "Das Bild hat schon dieses Format – „Zusätzlich ringsum“ wählen, um es zu vergrößern."
             : $"Neue Größe {p.CanvasW}×{p.CanvasH}" + (p.ImgW < w ? $" (Bild dafür auf {p.ImgW}×{p.ImgH} verkleinert)" : "")
-              + ". Der neue Rand wird als Maske markiert und mit Stärke 1 neu gezeichnet.";
+              + ". Das Bild lässt sich in der Vorschau mit einem Finger frei ziehen. Der neue Rand wird als Maske markiert und mit Stärke 1 neu gezeichnet.";
+        UpdatePreview();
+    }
+
+    private Outpaint.Plan? CurrentPlan()
+    {
+        int w = _canvas.ImageWidth, h = _canvas.ImageHeight;
+        if (w <= 0 || _format < 0) return null;
+        return Outpaint.ComputeAt(w, h, Outpaint.Formats[_format].Ratio, _extFx, _extFy, Outpaint.Extras[_extra].Value);
+    }
+
+    /// <summary>Knopf links/Mitte/rechts: Lage in Erweiterungsrichtung, die andere Richtung mittig.</summary>
+    private void SetAnchor(int n)
+    {
+        _anchor = n;
+        var dir = Outpaint.Direction(_canvas.ImageWidth, _canvas.ImageHeight, _format < 0 ? 0 : Outpaint.Formats[_format].Ratio);
+        if (dir == false) { _extFy = n / 2.0; _extFx = 0.5; } else { _extFx = n / 2.0; _extFy = 0.5; }
+    }
+
+    /// <summary>Knopf passend zur Lage markieren (keiner, wenn frei gezogen).</summary>
+    private void MatchAnchor()
+    {
+        var dir = Outpaint.Direction(_canvas.ImageWidth, _canvas.ImageHeight, _format < 0 ? 0 : Outpaint.Formats[_format].Ratio);
+        double main = dir == false ? _extFy : _extFx, other = dir == false ? _extFx : _extFy;
+        _anchor = other != 0.5 ? -1 : main == 0 ? 0 : main == 0.5 ? 1 : main == 1 ? 2 : -1;
+    }
+
+    /// <summary>Vorschau der erweiterten Leinwand, solange der Abschnitt offen ist (und kein Bild zum Einfügen lose aufliegt).</summary>
+    private void UpdatePreview()
+    {
+        if (CurrentPlan() is { } p && p.Changed && _extendBox.IsVisible && !_canvas.PasteActive)
+        {
+            double s = p.ImgW / (double)_canvas.ImageWidth;
+            _canvas.SetPreview((float)(p.CanvasW / s), (float)(p.CanvasH / s), (float)(p.X / s), (float)(p.Y / s));
+        }
+        else _canvas.ClearPreview();
     }
 
     private async Task ExtendAsync()
     {
         if (_canvas.ImagePath is not { } path || _format < 0) return;
         var fmt = Outpaint.Formats[_format];
-        var plan = Outpaint.Compute(_canvas.ImageWidth, _canvas.ImageHeight, fmt.Ratio, _anchor / 2.0, Outpaint.Extras[_extra].Value);
+        var plan = Outpaint.ComputeAt(_canvas.ImageWidth, _canvas.ImageHeight, fmt.Ratio, _extFx, _extFy, Outpaint.Extras[_extra].Value);
         if (!plan.Changed) return;
         _extendGo.IsEnabled = false;
         try
         {
             _status.Text = "Erweitere die Leinwand …";
             string file = await Task.Run(() => ForeignImage.Extend(path, plan));
+            _extendBox.IsVisible = false;
+            _canvas.ClearPreview();
+            _extFx = _extFy = 0.5; _anchor = 1;
             _canvas.Load(file);
             _canvas.SetExtend(plan);
             _extendLabel = fmt.Ratio > 0 ? fmt.Label : "ringsum";
@@ -369,6 +424,7 @@ public sealed class InpaintPage : ContentPage
             _pasteSize.Value = 1;
             float w = (float)(loaded.W * _pasteFit), h = (float)(loaded.H * _pasteFit);
             _canvas.SetPaste(bmp, w, h);
+            UpdatePreview();
             _canvas.PasteX = (_canvas.ImageWidth - w) / 2; _canvas.PasteY = (_canvas.ImageHeight - h) / 2;
             _canvas.Invalidate();
             ShowPaste();
@@ -388,6 +444,7 @@ public sealed class InpaintPage : ContentPage
     {
         _paste = null;
         _canvas.SetPaste(null);
+        UpdatePreview();
         ShowPaste();
     }
 

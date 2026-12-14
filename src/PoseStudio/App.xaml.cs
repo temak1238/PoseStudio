@@ -599,6 +599,13 @@ public partial class App : Application
                         sb.Append(wp.PasteTest(Path.Combine(Path.GetTempPath(), "posestudio-paste-test")));
                         wp.Close();
                     }
+                    {
+                        var wd = new Swarm.InpaintWindow(e.Args[1], baseP, none);
+                        wd.Show();
+                        await Task.Delay(500);
+                        sb.Append(wd.ExtendDragTest(Path.ChangeExtension(e.Args[2], null) + ".erweitern-ziehen.png"));
+                        wd.Close();
+                    }
                     sb.Append(Swarm.InpaintWindow.ForeignTest(Path.Combine(Path.GetTempPath(), "posestudio-foreign-test")));
                     // Segment-Block und ControlNet/Refiner fallen weg
                     var job = w.BuildJob(out _)!.Value;

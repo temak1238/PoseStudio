@@ -79,7 +79,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     // Ansicht: Bildpunkt → Ansicht = p * scale + offset; scale = fit * zoom, offset = zentriert + pan
     private float _zoom = 1, _panX, _panY;
     // Gesten
-    private enum Mode2 { None, Draw, Gesture, Pan, MovePaste }
+    private enum Mode2 { None, Draw, Gesture, Pan, MovePaste, MovePreview }
     private Mode2 _mode;
     private float _g0Zoom, _g0PanX, _g0PanY, _g0Dist;
     private PointF _g0Center;
@@ -161,14 +161,44 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
 
     // ------------------------------------------------------------------ Ansicht
 
-    private float Fit => ImageWidth <= 0 || Width <= 0 ? 1 : (float)Math.Min(Width / ImageWidth, Height / ImageHeight);
+    // Vorschau beim Erweitern: Leinwand (Bildeinheiten) mit dem Bild an (OX, OY); ein Finger zieht das Bild
+    private (float W, float H, float OX, float OY)? _preview;
+    /// <summary>Bild in der Vorschau gezogen (Verschiebung in Bildpixeln) bzw. losgelassen.</summary>
+    public event Action<float, float>? PreviewDragged;
+    public event Action? PreviewDragEnded;
+    public bool PreviewActive => _preview != null;
+    private float _lastX, _lastY;
+
+    public void SetPreview(float w, float h, float ox, float oy)
+    {
+        bool was = _preview != null;
+        _preview = (w, h, ox, oy);
+        if (!was) { _zoom = 1; _panX = _panY = 0; }
+        Invalidate();
+    }
+
+    public void ClearPreview()
+    {
+        if (_preview == null) return;
+        _preview = null;
+        _zoom = 1; _panX = _panY = 0;
+        Invalidate();
+    }
+
+    private float ContentW => _preview?.W ?? ImageWidth;
+    private float ContentH => _preview?.H ?? ImageHeight;
+    private float Fit => ImageWidth <= 0 || Width <= 0 ? 1 : (float)Math.Min(Width / ContentW, Height / ContentH);
     private float Scale => Fit * _zoom;
-    private float OffX => (float)(Width - ImageWidth * Scale) / 2 + _panX;
-    private float OffY => (float)(Height - ImageHeight * Scale) / 2 + _panY;
+    /// <summary>Linke obere Ecke des Inhalts (Bild bzw. Vorschau-Leinwand) in der Ansicht.</summary>
+    private float CX => (float)(Width - ContentW * Scale) / 2 + _panX;
+    private float CY => (float)(Height - ContentH * Scale) / 2 + _panY;
+    /// <summary>Linke obere Ecke des Bildes in der Ansicht.</summary>
+    private float OffX => CX + (_preview?.OX ?? 0) * Scale;
+    private float OffY => CY + (_preview?.OY ?? 0) * Scale;
     /// <summary>Das Bild nicht ganz aus der Ansicht schieben: seine Mitte bleibt innerhalb von Bild bzw. Ansicht.</summary>
     private void ClampPan()
     {
-        float mx = (float)Math.Max(ImageWidth * Scale, Width) / 2, my = (float)Math.Max(ImageHeight * Scale, Height) / 2;
+        float mx = (float)Math.Max(ContentW * Scale, Width) / 2, my = (float)Math.Max(ContentH * Scale, Height) / 2;
         _panX = Math.Clamp(_panX, -mx, mx); _panY = Math.Clamp(_panY, -my, my);
     }
 
@@ -178,6 +208,18 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     {
         if (_baseImg == null || ImageWidth <= 0) return;
         float s = Scale, ox = OffX, oy = OffY, w = ImageWidth * s, h = ImageHeight * s;
+        if (_preview is { } pv)
+        {
+            canvas.FillColor = Color.FromRgba(128, 136, 144, 64);
+            canvas.FillRectangle(CX, CY, pv.W * s, pv.H * s);
+            canvas.StrokeColor = Colors.White;
+            canvas.StrokeSize = 1.5f;
+            canvas.StrokeDashPattern = new float[] { 6, 4 };
+            canvas.DrawRectangle(CX, CY, pv.W * s, pv.H * s);
+            canvas.StrokeDashPattern = null;
+            canvas.DrawImage(_baseImg, ox, oy, w, h);
+            return;
+        }
         canvas.DrawImage(_baseImg, ox, oy, w, h);
         if (_colorImg != null) canvas.DrawImage(_colorImg, ox, oy, w, h);
         if (_maskImg != null || _extendImg != null)
@@ -229,6 +271,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         if (phase == 2)
         {
             if (_mode == Mode2.Draw) CommitCurrent();
+            if (_mode == Mode2.MovePreview) PreviewDragEnded?.Invoke();
             _mode = Mode2.None; _finger = null;
             Invalidate();
             return;
@@ -247,12 +290,12 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
             {
                 // Bildpunkt unter der Fingermitte bei Gestenbeginn wandert mit der Mitte mit
                 float s0 = Fit * _g0Zoom;
-                float ox0 = (float)(Width - ImageWidth * s0) / 2 + _g0PanX, oy0 = (float)(Height - ImageHeight * s0) / 2 + _g0PanY;
+                float ox0 = (float)(Width - ContentW * s0) / 2 + _g0PanX, oy0 = (float)(Height - ContentH * s0) / 2 + _g0PanY;
                 float ix = (_g0Center.X - ox0) / s0, iy = (_g0Center.Y - oy0) / s0;
                 _zoom = Math.Clamp(_g0Zoom * d / _g0Dist, 1, 12);
                 float s1 = Fit * _zoom;
-                _panX = c.X - ix * s1 - (float)(Width - ImageWidth * s1) / 2;
-                _panY = c.Y - iy * s1 - (float)(Height - ImageHeight * s1) / 2;
+                _panX = c.X - ix * s1 - (float)(Width - ContentW * s1) / 2;
+                _panY = c.Y - iy * s1 - (float)(Height - ContentH * s1) / 2;
                 ClampPan();
             }
             Invalidate();
@@ -261,6 +304,12 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         if (t.Length == 0) return;
         if (_mode == Mode2.Gesture) return;   // ein Finger bleibt nach dem Zoomen liegen: nichts malen
         if (_mode == Mode2.None && phase != 0) return;   // Restfinger nach einer Geste malt erst nach neuem Aufsetzen
+        if (_mode == Mode2.MovePreview || _mode == Mode2.None && PreviewActive && Mode != Tool.Pan)
+        {
+            if (_mode == Mode2.None) { _mode = Mode2.MovePreview; _lastX = t[0].X; _lastY = t[0].Y; }
+            else { PreviewDragged?.Invoke((t[0].X - _lastX) / Scale, (t[0].Y - _lastY) / Scale); _lastX = t[0].X; _lastY = t[0].Y; }
+            return;
+        }
         if (_mode == Mode2.MovePaste || _mode == Mode2.None && PasteActive && Mode != Tool.Pan)
         {
             if (_mode == Mode2.None) { _mode = Mode2.MovePaste; _p0X = PasteX; _p0Y = PasteY; _g0Center = t[0]; }

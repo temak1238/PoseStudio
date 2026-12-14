@@ -132,6 +132,99 @@ public partial class InpaintWindow : Window
 
     private Outpaint.Format ChosenFormat => (Outpaint.Format)(_formatButtons.FirstOrDefault(b => b.IsChecked == true)?.Tag ?? Outpaint.Formats[0]);
     private double ChosenAnchor => Anchor0.IsChecked == true ? 0 : Anchor2.IsChecked == true ? 1 : 0.5;
+    // freie Lage beim Erweitern (Anteil des freien Platzes links/oben), per Ziehen in der Vorschau oder über die Knöpfe
+    private double _extFx = 0.5, _extFy = 0.5;
+    private bool _extPreview, _extDrag, _anchorBusy;
+    private Point _extGrab;
+    private Outpaint.Plan CurrentPlan => Outpaint.ComputeAt(_image.PixelWidth, _image.PixelHeight, ChosenFormat.Ratio, _extFx, _extFy, ChosenExtra);
+
+    /// <summary>Knopf links/Mitte/rechts: Lage in Erweiterungsrichtung setzen, die andere Richtung mittig.</summary>
+    private void Anchor_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _anchorBusy) return;
+        var dir = Outpaint.Direction(_image.PixelWidth, _image.PixelHeight, ChosenFormat.Ratio);
+        double a = ChosenAnchor;
+        if (dir == false) { _extFy = a; _extFx = 0.5; } else { _extFx = a; _extFy = 0.5; }
+        Extend_Changed(sender, e);
+    }
+
+    /// <summary>Knöpfe passend zur aktuellen Lage markieren (keiner, wenn frei gezogen).</summary>
+    private void MarkAnchor()
+    {
+        var dir = Outpaint.Direction(_image.PixelWidth, _image.PixelHeight, ChosenFormat.Ratio);
+        double main = dir == false ? _extFy : _extFx, other = dir == false ? _extFx : _extFy;
+        _anchorBusy = true;
+        Anchor0.IsChecked = other == 0.5 && main == 0;
+        Anchor1.IsChecked = other == 0.5 && main == 0.5;
+        Anchor2.IsChecked = other == 0.5 && main == 1;
+        _anchorBusy = false;
+    }
+
+    /// <summary>Vorschau der erweiterten Leinwand (solange „Bild erweitern“ aufgeklappt ist): grauer Rahmen, Bild darin frei ziehbar.</summary>
+    private void ShowExtendPreview()
+    {
+        if (!_ready) return;
+        int w = _image.PixelWidth, h = _image.PixelHeight;
+        var p = CurrentPlan;
+        bool on = ExtendExpander.IsExpanded && _pasteSrc == null && p.Changed;
+        if (on)
+        {
+            double s = p.ImgW / (double)w;
+            Stage.Width = p.CanvasW / s; Stage.Height = p.CanvasH / s;
+            BaseImage.Margin = new Thickness(p.X / s, p.Y / s, 0, 0);
+            PreviewFrame.Visibility = Visibility.Visible;
+            PreviewFrame.StrokeThickness = 2 / Zoom.ScaleX;
+            Ink.Visibility = Visibility.Hidden; SoftMask.Visibility = Visibility.Hidden; ContextRect.Visibility = Visibility.Collapsed;
+            BaseImage.Cursor = Cursors.SizeAll;
+        }
+        else if (_extPreview)
+        {
+            Stage.Width = w; Stage.Height = h;
+            BaseImage.Margin = new Thickness(0);
+            PreviewFrame.Visibility = Visibility.Collapsed;
+            Ink.Visibility = Visibility.Visible;
+            SoftMask.Visibility = SoftMask.Source != null ? Visibility.Visible : Visibility.Collapsed;
+            BaseImage.Cursor = null;
+            UpdateContextRect();
+        }
+        bool changed = on != _extPreview;
+        _extPreview = on;
+        if (changed) Dispatcher.BeginInvoke(Fit);
+    }
+
+    private void ExtendExpander_Toggled(object sender, RoutedEventArgs e) => ShowExtendPreview();
+
+    private void Base_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_extPreview || PanTool) return;
+        _extDrag = true;
+        _extGrab = e.GetPosition(Stage);
+        BaseImage.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void Base_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_extDrag) return;
+        var pt = e.GetPosition(Stage);
+        var p = CurrentPlan;
+        double s = p.ImgW / (double)_image.PixelWidth;
+        if (p.CanvasW > p.ImgW) _extFx = Math.Clamp(_extFx + (pt.X - _extGrab.X) * s / (p.CanvasW - p.ImgW), 0, 1);
+        if (p.CanvasH > p.ImgH) _extFy = Math.Clamp(_extFy + (pt.Y - _extGrab.Y) * s / (p.CanvasH - p.ImgH), 0, 1);
+        _extGrab = pt;
+        ShowExtendPreview();
+    }
+
+    private void Base_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_extDrag) return;
+        _extDrag = false;
+        BaseImage.ReleaseMouseCapture();
+        _extFx = Outpaint.Snap(_extFx); _extFy = Outpaint.Snap(_extFy);
+        MarkAnchor();
+        Extend_Changed(this, new RoutedEventArgs());
+        e.Handled = true;
+    }
     private double ChosenExtra => Extra2.IsChecked == true ? 0.5 : Extra1.IsChecked == true ? 0.25 : 0;
 
     private void Extend_Changed(object sender, RoutedEventArgs e)
@@ -142,24 +235,32 @@ public partial class InpaintWindow : Window
         var labels = Outpaint.AnchorLabels(dir != false);
         Anchor0.Content = labels[0]; Anchor2.Content = labels[2];
         Anchor0.IsEnabled = Anchor2.IsEnabled = dir != null;
-        var p = Outpaint.Compute(w, h, ChosenFormat.Ratio, ChosenAnchor, ChosenExtra);
+        MarkAnchor();
+        var p = CurrentPlan;
         ExtendButton.IsEnabled = p.Changed;
         ExtendInfo.Text = !p.Changed ? "Das Bild hat schon dieses Format – „Zusätzlich ringsum“ wählen, um es zu vergrößern."
             : $"Neue Größe {p.CanvasW}×{p.CanvasH}" + (p.ImgW < w ? $" (Bild dafür auf {p.ImgW}×{p.ImgH} verkleinert, höchstens {Outpaint.MaxSide} px)" : "")
-              + ". Der neue Rand wird als Maske markiert und mit Stärke 1 neu gezeichnet; den Prompt unten anpassen, falls dort etwas Bestimmtes hin soll.";
+              + ". Das Bild lässt sich in der Vorschau frei ziehen. Der neue Rand wird als Maske markiert und mit Stärke 1 neu gezeichnet; den Prompt unten anpassen, falls dort etwas Bestimmtes hin soll.";
+        ShowExtendPreview();
     }
 
     private void Extend_Click(object sender, RoutedEventArgs e)
     {
-        try { ApplyExtend(ChosenFormat, ChosenAnchor, ChosenExtra); }
+        try { ApplyExtendAt(ChosenFormat, _extFx, _extFy, ChosenExtra); }
         catch (Exception ex) { StatusText.Text = "Erweitern: " + ex.Message; }
     }
 
     /// <summary>Leinwand erweitern: Original hineinsetzen, Rand vorfüllen, als neues Arbeitsbild laden, Rand als Maske markieren.</summary>
     internal Outpaint.Plan ApplyExtend(Outpaint.Format format, double anchor, double extra)
     {
+        var dir = Outpaint.Direction(_image.PixelWidth, _image.PixelHeight, format.Ratio);
+        return ApplyExtendAt(format, dir == true ? anchor : 0.5, dir == false ? anchor : 0.5, extra);
+    }
+
+    internal Outpaint.Plan ApplyExtendAt(Outpaint.Format format, double fx, double fy, double extra)
+    {
         int w = _image.PixelWidth, h = _image.PixelHeight;
-        var plan = Outpaint.Compute(w, h, format.Ratio, anchor, extra);
+        var plan = Outpaint.ComputeAt(w, h, format.Ratio, fx, fy, extra);
         if (!plan.Changed) throw new InvalidOperationException("Das Bild hat schon dieses Format.");
         BitmapSource src = _image;
         if (plan.ImgW != w || plan.ImgH != h) src = new TransformedBitmap(src, new ScaleTransform(plan.ImgW / (double)w, plan.ImgH / (double)h));
@@ -174,6 +275,8 @@ public partial class InpaintWindow : Window
         using (var fs = File.Create(file)) enc.Save(fs);
         Ink.Strokes.Clear();
         _history.Clear(); _history.Add(new StrokeCollection()); _historyPos = 0;
+        ExtendExpander.IsExpanded = false;   // Vorschau aus, bevor das neue Bild geladen wird
+        _extFx = _extFy = 0.5;
         LoadImage(file);
         SetExtendMask(plan);
         _extendLabel = format.Ratio > 0 ? format.Label : "ringsum";
@@ -286,7 +389,7 @@ public partial class InpaintWindow : Window
     {
         double w = Scroller.ActualWidth - 24, h = Scroller.ActualHeight - 24;
         if (w <= 0 || h <= 0 || _image == null) return;
-        SetZoom(Math.Min(w / _image.PixelWidth, h / _image.PixelHeight));
+        SetZoom(Math.Min(w / Stage.Width, h / Stage.Height));
     }
 
     private void SetZoom(double z)
@@ -665,6 +768,52 @@ public partial class InpaintWindow : Window
         bool j = job is { } jj && jj.P["width"]!.GetValue<int>() == plan.CanvasW && jj.P["height"]!.GetValue<int>() == plan.CanvasH
                  && jj.P["initimagecreativity"]!.GetValue<double>() == 1 && Inpaint.Caption(jj.O).StartsWith("Erweitert");
         sb.AppendLine($"Fenster: {w}×{h} → {plan.CanvasW}×{plan.CanvasH} ({fmt.Label}) {size}, Maske Rand/Verlauf {band}/Mitte {m}, Auftrag {j} {problem}" + (size && m && j ? "" : " FEHLER"));
+        return sb.ToString();
+    }
+
+    /// <summary>Testmodus: Vorschau beim Erweitern, Bild ziehen, Einrasten, Übernahme der Lage.</summary>
+    internal string ExtendDragTest(string? shot = null)
+    {
+        var sb = new System.Text.StringBuilder();
+        int w = _image.PixelWidth, h = _image.PixelHeight;
+        bool core = Outpaint.Snap(0.02) == 0 && Outpaint.Snap(0.49) == 0.5 && Outpaint.Snap(0.3) == 0.3 && Outpaint.Snap(0.99) == 1
+                    && Outpaint.ComputeAt(1000, 1000, 0, 0, 1, 0.5) is { X: 0 } c && c.Y == c.CanvasH - c.ImgH;
+        sb.AppendLine($"Einrasten und freie Lage (Kern): {core}" + (core ? "" : " FEHLER"));
+        var fmt = w < h ? Outpaint.Formats[0] : Outpaint.Formats[5];
+        _formatButtons[Array.IndexOf(Outpaint.Formats, fmt)].IsChecked = true;
+        Extra1.IsChecked = true;   // ringsum +25 %: Platz in beiden Richtungen
+        ExtendExpander.IsExpanded = true;
+        var p0 = CurrentPlan;
+        bool preview = _extPreview && PreviewFrame.Visibility == Visibility.Visible && Math.Abs(Stage.Width - p0.CanvasW * w / (double)p0.ImgW) < 1;
+        // ziehen wie mit der Maus: 30 % des freien Platzes nach links, ganz nach unten
+        _extDrag = true; _extGrab = new Point(0, 0);
+        double s = p0.ImgW / (double)w;
+        var target = new Point(-0.3 * (p0.CanvasW - p0.ImgW) / s, 2.0 * (p0.CanvasH - p0.ImgH) / s);
+        _extFx = Math.Clamp(_extFx + target.X * s / (p0.CanvasW - p0.ImgW), 0, 1);
+        _extFy = Math.Clamp(_extFy + target.Y * s / (p0.CanvasH - p0.ImgH), 0, 1);
+        _extDrag = false;
+        _extFx = Outpaint.Snap(_extFx); _extFy = Outpaint.Snap(_extFy);
+        MarkAnchor(); Extend_Changed(this, new RoutedEventArgs());
+        double fxDone = _extFx, fyDone = _extFy;
+        bool moved = Math.Abs(_extFx - 0.2) < 0.01 && _extFy == 1 && Anchor0.IsChecked != true && Anchor1.IsChecked != true && Anchor2.IsChecked != true;
+        if (shot != null)
+        {
+            Fit(); UpdateLayout();
+            Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            var root = (FrameworkElement)Content;
+            var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(root);
+            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+            using var fs = File.Create(shot); enc.Save(fs);
+        }
+        var plan = ApplyExtendAt(fmt, _extFx, _extFy, ChosenExtra);
+        bool applied = plan.Y == plan.CanvasH - plan.ImgH && Math.Abs(plan.X - 0.2 * (plan.CanvasW - plan.ImgW)) <= 1 && !_extPreview
+                       && Math.Abs(Stage.Width - plan.CanvasW) < 1 && Ink.Visibility == Visibility.Visible;
+        var g = Gray(RenderMask());
+        bool mask = g[(plan.CanvasH - 2) * plan.CanvasW + plan.X + plan.ImgW / 2] < 30 && g[plan.CanvasW / 2] > 200;   // unten bleibt Bild, oben Rand
+        sb.AppendLine($"Vorschau {preview}, gezogen auf {fxDone:F2}/{fyDone:F2} {moved}, eingesetzt bei {plan.X},{plan.Y} von {plan.CanvasW}×{plan.CanvasH} {applied}, Maske unten frei {mask}"
+                      + (preview && moved && applied && mask ? "" : " FEHLER"));
+        Extra0.IsChecked = true;
         return sb.ToString();
     }
 

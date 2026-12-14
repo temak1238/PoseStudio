@@ -31,6 +31,14 @@ public static class Outpaint
     /// gilt für die Richtung, in die das Format erweitert; die andere Richtung bleibt mittig.</summary>
     public static Plan Compute(int w, int h, double ratio, double anchor, double extra, int maxSide = MaxSide)
     {
+        var dir = Direction(w, h, ratio);
+        return ComputeAt(w, h, ratio, dir == true ? anchor : 0.5, dir == false ? anchor : 0.5, extra, maxSide);
+    }
+
+    /// <summary>Wie <see cref="Compute"/>, aber mit freier Lage: <paramref name="fx"/>/<paramref name="fy"/> = Anteil des freien Platzes
+    /// links bzw. oben (0 = Bild ganz links/oben, 0,5 = mittig, 1 = ganz rechts/unten). Gilt in jeder Richtung, in der Platz ist.</summary>
+    public static Plan ComputeAt(int w, int h, double ratio, double fx, double fy, double extra, int maxSide = MaxSide)
+    {
         if (w <= 0 || h <= 0) throw new ArgumentException("Bildgröße fehlt.");
         double r0 = w / (double)h;
         if (ratio <= 0) ratio = r0;
@@ -41,10 +49,16 @@ public static class Outpaint
         double s = Math.Min(1, maxSide / Math.Max(cw, ch));
         int iw = Math.Max(1, (int)Math.Round(w * s)), ih = Math.Max(1, (int)Math.Round(h * s));
         int CW = Math.Max(iw, Ceil8(cw * s)), CH = Math.Max(ih, Ceil8(ch * s));
-        double a = Math.Clamp(anchor, 0, 1);
-        int x = (int)Math.Round((CW - iw) * (horizontal ? a : 0.5));
-        int y = (int)Math.Round((CH - ih) * (vertical ? a : 0.5));
+        int x = (int)Math.Round((CW - iw) * Math.Clamp(fx, 0, 1));
+        int y = (int)Math.Round((CH - ih) * Math.Clamp(fy, 0, 1));
         return new Plan(CW, CH, x, y, iw, ih, !vertical);
+    }
+
+    /// <summary>Lage nach dem Ziehen einrasten lassen: nahe am Rand oder an der Mitte (±3 %) genau dorthin.</summary>
+    public static double Snap(double f)
+    {
+        f = Math.Clamp(f, 0, 1);
+        return f < 0.03 ? 0 : f > 0.97 ? 1 : Math.Abs(f - 0.5) < 0.03 ? 0.5 : f;
     }
 
     private static int Ceil8(double v) => (int)Math.Ceiling(v / 8 - 1e-9) * 8;

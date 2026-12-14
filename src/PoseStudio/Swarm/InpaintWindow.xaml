@@ -89,16 +89,16 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="18,16,18,10">
                         <TextBlock x:Name="SourceNote" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedText}" Margin="0,0,0,12" />
-                        <Expander x:Name="ExtendExpander" Header="⤢ Bild erweitern (z. B. Hoch- zu Querformat)" Margin="0,0,0,16">
+                        <Expander x:Name="ExtendExpander" Expanded="ExtendExpander_Toggled" Collapsed="ExtendExpander_Toggled" Header="⤢ Bild erweitern (z. B. Hoch- zu Querformat)" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Text="Format" Margin="0,8,0,0" />
                                 <WrapPanel x:Name="ExtendFormats" Margin="0,6,0,0" />
                                 <TextBlock Text="Wo bleibt das Bild?" Margin="0,10,0,0" />
                                 <Border Background="{DynamicResource FieldBg}" CornerRadius="9" Padding="3" Margin="0,6,0,0" HorizontalAlignment="Left">
                                     <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="Anchor0" Style="{StaticResource Seg}" GroupName="Anchor" Content="Bild links" Checked="Extend_Changed" />
-                                        <RadioButton x:Name="Anchor1" Style="{StaticResource Seg}" GroupName="Anchor" Content="Mitte" IsChecked="True" Checked="Extend_Changed" />
-                                        <RadioButton x:Name="Anchor2" Style="{StaticResource Seg}" GroupName="Anchor" Content="Bild rechts" Checked="Extend_Changed" />
+                                        <RadioButton x:Name="Anchor0" Style="{StaticResource Seg}" GroupName="Anchor" Content="Bild links" Checked="Anchor_Checked" />
+                                        <RadioButton x:Name="Anchor1" Style="{StaticResource Seg}" GroupName="Anchor" Content="Mitte" IsChecked="True" Checked="Anchor_Checked" />
+                                        <RadioButton x:Name="Anchor2" Style="{StaticResource Seg}" GroupName="Anchor" Content="Bild rechts" Checked="Anchor_Checked" />
                                     </StackPanel>
                                 </Border>
                                 <TextBlock Text="Zusätzlich ringsum (weiter weg)" Margin="0,10,0,0" />
@@ -222,8 +222,10 @@
                           PreviewMouseDown="Scroller_PreviewMouseDown" PreviewMouseMove="Scroller_PreviewMouseMove" PreviewMouseUp="Scroller_PreviewMouseUp">
                 <Grid x:Name="Stage" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <Grid.LayoutTransform><ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1" /></Grid.LayoutTransform>
-                    <Image x:Name="BaseImage" Stretch="Fill" />
-                    <InkCanvas x:Name="Ink" Background="Transparent" Cursor="Cross" MouseMove="Ink_MouseMove" MouseLeave="Ink_MouseLeave" />
+                    <Rectangle x:Name="PreviewFrame" Fill="#40808890" Stroke="White" StrokeDashArray="6 4" Visibility="Collapsed" IsHitTestVisible="False" />
+                    <Image x:Name="BaseImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"
+                           MouseLeftButtonDown="Base_MouseDown" MouseMove="Base_MouseMove" MouseLeftButtonUp="Base_MouseUp" />
+                    <InkCanvas x:Name="Ink" HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent" Cursor="Cross" MouseMove="Ink_MouseMove" MouseLeave="Ink_MouseLeave" />
                     <Image x:Name="SoftMask" Stretch="Fill" IsHitTestVisible="False" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top" />
                     <Canvas IsHitTestVisible="False">
                         <Rectangle x:Name="ContextRect" Stroke="White" StrokeDashArray="6 4" Visibility="Collapsed" />

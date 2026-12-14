@@ -76,6 +76,7 @@ public partial class InpaintWindow
             PastePanel.Visibility = Visibility.Visible;
             PasteLayer.Visibility = Visibility.Visible;
             PasteExpander.IsExpanded = true;
+            ShowExtendPreview();
             ShowPaste();
             StatusText.Text = $"„{Path.GetFileName(file)}“ liegt auf dem Bild – verschieben, Größe einstellen, dann „Einsetzen“.";
         }
@@ -143,6 +144,7 @@ public partial class InpaintWindow
         PasteOverlay.Source = null;
         PasteLayer.Visibility = Visibility.Collapsed;
         PastePanel.Visibility = Visibility.Collapsed;
+        ShowExtendPreview();
     }
 
     private void PasteApply_Click(object sender, RoutedEventArgs e)
