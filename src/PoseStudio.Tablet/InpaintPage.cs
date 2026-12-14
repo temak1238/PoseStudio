@@ -65,6 +65,7 @@ public sealed class InpaintPage : ContentPage
     private int _format = -1, _anchor = 1, _extra;
     /// <summary>Freie Lage beim Erweitern: Anteil des freien Platzes links/oben (per Ziehen oder über die Knöpfe).</summary>
     private double _extFx = 0.5, _extFy = 0.5;
+    private readonly CheckBox _noPeople = new() { Color = Ui.Accent, IsChecked = Preferences.Get("ip_keine_personen", true) };
     private string? _extendLabel;
     private bool? _landscape;
     private int _pending;
@@ -183,6 +184,8 @@ public sealed class InpaintPage : ContentPage
         _extendBox.Add(Labeled("Format", SegFrame(fmtGrid)));
         _extendBox.Add(Labeled("Wo bleibt das Bild?", SegFrame(SegGrid(_anchorButtons, new[] { "Bild links", "Mitte", "Bild rechts" }, n => { SetAnchor(n); ShowExtend(); }))));
         _extendBox.Add(Labeled("Zusätzlich ringsum (weiter weg)", SegFrame(SegGrid(_extraButtons, Outpaint.Extras.Select(e => e.Label).ToArray(), n => { _extra = n; ShowExtend(); }))));
+        _noPeople.CheckedChanged += (_, e) => Preferences.Set("ip_keine_personen", e.Value);
+        _extendBox.Add(new HorizontalStackLayout { Spacing = 4, Children = { _noPeople, new Label { Text = "Keine weiteren Personen im neuen Rand", TextColor = Ui.Text, FontSize = 14, VerticalOptions = LayoutOptions.Center } } });
         _extendBox.Add(_extendInfo);
         _extendGo = new Button { Text = "Leinwand erweitern", BackgroundColor = Ui.AccentSoft, TextColor = Ui.AccentText, CornerRadius = 10, HeightRequest = 42, Padding = new Thickness(14, 0), HorizontalOptions = LayoutOptions.Start };
         _extendGo.Clicked += async (_, _) => await ExtendAsync();
@@ -620,6 +623,7 @@ public sealed class InpaintPage : ContentPage
             Model = _model.Id,
             FamilyVae = _model.Id == "" ? null : _model.FamilyVae,
             Extend = _canvas.Extended ? _extendLabel ?? "Rand" : null,
+            NoExtraPeople = _noPeople.IsChecked,
             Pasted = _canvas.PastedMask ? _pasteLabel : null,
         };
         Preferences.Set("ip_davor", o.PrependImagePrompt);

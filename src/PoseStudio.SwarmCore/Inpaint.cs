@@ -33,6 +33,8 @@ public static class Inpaint
         public string? FamilyVae { get; set; }
         /// <summary>Bild wurde erweitert (Outpaint): Beschriftung des Formats, sonst null.</summary>
         public string? Extend { get; set; }
+        /// <summary>Beim Erweitern keine zusätzlichen Personen im neuen Rand (Begriffe in den Negativ-Prompt).</summary>
+        public bool NoExtraPeople { get; set; } = true;
         /// <summary>Bild eingefügt (weiche Maske): Beschriftung, sonst null.</summary>
         public string? Pasted { get; set; }
     }
@@ -75,6 +77,7 @@ public static class Inpaint
         foreach (var key in p.Select(kv => kv.Key).Where(k => DropPrefixes.Any(k.StartsWith)).ToList()) p.Remove(key);
         string basePrompt = StripSegments(p["prompt"]?.ToString() ?? "");
         if (o.FamilyVae != null) basePrompt = StripLoraTags(basePrompt);
+        if (o.Extend != null && o.NoExtraPeople) basePrompt = SceneOnly(basePrompt);
         string own = o.Prompt.Trim();
         p["prompt"] = own == "" ? basePrompt : o.PrependImagePrompt && basePrompt != "" ? basePrompt.TrimEnd(' ', ',') + ", " + own : own;
         p["images"] = Math.Clamp(o.Count, 1, 16);
@@ -90,6 +93,8 @@ public static class Inpaint
         p["maskshrinkgrow"] = ContextGrow(maskBox.W, maskBox.H, o.Context);
         if (o.Steps > 0) p["steps"] = o.Steps;
         if (o.Cfg > 0) p["cfgscale"] = o.Cfg;
+        if (o.Extend != null && o.NoExtraPeople)
+            p["negativeprompt"] = AddNoExtraPeople(p["negativeprompt"]?.ToString() ?? "", p["prompt"]?.ToString() ?? "");
         if (o.Extend != null || o.Pasted != null)
         {
             // Verlauf der Maske beim Zurücksetzen ins Bild behalten (sonst harte Kante an der 50-%-Schwelle)
@@ -103,6 +108,46 @@ public static class Inpaint
             if (o.FamilyVae.Trim() is var vae && vae != "" && !vae.Equals("Automatic", StringComparison.OrdinalIgnoreCase)) p["vae"] = vae; else p.Remove("vae");
         }
         return p;
+    }
+
+    private static readonly Regex PersonTag = new(
+        @"\b(\d\+?(girl|boy|other)s?|girls?|boys?|solo|women|woman|man|men|female|male|person|people|humans?|character|hair|bangs|ahoge|ponytail|twintails|braids?|eyes?|eyelashes|pupils|face|lips|mouth|teeth|tongue|smile|smiling|blush|expression|looking|breasts?|cleavage|nipples|navel|collarbone|shoulders?|arms?|hands?|fingers?|legs?|thighs?|feet|foot|toes|knees?|hips?|waist|ass|skin|body|nude|naked|dress|skirt|shirt|blouse|pants|shorts|jeans|hoodie|jacket|coat|sweater|uniform|outfit|clothes|clothing|bikini|swimsuit|lingerie|underwear|panties|bra|stockings|thighhighs|pantyhose|socks|shoes|boots|heels|gloves|hat|headwear|jewelry|necklace|earrings|ribbon|bow|standing|sitting|kneeling|lying|walking|running|pose|posing|holding|wearing|cowboy shot|full body|upper body|portrait|close-?up|from (above|below|behind|side))\b",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>Prompt nur mit Szene und Stil (für den neuen Rand beim Erweitern): Teile über Personen (Figur, Kleidung, Pose …) sowie
+    /// Charakter- und Serien-Tags fallen weg, „scenery, no humans“ kommt dazu. &lt;lora:…&gt; bleiben.</summary>
+    public static string SceneOnly(string prompt, BooruTags? tags = null)
+    {
+        tags ??= BooruTags.Default;
+        var keep = new List<string>();
+        foreach (var raw in prompt.Replace("\r", " ").Replace("\n", ",").Split(','))
+        {
+            string t = raw.Trim();
+            if (t == "") continue;
+            if (t.StartsWith("<lora:", StringComparison.OrdinalIgnoreCase)) { keep.Add(t); continue; }
+            string core = Regex.Replace(t, @"^\(+|[:\d.\s]*\)+$", "").Trim();   // Gewichtung (tag:1.2) abstreifen
+            if (PersonTag.IsMatch(core)) continue;
+            if (tags?.Find(core) is { Category: BooruTag.Character or BooruTag.Copyright }) continue;
+            keep.Add(t);
+        }
+        foreach (var add in new[] { "scenery", "no humans" })
+            if (!keep.Any(k => k.Equals(add, StringComparison.OrdinalIgnoreCase))) keep.Add(add);
+        return string.Join(", ", keep);
+    }
+
+    /// <summary>Negativ-Begriffe gegen eine zweite Figur im erweiterten Rand. Bei einer einzelnen Figur im Prompt (1girl/1boy/solo)
+    /// auch die Mehrzahl-Tags; steht schon eine Mehrzahl im Prompt (2girls …), bleiben die weg.</summary>
+    public static string AddNoExtraPeople(string negative, string prompt)
+    {
+        var tags = new List<string> { "extra person", "duplicate", "clone", "crowd" };
+        bool single = Regex.IsMatch(prompt, @"\b(1girl|1boy|1other|solo)\b", RegexOptions.IgnoreCase);
+        bool several = Regex.IsMatch(prompt, @"\b([2-9]\+?(girls|boys|others)|multiple (girls|boys|people))\b", RegexOptions.IgnoreCase);
+        if (single && !several) tags.InsertRange(0, new[] { "multiple girls", "multiple boys", "2girls", "2boys" });
+        var have = negative.Split(',').Select(t => t.Trim().ToLowerInvariant()).ToHashSet();
+        var add = tags.Where(t => !have.Contains(t)).ToList();
+        if (add.Count == 0) return negative;
+        string n = negative.TrimEnd().TrimEnd(',');
+        return (n == "" ? "" : n + ", ") + string.Join(", ", add);
     }
 
     /// <summary>Sind das Parameter eines Inpaint-Auftrags (mit Maske)?</summary>

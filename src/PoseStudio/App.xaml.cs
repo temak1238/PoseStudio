@@ -718,6 +718,51 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 4 && e.Args[0] == "--extend-live")
+        {
+            // --extend-live <bild> <ordner> <swarm-url>: Bild mit den eigenen Bilddaten (Modell, Prompt) erweitern – 16:9 mittig,
+            // 16:9 frei gezogen (Bild links unten, ringsum +25 %)
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                string dir = e.Args[2];
+                Directory.CreateDirectory(dir);
+                var sb = new System.Text.StringBuilder();
+                try
+                {
+                    Theme.Apply("Dunkel");
+                    var baseP = Swarm.ImageMeta.Read(File.ReadAllBytes(e.Args[1])) ?? throw new InvalidOperationException("Bild hat keine SwarmUI-Daten.");
+                    sb.AppendLine($"Modell {baseP["model"]}, Prompt {baseP["prompt"]}");
+                    var c = new Swarm.SwarmClient(e.Args[3]);
+                    await c.ConnectAsync();
+                    foreach (var (tag, fx, fy, extra, noPeople, seed) in new[] { ("ohne-haken-11", 0.15, 1.0, 0.25, false, 11L), ("mit-haken-11", 0.15, 1.0, 0.25, true, 11L),
+                                                                                 ("ohne-haken-22", 0.15, 1.0, 0.25, false, 22L), ("mit-haken-22", 0.15, 1.0, 0.25, true, 22L) })
+                    {
+                        Swarm.InpaintWindow.EnqueueJob none = (_, _, _, done) => done(Array.Empty<Swarm.SwarmResultItem>());
+                        var w = new Swarm.InpaintWindow(e.Args[1], baseP, none);
+                        w.Show();
+                        await Task.Delay(600);
+                        var plan = w.ApplyExtendAt(Swarm.Outpaint.Formats[0], fx, fy, extra);
+                        w.TestNoPeople(noPeople);
+                        File.Copy(w.CurrentImagePath, Path.Combine(dir, $"vorher-{tag}.png"), true);
+                        var job = w.BuildJob(out _)!.Value;
+                        job.P["images"] = 1;
+                        job.P["seed"] = seed;
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        var res = await c.GenerateAsync(job.P, null, CancellationToken.None);
+                        File.WriteAllBytes(Path.Combine(dir, $"nachher-{tag}.png"), await c.DownloadAsync(res[0].Path));
+                        sb.AppendLine($"  Negativ: {job.P["negativeprompt"]}");
+                        sb.AppendLine($"{tag}: {plan.CanvasW}×{plan.CanvasH}, Bild bei {plan.X},{plan.Y} – {sw.Elapsed.TotalSeconds:F0} s");
+                        w.Close();
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); }
+                File.WriteAllText(Path.Combine(dir, "ergebnis.txt"), sb.ToString());
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 5 && e.Args[0] == "--paste-live")
         {
             // --paste-live <bild> <png> <ordner> <swarm-url>: PNG einfügen, mit „Übergang“ und „Ganzes Objekt“ je ein echtes Bild

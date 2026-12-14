@@ -575,6 +575,7 @@ public partial class InpaintWindow : Window
             Model = ChosenModel,
             FamilyVae = ChosenFamilyVae,
             Extend = _extendKeep != null ? _extendLabel : null,
+            NoExtraPeople = NoPeopleCheck.IsChecked == true,
             Pasted = _extendMaskBmp != null ? _pasteLabel : null,
         };
         bool sketch = Ink.Strokes.Any(s => s.DrawingAttributes.ContainsPropertyData(ColorStroke));
@@ -767,6 +768,19 @@ public partial class InpaintWindow : Window
         var job = BuildJob(out var problem);
         bool j = job is { } jj && jj.P["width"]!.GetValue<int>() == plan.CanvasW && jj.P["height"]!.GetValue<int>() == plan.CanvasH
                  && jj.P["initimagecreativity"]!.GetValue<double>() == 1 && Inpaint.Caption(jj.O).StartsWith("Erweitert");
+        // keine weiteren Personen: Negativ-Prompt ergänzt, bei Mehrzahl im Prompt ohne „2girls“
+        string neg = job is { } jn ? jn.P["negativeprompt"]?.ToString() ?? "" : "";
+        bool np = neg.Contains("extra person") && neg.Contains("2girls") == System.Text.RegularExpressions.Regex.IsMatch(jn_prompt(), @"\b(1girl|1boy|solo)\b")
+                  && Inpaint.AddNoExtraPeople("bad", "2girls, park") == "bad, extra person, duplicate, clone, crowd"
+                  && Inpaint.AddNoExtraPeople("bad, crowd", "1girl, solo") == "bad, crowd, multiple girls, multiple boys, 2girls, 2boys, extra person, duplicate, clone";
+        string jn_prompt() => job?.P["prompt"]?.ToString() ?? "";
+        string scene = Inpaint.SceneOnly("masterpiece, (1girl:1.2), solo, long silver hair, blue dress, standing, city street, evening, @artist, <lora:style:0.8>, frieren, sousou no frieren, lanterns");
+        np &= scene == "masterpiece, city street, evening, @artist, <lora:style:0.8>, lanterns, scenery, no humans";
+        sb.AppendLine("Nur Szene: " + scene);
+        NoPeopleCheck.IsChecked = false;
+        bool npOff = BuildJob(out _) is { } j2 && !(j2.P["negativeprompt"]?.ToString() ?? "").Contains("extra person");
+        NoPeopleCheck.IsChecked = true;
+        sb.AppendLine($"Keine weiteren Personen: Negativ „…{Tail(neg)}“ {np}, ausgeschaltet {npOff}" + (np && npOff ? "" : " FEHLER"));
         sb.AppendLine($"Fenster: {w}×{h} → {plan.CanvasW}×{plan.CanvasH} ({fmt.Label}) {size}, Maske Rand/Verlauf {band}/Mitte {m}, Auftrag {j} {problem}" + (size && m && j ? "" : " FEHLER"));
         return sb.ToString();
     }
@@ -817,6 +831,7 @@ public partial class InpaintWindow : Window
         return sb.ToString();
     }
 
+    internal void TestNoPeople(bool on) => NoPeopleCheck.IsChecked = on;
     internal string CurrentImagePath => _imagePath;
 
     private void Shot(string file)

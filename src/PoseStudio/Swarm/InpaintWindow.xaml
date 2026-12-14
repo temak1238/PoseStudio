@@ -109,6 +109,8 @@
                                         <RadioButton x:Name="Extra2" Style="{StaticResource Seg}" GroupName="Extra" Content="+50 %" Checked="Extend_Changed" />
                                     </StackPanel>
                                 </Border>
+                                <CheckBox x:Name="NoPeopleCheck" Content="Keine weiteren Personen im neuen Rand" IsChecked="True" Margin="0,10,0,0"
+                                          ToolTip="Für den neuen Rand nur Szene und Stil aus dem Prompt des Bildes nehmen (Figur, Kleidung, Pose, Charakter fallen weg, dazu „scenery, no humans“) und „extra person, crowd …“ in den Negativ-Prompt – sonst malt das Modell die Figur im großen neuen Rand oft ein zweites Mal." />
                                 <TextBlock x:Name="ExtendInfo" FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0" />
                                 <Button x:Name="ExtendButton" Content="Leinwand erweitern" Height="32" Margin="0,8,0,0" HorizontalAlignment="Left" Padding="14,0" Click="Extend_Click" />
                             </StackPanel>
