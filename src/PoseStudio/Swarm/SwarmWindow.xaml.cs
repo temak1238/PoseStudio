@@ -22,6 +22,8 @@ public interface ISwarmScene
     BitmapSource RenderControl(int w, int h, bool regions);
     /// <summary>Anzahl der Figuren in der Szene (Regional Prompt ab zwei).</summary>
     int FigureCount => 1;
+    /// <summary>Ansicht je Figur von der Kamera aus („facing viewer“, „from side“, „from behind“), Index = Figur.</summary>
+    string[] FigureViews() => Array.Empty<string>();
     void UseAsReference(string path);
     /// <summary>Referenzfoto der aktiven Figur (Pfad) oder null.</summary>
     string? ReferenceImagePath { get; }
@@ -738,9 +740,9 @@ public partial class SwarmWindow : Window
         try
         {
             var regions = _s.Regional && _scene.FigureCount >= 2 ? SceneRegions(w, h) : null;
-            var p = _s.BuildParams(init, w, h, cn, regions, CurrentFamily);
+            var p = _s.BuildParams(init, w, h, cn, regions, CurrentFamily, _scene.FigureViews());
             string cnText = !_s.UseControlNet ? "" : cnBytes != null || cnScene ? $", {kind.Name.Split(' ')[0]} aus {(cnScene ? "Szene" : Path.GetFileName(cnPath))} {F(_s.ControlStrength)}" : $", ControlNet {F(_s.ControlStrength)}";
-            if (_s.UsesRegional(regions)) cnText += $", Prompt je Figur ({regions!.Count})";
+            if (_s.UsesRegional(regions)) cnText += _s.SameCharacter ? $", Character Sheet ({regions!.Count})" : $", Prompt je Figur ({regions!.Count})";
             return (p, $"{w}×{h}, " + (ownInit ? $"Init {Path.GetFileName(_s.InitFile)}, Creativity {F(_s.Creativity)}" + (_s.InitFileNoise > 0 ? $", Rauschen {F(_s.InitFileNoise)}" : "")
                                      : _s.UseInitImage ? $"Creativity {F(_s.Creativity)}" + (_s.InitNoiseSettings().Active ? $", Rauschen {F(_s.InitNoise)}/{F(_s.FloorNoise)}" : "") : "ohne Init Image") + cnText);
         }

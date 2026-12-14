@@ -1222,6 +1222,23 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     double PoseStudio.Swarm.ISwarmScene.PreviewAspect => CurrentPreviewAspect();
     int PoseStudio.Swarm.ISwarmScene.FigureCount => _figures.Count;
+    string[] PoseStudio.Swarm.ISwarmScene.FigureViews() => _figures.Select(f => FigureView(f, _cam)).ToArray();
+
+    /// <summary>Ansicht einer Figur von der Kamera aus (Danbooru-Tag): Brust zeigt zur Kamera, weg oder seitlich.</summary>
+    internal static string FigureView(Mannequin f, OrbitCamera cam)
+    {
+        var w = f.ChestWorld;
+        var o = w.Transform(new Point3D(0, 0, 0));
+        var fwd = w.Transform(new Point3D(0, 0, 1)) - o;
+        var toCam = cam.Position - f.PelvisWorld;
+        fwd = new Vector3D(fwd.X, 0, fwd.Z); toCam = new Vector3D(toCam.X, 0, toCam.Z);
+        if (fwd.Length < 1e-6 || toCam.Length < 1e-6) return "";
+        double d = Vector3D.DotProduct(fwd, toCam) / (fwd.Length * toCam.Length);
+        return d > 0.5 ? "facing viewer" : d < -0.5 ? "from behind" : "from side";
+    }
+
+    /// <summary>Testmodus: Figur um die Hochachse drehen.</summary>
+    internal void TestTurnFigure(int i, double deg) { _figures[i].Root.TwistValue = deg; _figures[i].Update(); }
 
     /// <summary>Posen-Vorlage für die Tablet-App: Init Image in allen Darstellungen + ControlNet-Bilder in einen eigenen Unterordner.</summary>
     private void ExportTablet_Click(object sender, RoutedEventArgs e)

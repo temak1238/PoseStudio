@@ -1002,7 +1002,7 @@ public sealed partial class MainPage : ContentPage
                 ? $", {SwarmSettings.ImageControlKinds[Math.Clamp(src == 1 ? s.TemplateControlKind : s.ImageControlKind, 0, SwarmSettings.ImageControlKinds.Length - 1)].Name.Split(' ')[0]} {Ui.F(s.ControlStrength)}"
                 : $", ControlNet {Ui.F(s.ControlStrength)}";
             var regions = src == 1 ? TemplateRegions : null;
-            if (s.UsesRegional(regions)) what += $", Prompt je Figur ({regions!.Count})";
+            if (s.UsesRegional(regions)) what += s.SameCharacter ? $", Character Sheet ({regions!.Count})" : $", Prompt je Figur ({regions!.Count})";
             var p = s.BuildParams(init, w, h, cn, regions, CurrentFamily);
             await RunAsync(p, s.Count, what);
         }

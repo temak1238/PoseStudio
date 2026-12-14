@@ -139,6 +139,10 @@ public sealed class SwarmSettings
     public bool Regional { get; set; } = true;
     /// <summary>Stärke der &lt;region&gt;-Bereiche (nur Modelle ohne Ortssätze, z. B. SDXL).</summary>
     public double RegionStrength { get; set; } = 0.8;
+    /// <summary>Character Sheet: alle Figuren sind derselbe Charakter (aus dem Haupt-Prompt), je Figur nur Ansicht und Zusatz.</summary>
+    public bool SameCharacter { get; set; }
+    /// <summary>Character Sheet: Ansicht je Figur (von vorne/seitlich/von hinten) aus der Szene in den Prompt.</summary>
+    public bool SheetViews { get; set; } = true;
     public List<FigureRegions.FigurePrompt> FigurePrompts { get; set; } = new();
     /// <summary>YOLO-Personenmodell des Servers fürs Nachbessern je Figur (wird nach dem Verbinden gesetzt; gilt für alle Profile, nicht gespeichert).</summary>
     public static string? PersonYolo { get; set; }
@@ -157,7 +161,25 @@ public sealed class SwarmSettings
 
     /// <summary>Gilt Regional Prompt für diese Bereiche (an, mindestens zwei Figuren im Bild, mindestens eine hat etwas eingetragen)?</summary>
     public bool UsesRegional(IReadOnlyList<FigureRegions.Region>? regions) =>
-        Regional && regions is { Count: >= 2 } && regions.Any(r => r.Figure < FigurePrompts.Count && !FigurePrompts[r.Figure].IsEmpty);
+        Regional && regions is { Count: >= 2 } && (SameCharacter || regions.Any(r => r.Figure < FigurePrompts.Count && !FigurePrompts[r.Figure].IsEmpty));
+
+    /// <summary>Begriffe (kommagetrennt) anhängen, die noch fehlen.</summary>
+    private static string AddTerms(string text, string terms)
+    {
+        var have = text.Split(',').Select(t => t.Trim().ToLowerInvariant()).ToHashSet();
+        var add = terms.Split(',').Select(t => t.Trim()).Where(t => t != "" && !have.Contains(t.ToLowerInvariant())).ToList();
+        if (add.Count == 0) return text;
+        string n = text.TrimEnd().TrimEnd(',');
+        return (n == "" ? "" : n + ", ") + string.Join(", ", add);
+    }
+
+    /// <summary>Zusatz einer Figur im Character Sheet: Ansicht (falls an) und eigener Text.</summary>
+    public string SheetDetail(int figure, IReadOnlyList<string>? views)
+    {
+        string v = SheetViews && views != null && figure < views.Count ? views[figure] : "";
+        string t = figure < FigurePrompts.Count ? FigurePrompts[figure].SheetText.Trim().Trim(',') : "";
+        return string.Join(", ", new[] { v, t }.Where(x => x != ""));
+    }
 
     /// <summary>Bereichs-Refiner (Gesicht, Hände …); werden beim Senden als „<segment:…>“ ans Ende des Prompts gehängt.</summary>
     public List<SegmentRefiner> Segments { get; set; } = new();
@@ -399,13 +421,17 @@ public sealed class SwarmSettings
     /// <summary>Parameter für einen Generierungs-Auftrag.</summary>
     /// <param name="regions">Bereiche der Figuren (Regional Prompt), von links nach rechts; null = ohne.</param>
     /// <param name="family">Modellfamilie (bestimmt Ortssätze oder &lt;region&gt;).</param>
-    public JsonObject BuildParams(string initDataUrl, int w, int h, string? controlDataUrl, IReadOnlyList<FigureRegions.Region>? regions = null, string family = "")
+    /// <param name="views">Ansicht je Figur (Index = Figur) für das Character Sheet; null = unbekannt.</param>
+    public JsonObject BuildParams(string initDataUrl, int w, int h, string? controlDataUrl, IReadOnlyList<FigureRegions.Region>? regions = null, string family = "",
+                                  IReadOnlyList<string>? views = null)
     {
         var p = Base?.DeepClone() as JsonObject ?? new JsonObject();
         string prompt = LoraTags.Append(Prompt, MainTriggerTags());
         string head = HeadAndPrompt(prompt);
         List<string>? figChars = null;
-        if (UsesRegional(regions))
+        if (UsesRegional(regions) && SameCharacter)
+            head = FigureRegions.ComposeSheet(head, regions!, i => SheetDetail(i, views), FigureRegions.ModeFor(family), RegionStrength);
+        else if (UsesRegional(regions))
         {
             FigureRegions.FigurePrompt? Eff(int i) => i < FigurePrompts.Count && FigurePrompts[i] is var f && !f.IsEmpty
                 ? new FigureRegions.FigurePrompt { Text = f.Full, Refine = f.Refine, RefineText = f.RefineText } : null;
@@ -413,7 +439,7 @@ public sealed class SwarmSettings
             figChars = regions!.Select(r => r.Figure < FigurePrompts.Count ? RefinerCharacterOf(FigurePrompts[r.Figure].Character, FigurePrompts[r.Figure].CharacterTrigger) : "").ToList();
         }
         p["prompt"] = SegmentRefiners.Compose(head, Segments, TriggerTags, RefinerCharacter(), figChars);
-        p["negativeprompt"] = Negative;
+        p["negativeprompt"] = UsesRegional(regions) && SameCharacter ? AddTerms(Negative, FigureRegions.SheetNegative) : Negative;
         if (!string.IsNullOrWhiteSpace(Model)) p["model"] = Model;
         p["images"] = Math.Clamp(Count, 1, 16);
         p["seed"] = Seed;

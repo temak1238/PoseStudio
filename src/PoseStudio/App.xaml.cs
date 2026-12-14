@@ -804,6 +804,81 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--sheet-test")
+        {
+            // --sheet-test <ordner> [swarm-url]: Character Sheet – drei Figuren (vorne, seitlich, hinten), gleicher Charakter; mit Adresse echte Bilder
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                string dir = e.Args[1];
+                Directory.CreateDirectory(dir);
+                var sb = new System.Text.StringBuilder();
+                try
+                {
+                    var mw = new MainWindow();
+                    mw.Show();
+                    await Task.Delay(1500);
+                    while (mw.FigureCount < 3) { mw.TestAddFigure(); await Task.Delay(300); }
+                    mw.TestTurnFigure(1, 90); mw.TestTurnFigure(2, 180);
+                    Swarm.ISwarmScene sc = mw;
+                    int w = 1216, h = 832;
+                    var pose = sc.RenderControl(w, h, false); var reg = sc.RenderControl(w, h, true); var init = sc.RenderInit(w, h, -1);
+                    Rendering.SceneFactory.SavePng(pose, Path.Combine(dir, "pose.png")); Rendering.SceneFactory.SavePng(init, Path.Combine(dir, "init.png"));
+                    var px = new int[w * h];
+                    new System.Windows.Media.Imaging.FormatConvertedBitmap(reg, System.Windows.Media.PixelFormats.Bgra32, null, 0).CopyPixels(px, w * 4, 0);
+                    var regions = Swarm.FigureRegions.Detect(px, w, h, mw.FigureCount);
+                    var views = sc.FigureViews();
+                    sb.AppendLine("Ansichten: " + string.Join(" | ", regions.Select(r => $"Figur {r.Figure + 1} {Swarm.FigureRegions.GermanLocation(regions, r.Figure)}: {views[r.Figure]}")));
+                    bool vOk = views.Length >= 3 && views[0] == "facing viewer" && views[1] == "from side" && views[2] == "from behind" && regions.Count == 3;
+                    sb.AppendLine($"Ansichten erkannt: {vOk}" + (vOk ? "" : " FEHLER"));
+                    string main = "masterpiece, best quality, 1girl, long red hair, ponytail, green eyes, white blouse, black pleated skirt, red ribbon, simple background, white background, full body";
+                    string Det(int i) => views[i];
+                    var M = Swarm.FigureRegions.Mode.Sentences;
+                    var variants = new (string Name, string Prompt)[]
+                    {
+                        ("ohne", main),
+                        ("mv", Swarm.FigureRegions.ComposeSheet(main, regions, Det, M)),
+                        ("mv-negtext", Swarm.FigureRegions.ComposeSheet(main, regions, Det, M)),
+                        ("ansichten", Swarm.FigureRegions.ComposeSheet(main, regions, Det, M, sheetTag: true)),
+                    };
+                    foreach (var v in variants) sb.AppendLine($"{v.Name}: {v.Prompt}");
+                    string sdxl = Swarm.FigureRegions.ComposeSheet(main, regions, Det, Swarm.FigureRegions.Mode.Regions);
+                    bool cOk = variants[3].Prompt.Contains("multiple views, character sheet. The same character is shown three times, in different poses. On the left: facing viewer. In the middle: from side. On the right: from behind.")
+                               && sdxl.Contains("<region:") && sdxl.Contains("from behind") && !sdxl.Contains("same character");
+                    sb.AppendLine($"Zusammensetzen: {cOk}" + (cOk ? "" : " FEHLER"));
+                    if (e.Args.Length >= 3)
+                    {
+                        var c = new Swarm.SwarmClient(e.Args[2]);
+                        await c.ConnectAsync();
+                        string Url(System.Windows.Media.Imaging.BitmapSource b) { var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); using var ms = new MemoryStream(); enc.Save(ms); return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()); }
+                        string poseUrl = Url(pose), initUrl = Url(init);
+                        foreach (var (name, prompt, seed) in new[] { (variants[1].Name, variants[1].Prompt, 101L), (variants[2].Name, variants[2].Prompt, 101L), (variants[1].Name, variants[1].Prompt, 202L), (variants[2].Name, variants[2].Prompt, 202L) })
+                        {
+                            var p = new System.Text.Json.Nodes.JsonObject
+                            {
+                                ["prompt"] = prompt, ["negativeprompt"] = "worst quality, lowres, bad anatomy" + (name.EndsWith("negtext") ? ", " + Swarm.FigureRegions.SheetNegative : ""), ["model"] = "Anima/IllustrijN.safetensors", ["images"] = 1, ["seed"] = seed,
+                                ["width"] = w, ["height"] = h, ["aspectratio"] = "Custom", ["steps"] = 30, ["cfgscale"] = 4, ["sampler"] = "euler", ["scheduler"] = "normal",
+                                ["initimage"] = initUrl, ["initimagecreativity"] = 0.9,
+                                ["controlnetimageinput"] = poseUrl, ["controlnetmodel"] = "anima_3dpose_6200", ["controlnetstrength"] = 1.0, ["controlnetpreprocessor"] = "None",
+                            };
+                            var sw = System.Diagnostics.Stopwatch.StartNew();
+                            try
+                            {
+                                var res = await c.GenerateAsync(p, null, CancellationToken.None);
+                                File.WriteAllBytes(Path.Combine(dir, $"{name}-{seed}.png"), await c.DownloadAsync(res[0].Path));
+                                sb.AppendLine($"{name} {seed}: {sw.Elapsed.TotalSeconds:F0} s");
+                            }
+                            catch (Exception ex) { sb.AppendLine($"{name} {seed}: FEHLER {ex.Message}"); }
+                        }
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); }
+                File.WriteAllText(Path.Combine(dir, "ergebnis.txt"), sb.ToString());
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--regional-test")
         {
             // --regional-test <ordner> [swarm-url] [modell]: Bereiche aus der Regionen-Karte, Prompt je Figur; mit Adresse echte Bilder
@@ -859,6 +934,8 @@ public partial class App : Application
                         await Task.Delay(1200);
                         sb.Append(swin.FiguresTest());
                         swin.ShotFigures(Path.Combine(dir, "fenster.png"));
+                        swin.ShowSheetForShot();
+                        swin.ShotFigures(Path.Combine(dir, "fenster-sheet.png"));
                         swin.Hide();
                     }
                     if (e.Args.Length >= 3)

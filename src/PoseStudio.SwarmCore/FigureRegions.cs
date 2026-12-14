@@ -89,6 +89,8 @@ public static class FigureRegions
         /// <summary>Name + Serie (AnimaDex-Trigger) – für die Gesichts-Refiner dieser Figur.</summary>
         public string CharacterTrigger { get; set; } = "";
         public string Text { get; set; } = "";
+        /// <summary>Character Sheet: Zusatz nur für diese Figur (Pose, Ausdruck …), Charakter steht im Haupt-Prompt.</summary>
+        public string SheetText { get; set; } = "";
         /// <summary>Abschnitt in der Oberfläche aufgeklappt.</summary>
         public bool Open { get; set; } = true;
         public FigurePrompt Clone() => (FigurePrompt)MemberwiseClone();
@@ -150,6 +152,54 @@ public static class FigureRegions
                 sb.Append($" <object:{F(x)},{F(y)},{F(w)},{F(h)},{F(regionStrength)},{F(fp.Refine)}> ").Append(text);
             }
         }
+        if (tail != "") sb.Append(' ').Append(tail);
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>Ansicht (Danbooru-Tag) auf Deutsch für die Oberfläche.</summary>
+    public static string GermanView(string view) => view switch
+    {
+        "facing viewer" => "von vorne", "from side" => "seitlich", "from behind" => "von hinten", _ => view,
+    };
+
+    /// <summary>Negativ-Begriffe fürs Character Sheet: Beschriftungen und Notizen, die Modelle bei mehreren Ansichten gern dazumalen.</summary>
+    public const string SheetNegative = "text, english text, letters, character name, notes, annotations, color palette, speech bubble, watermark";
+
+    private static readonly string[] Numbers = { "", "one", "two", "three", "four", "five", "six", "seven", "eight" };
+
+    /// <summary>Character Sheet: derselbe Charakter in allen Figuren. Haupt-Prompt (mit Charakter) bleibt, dazu „multiple views“
+    /// (Danbooru: ein Charakter, mehrere Ansichten – kein „3girls“; „character sheet“ nur auf Wunsch, Anima malt damit Schrift und Skizzen dazu). Bei Ortssätzen ein Satz, dass es dieselbe Figur
+    /// ist, und je Figur ihre Ansicht/Zusatz („On the left: from side, arms crossed“); bei &lt;region&gt; je Figur ein Bereich.</summary>
+    /// <param name="detailOf">Ansicht und Zusatz je Figur (null/leer = nichts).</param>
+    public static string ComposeSheet(string mainPrompt, IReadOnlyList<Region> regions, Func<int, string?> detailOf, Mode mode, double regionStrength = 0.8,
+                                      bool sameSentence = true, bool perFigure = true, bool sheetTag = false)
+    {
+        var (head, tail) = SplitSegments(mainPrompt);
+        var sb = new StringBuilder(head.TrimEnd().TrimEnd(','));
+        foreach (var tag in sheetTag ? new[] { "multiple views", "character sheet" } : new[] { "multiple views" })
+            if (!System.Text.RegularExpressions.Regex.IsMatch(head, @"\b" + tag + @"\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                sb.Append(sb.Length > 0 ? ", " : "").Append(tag);
+        int n = regions.Count;
+        if (mode == Mode.Sentences && sameSentence && n >= 2)
+            sb.Append($". The same character is shown {(n < Numbers.Length ? Numbers[n] : n.ToString())} times, in different poses");
+        var loc = Locations(regions);
+        var inv = CultureInfo.InvariantCulture;
+        string F(double v) => Math.Round(Math.Clamp(v, 0, 1), 3).ToString("0.###", inv);
+        bool any = false;
+        if (perFigure)
+            for (int i = 0; i < n; i++)
+            {
+                string d = Clean(detailOf(regions[i].Figure) ?? "");
+                if (d == "") continue;
+                any = true;
+                if (mode == Mode.Sentences) sb.Append(". ").Append(loc[i]).Append(": ").Append(d.TrimEnd('.'));
+                else
+                {
+                    var (x, y, w, h) = Pad(regions[i], 0.04);
+                    sb.Append($" <region:{F(x)},{F(y)},{F(w)},{F(h)},{F(regionStrength)}> ").Append(d);
+                }
+            }
+        if (mode == Mode.Sentences && (any || sameSentence && n >= 2)) sb.Append('.');
         if (tail != "") sb.Append(' ').Append(tail);
         return sb.ToString().Trim();
     }

@@ -38,7 +38,9 @@ public partial class SwarmWindow
             regions = n >= 2 ? SceneRegions(w, h) : new();
         }
         catch { regions = new(); }
-        string key = $"{n}|{string.Join(",", regions.Select(r => r.Figure))}|{CurrentFamily}|{_s.Regional}";
+        string[] views;
+        try { views = _scene.FigureViews(); } catch { views = Array.Empty<string>(); }
+        string key = $"{n}|{string.Join(",", regions.Select(r => r.Figure))}|{CurrentFamily}|{_s.Regional}|{_s.SameCharacter}|{_s.SheetViews}|{string.Join(",", views)}";
         if (!force && key == _figuresKey && panel.Children.Count > 0) return;
         _figuresKey = key;
         panel.Children.Clear();
@@ -48,6 +50,17 @@ public partial class SwarmWindow
         var on = new CheckBox { Content = "Prompt je Figur (Regional Prompt)", IsChecked = _s.Regional, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) };
         on.Click += (_, _) => { _s.Regional = on.IsChecked == true; BuildFiguresPanel(true); };
         panel.Children.Add(on);
+        if (_s.Regional)
+        {
+            var modes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 4) };
+            var diff = new RadioButton { Content = "Verschiedene Charaktere", GroupName = "FigMode", IsChecked = !_s.SameCharacter, Margin = new Thickness(0, 0, 14, 0) };
+            var same = new RadioButton { Content = "Gleicher Charakter (Character Sheet)", GroupName = "FigMode", IsChecked = _s.SameCharacter,
+                                         ToolTip = "Alle Figuren sind derselbe Charakter in verschiedenen Posen – Charakter und Aussehen oben eintragen, je Figur nur Ansicht und Zusatz." };
+            diff.Click += (_, _) => { _s.SameCharacter = false; BuildFiguresPanel(true); };
+            same.Click += (_, _) => { _s.SameCharacter = true; BuildFiguresPanel(true); };
+            modes.Children.Add(diff); modes.Children.Add(same);
+            panel.Children.Add(modes);
+        }
         bool sentences = FigureRegions.ModeFor(CurrentFamily) == FigureRegions.Mode.Sentences;
         var hint = new TextBlock
         {
@@ -56,22 +69,55 @@ public partial class SwarmWindow
                 ? "Anima: wird als Ortssätze an den Prompt gehängt („On the left: …“). Der Prompt oben beschreibt Szene und Stil."
                 : $"SDXL: jede Figur bekommt ihren Bildbereich (<region>, Stärke {_s.RegionStrength.ToString("0.0#", CultureInfo.GetCultureInfo("de-DE"))}). Der Prompt oben beschreibt Szene und Stil.",
         };
-        if (SwarmSettings.PersonYolo == null && _yolos.Count > 0)
+        if (_s.Regional && _s.SameCharacter)
+            hint.Text = "Character Sheet: Charakter und Aussehen oben eintragen (gilt für alle Figuren, auch Charakter-LoRAs). Pose Studio ergänzt „multiple views“"
+                        + (sentences ? " und einen Satz, dass es dieselbe Figur ist; je Figur ihre Ansicht und ein optionaler Zusatz als Ortssatz." : "; je Figur ihre Ansicht und ein optionaler Zusatz als <region>.");
+        else if (SwarmSettings.PersonYolo == null && _yolos.Count > 0)
             hint.Text += " Für „Nachbessern“ je Figur fehlt auf dem Server ein YOLO-Personenmodell (z. B. person_yolov8s-seg.pt in Models/yolov8)" + (sentences ? "." : " – ersatzweise <object>.");
         hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
         panel.Children.Add(hint);
         if (!_s.Regional) return;
+        if (_s.SameCharacter)
+        {
+            var auto = new CheckBox { Content = "Ansicht je Figur automatisch (von vorne / seitlich / von hinten)", IsChecked = _s.SheetViews, Margin = new Thickness(0, 0, 0, 4),
+                                      ToolTip = "Aus der Drehung der Figur zur Kamera: „facing viewer“, „from side“, „from behind“." };
+            auto.Click += (_, _) => { _s.SheetViews = auto.IsChecked == true; BuildFiguresPanel(true); };
+            panel.Children.Add(auto);
+        }
 
         // sichtbare Figuren von links nach rechts, dahinter die außerhalb des Bildes
         var order = regions.Select(r => r.Figure).Concat(Enumerable.Range(0, n).Where(i => regions.All(r => r.Figure != i))).ToList();
         foreach (int fi in order)
-            panel.Children.Add(FigureSection(fi, FigureRegions.GermanLocation(regions, fi)));
+            panel.Children.Add(_s.SameCharacter ? SheetSection(fi, FigureRegions.GermanLocation(regions, fi), fi < views.Length ? views[fi] : "")
+                                                : FigureSection(fi, FigureRegions.GermanLocation(regions, fi)));
         if (regions.Count < 2)
         {
             var warn = new TextBlock { Text = "Weniger als zwei Figuren im Bildausschnitt – die Prompts je Figur werden gerade nicht verwendet.", FontSize = 11, TextWrapping = TextWrapping.Wrap };
             warn.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
             panel.Children.Add(warn);
         }
+    }
+
+    /// <summary>Abschnitt im Character Sheet: nur Ansicht (automatisch) und Zusatz für diese Figur.</summary>
+    private Expander SheetSection(int fi, string location, string view)
+    {
+        var fp = _s.FigurePromptAt(fi);
+        string viewText = _s.SheetViews && view != "" ? FigureRegions.GermanView(view) : "";
+        var header = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        void Head() => header.Text = $"Figur {fi + 1} ({location})" + (viewText != "" ? $" – {viewText}" : "") + (fp.SheetText.Trim() != "" ? " – " + Short(fp.SheetText.Trim(), 50) : "");
+        Head();
+        var ex = new Expander { Header = header, IsExpanded = fp.Open, Margin = new Thickness(0, 2, 0, 2) };
+        ex.Expanded += (_, _) => fp.Open = true;
+        ex.Collapsed += (_, _) => fp.Open = false;
+        var body = new StackPanel { Margin = new Thickness(18, 4, 0, 6) };
+        var box = new TextBox { Text = fp.SheetText, ToolTip = "Nur für diese Figur, z. B. „arms crossed, smile“ oder „holding sword“ (englische Tags)" };
+        box.TextChanged += (_, _) => { fp.SheetText = box.Text; Head(); };
+        var lbl = new TextBlock { Text = "Zusatz für diese Figur (Pose, Ausdruck …)" + (viewText != "" ? $" – Ansicht „{view}“ kommt automatisch dazu" : ""), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) };
+        lbl.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
+        body.Children.Add(lbl);
+        body.Children.Add(box);
+        ex.Content = body;
+        return ex;
     }
 
     private Expander FigureSection(int fi, string location)
@@ -154,6 +200,9 @@ public partial class SwarmWindow
         BuildFiguresPanel(true);
     }
 
+    /// <summary>Testmodus: Character Sheet einschalten (für ein Bildschirmfoto).</summary>
+    internal void ShowSheetForShot() { _s.Regional = true; _s.SameCharacter = true; BuildFiguresPanel(true); }
+
     /// <summary>Testmodus: Bildschirmfoto mit sichtbaren Abschnitten.</summary>
     internal void ShotFigures(string file)
     {
@@ -202,6 +251,23 @@ public partial class SwarmWindow
         string noPerson = t.BuildParams("data:x", 608, 416, null, regions, "anima")["prompt"]!.ToString();
         s &= !noPerson.Contains("<object") && !noPerson.Contains("yolo-person");
         SwarmSettings.PersonYolo = keepYolo;
+        // Character Sheet: gleicher Charakter, Ansicht + Zusatz je Figur, Gesichts-Refiner nicht aufgeteilt
+        t.Regional = true; t.SameCharacter = true; t.SheetViews = true;
+        t.Character = "frieren, sousou no frieren"; t.CharacterTrigger = "frieren, sousou no frieren";
+        t.FigurePromptAt(regions[^1].Figure).SheetText = "arms crossed";
+        var views = new string[Math.Max(regions.Max(r => r.Figure) + 1, 2)];
+        for (int i = 0; i < views.Length; i++) views[i] = "facing viewer";
+        views[regions[^1].Figure] = "from behind";
+        string sheet = t.BuildParams("data:x", 608, 416, null, regions, "anima", views)["prompt"]!.ToString();
+        var sheetP = t.BuildParams("data:x", 608, 416, null, regions, "anima", views);
+        bool sh = (sheetP["negativeprompt"]?.ToString() ?? "").Contains("english text")
+                  && sheet.StartsWith("frieren, sousou no frieren, 2girls, park, multiple views. The same character is shown two times, in different poses. On the left: facing viewer. On the right: from behind, arms crossed.")
+                  && sheet.Contains("<segment:yolo-face_yolov8m.pt,0.4,0.25> frieren, sousou no frieren, detailed face") && !sheet.Contains("yolo-person");
+        t.SheetViews = false;
+        string sheetNoView = t.BuildParams("data:x", 608, 416, null, regions, "anima", views)["prompt"]!.ToString();
+        sh &= sheetNoView.Contains("On the right: arms crossed.") && !sheetNoView.Contains("facing viewer");
+        sb.AppendLine("Character Sheet: " + sheet);
+        sb.AppendLine($"Character Sheet zusammengesetzt: {sh}" + (sh ? "" : " FEHLER"));
         t.Regional = false;
         bool off = !t.BuildParams("data:x", 608, 416, null, regions, "anima")["prompt"]!.ToString().Contains("On the left");
         sb.AppendLine($"Regional: Anima {a}, SDXL {s}, ausgeschaltet {off}" + (a && s && off ? "" : " FEHLER"));

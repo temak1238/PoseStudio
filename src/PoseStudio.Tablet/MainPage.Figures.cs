@@ -62,7 +62,25 @@ public sealed partial class MainPage
         if (SwarmSettings.PersonYolo == null && _yolos.Count > 0)
             ((Label)_figuresBox.Children[^1]).Text += " Für „Nachbessern“ je Figur fehlt auf dem Server ein YOLO-Personenmodell (z. B. person_yolov8s-seg.pt).";
         if (!S.Regional) return;
+        var same = new Switch { IsToggled = S.SameCharacter, OnColor = Ui.Accent, VerticalOptions = LayoutOptions.Center };
+        same.Toggled += (_, e) => { S.SameCharacter = e.Value; SaveSoon(); BuildFiguresBox(); };
+        _figuresBox.Add(new HorizontalStackLayout { Spacing = 8, Children = { same, new Label { Text = "Gleicher Charakter (Character Sheet)", TextColor = Ui.Text, FontSize = 14, VerticalOptions = LayoutOptions.Center } } });
+        if (S.SameCharacter)
+        {
+            _figuresBox.Add(new Label { FontSize = 12, TextColor = Ui.Muted, LineBreakMode = LineBreakMode.WordWrap,
+                Text = "Charakter und Aussehen oben eintragen (gilt für alle Figuren). Pose Studio ergänzt „multiple views“ (und hält Schrift per Negativ-Prompt fern); je Figur optional ein Zusatz (Pose, Ansicht wie „from behind“, Ausdruck)." });
+            foreach (var r in regions) _figuresBox.Add(SheetSection(r.Figure, FigureRegions.GermanLocation(regions, r.Figure)));
+            return;
+        }
         foreach (var r in regions) _figuresBox.Add(FigureSection(r.Figure, FigureRegions.GermanLocation(regions, r.Figure)));
+    }
+
+    private View SheetSection(int fi, string location)
+    {
+        var fp = S.FigurePromptAt(fi);
+        var e = new Entry { Text = fp.SheetText, Placeholder = "Zusatz, z. B. from behind, arms crossed", TextColor = Ui.Text, PlaceholderColor = Ui.Muted };
+        e.TextChanged += (_, _) => { fp.SheetText = e.Text ?? ""; SaveSoon(); };
+        return Row($"Figur {fi + 1} ({location})", e);
     }
 
     private View FigureSection(int fi, string location)
