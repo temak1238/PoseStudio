@@ -284,8 +284,11 @@ public sealed partial class MainPage : ContentPage
             var edit = new Button { Text = "✎", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
             edit.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
             edit.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await InpaintAsync(r); };
-            var buttons = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
-            buttons.Add(refine, 0); buttons.Add(edit, 1); buttons.Add(seed, 2); buttons.Add(star, 3);
+            var info = new Button { Text = "ⓘ", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
+            info.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
+            info.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await DetailsPage.ShowAsync(Navigation, r); };
+            var buttons = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
+            buttons.Add(refine, 0); buttons.Add(edit, 1); buttons.Add(info, 2); buttons.Add(seed, 3); buttons.Add(star, 4);
             var g = new VerticalStackLayout { Spacing = 8, Children = { new Border { Content = img, StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 } }, cap, buttons } };
             return new Border { Content = g, BackgroundColor = Ui.Panel, Stroke = Ui.Line, StrokeThickness = 1, Padding = 10, Margin = 6,
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 } };
