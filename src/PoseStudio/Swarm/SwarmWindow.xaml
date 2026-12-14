@@ -372,6 +372,7 @@
                                         <Button Content="{Binding StarText}" IsEnabled="{Binding CanStar}" Margin="0,0,4,2" Click="Star_Click" Tag="{Binding}" Foreground="{DynamicResource GoldText}" ToolTip="Stern in SwarmUI setzen/entfernen – SwarmUI legt das Bild dann zusätzlich unter „Starred“ ab" />
                                         <Button Content="Als Referenzbild" Margin="0,0,4,2" Click="UseAsReference_Click" Tag="{Binding}" ToolTip="Im Hauptfenster als Referenzfoto der aktiven Figur einblenden" />
                                         <Button Content="Ordner" Margin="0,0,4,2" Click="OpenFile_Click" Tag="{Binding}" ToolTip="Lokale Kopie im Explorer zeigen" />
+                                        <Button Content="Details" Margin="0,0,4,2" Click="Details_Click" Tag="{Binding}" ToolTip="Modell, LoRAs, Prompts und Einstellungen dieses Bildes anzeigen (zum Kopieren)" />
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>

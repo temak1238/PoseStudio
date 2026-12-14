@@ -1163,6 +1163,19 @@ public partial class SwarmWindow : Window
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
     }
 
+    private void Details_Click(object sender, RoutedEventArgs e)
+    {
+        if (((Button)sender).Tag is SwarmResultItem item) new ResultDetailsWindow(item) { Owner = this }.Show();
+    }
+
+    /// <summary>Nur für Tests: Details-Fenster des ersten Ergebnisses öffnen.</summary>
+    internal ResultDetailsWindow ShowDetailsForTest(int index = 0)
+    {
+        var w = new ResultDetailsWindow(_results[index]) { Owner = this };
+        w.Show();
+        return w;
+    }
+
     private async void ClearResults_Click(object sender, RoutedEventArgs e)
     {
         string folder = OutputFolder;

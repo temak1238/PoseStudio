@@ -187,6 +187,31 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     /// <summary>Testmodus --theme-shot: Haupt- und SwarmUI-Fenster außerhalb des Bildschirms anzeigen und als PNG speichern (schreibt keine Einstellungen).</summary>
     /// <summary>Testmodus --swarm-perf: Öffnen des SwarmUI-Fensters messen (Zeitpunkte + längstes Hängen der Oberfläche).</summary>
+    /// <summary>Testmodus --details-shot: SwarmUI-Fenster mit den echten Ergebnissen öffnen, Details des neuesten Bildes als PNG speichern.</summary>
+    internal async Task DetailsShotAsync(string png)
+    {
+        _noSaveOnClose = true;
+        WindowStartupLocation = WindowStartupLocation.Manual; ShowActivated = false; ShowInTaskbar = false; Left = -20000; Top = 0;
+        Show();
+        var sw = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = 0, ShowActivated = false };
+        sw.Show();
+        sw.LoadResultsNow();
+        await Task.Delay(1500);
+        var dw = sw.ShowDetailsForTest(0);
+        dw.WindowStartupLocation = WindowStartupLocation.Manual; dw.Left = -20000;
+        await Task.Delay(1500);
+        var root = (FrameworkElement)dw.Content;
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap((int)dw.ActualWidth, (int)dw.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        var bg = new System.Windows.Media.DrawingVisual();
+        using (var dc = bg.RenderOpen()) dc.DrawRectangle(dw.Background, null, new Rect(0, 0, dw.ActualWidth, dw.ActualHeight));
+        rtb.Render(bg);
+        rtb.Render(root);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+        using var fs = File.Create(png);
+        enc.Save(fs);
+    }
+
     internal async Task<string> SwarmPerfAsync()
     {
         _noSaveOnClose = true;
@@ -1918,6 +1943,30 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             var w2 = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this);
             w2.LoadResultsNow();
             sb.AppendLine($"Ergebnisse nach neuem Öffnen: {w2.ResultCount}, erstes: {w2.FirstResult}");
+            {   // Details: Modell, LoRAs (eine nur im Refiner), Prompt getrennt nach Refiner-Bereichen, Einstellungen
+                var sent = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["model"] = "Anima/anima-preview.safetensors", ["prompt"] = "1girl, beach, <segment:yolo-face_yolov8m.pt-1,0.4,0.25> detailed face <segment:hand> good hands",
+                    ["negativeprompt"] = "worst quality", ["seed"] = 77, ["steps"] = 30, ["cfgscale"] = 4.5, ["sampler"] = "euler", ["width"] = 832, ["height"] = 1216,
+                    ["loras"] = new System.Text.Json.Nodes.JsonArray("style_a", "face_b"), ["loraweights"] = new System.Text.Json.Nodes.JsonArray("0.8", "1"),
+                    ["lorasectionconfinement"] = new System.Text.Json.Nodes.JsonArray("0", "1"), ["initimage"] = "xxx", ["initimagecreativity"] = 0.6,
+                    ["controlnetmodel"] = "anima_3dpose", ["controlnetstrength"] = 0.9,
+                };
+                var item = new PoseStudio.Swarm.SwarmResultItem { LocalPath = img, Caption = "Testbild", Seed = 4242, Sent = sent, Done = true };
+                var dw = new PoseStudio.Swarm.ResultDetailsWindow(item);
+                dw.Show();
+                var rows = dw.Rows;
+                string V(string l) => rows.FirstOrDefault(r => r.Label == l)?.Value ?? "-";
+                bool okD = V("Modell") == "Anima/anima-preview.safetensors" && V("Prompt") == "1girl, beach" && V("Seed") == "4242"
+                           && V("Refiner Gesicht (Figur 1)") == "detailed face" && V("Refiner „hand“") == "good hands"
+                           && V("LoRAs (2)").Contains("style_a  (0.8)") && V("LoRAs (2)").Contains("face_b  (1)  – nur im Refiner")
+                           && V("Größe") == "832 × 1216" && V("Einstellungen").Contains("CFG 4.5") && V("Init-Bild").Contains("0.6") && V("ControlNet").StartsWith("anima_3dpose");
+                dw.Close();
+                var dn = new PoseStudio.Swarm.ResultDetailsWindow(new PoseStudio.Swarm.SwarmResultItem { LocalPath = img, Caption = "ohne", Done = true });
+                bool okN = dn.Rows.Count == 0;
+                dn.Close();
+                sb.AppendLine($"Details-Fenster: {rows.Count} Zeilen ({string.Join(", ", rows.Select(r => r.Label))}), ohne Parameter {dn.Rows.Count}{(okD && okN ? "" : " FEHLER")}");
+            }
             {   // Liste leeren mit Auswahl: letzte N Kalendertage, Stern
                 var now = new DateTime(2026, 11, 29, 10, 0, 0);
                 var d1 = PoseStudio.Swarm.ResultPrune.DateOf(null, "raw/2026-11-26/bild.png");

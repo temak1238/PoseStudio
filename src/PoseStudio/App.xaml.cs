@@ -1,4 +1,4 @@
-using P3 = PoseStudio.Geometry.Point3D;
+﻿using P3 = PoseStudio.Geometry.Point3D;
 using V3 = PoseStudio.Geometry.Vector3D;
 using System.IO;
 using System.Windows;
@@ -424,6 +424,22 @@ public partial class App : Application
                 try { await mw.ThemeShotAsync(e.Args[1], e.Args[2]); }
                 catch (Exception ex) { File.WriteAllText(Path.Combine(e.Args[1], "FEHLER.txt"), ex.ToString()); }
                 Environment.Exit(0);   // ohne Closing-Handler, damit nichts gespeichert wird
+            });
+            return;
+        }
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--details-shot")
+        {
+            // --details-shot <png> [Hell|Dunkel] [ergebnisordner]: Details-Fenster zum neuesten Ergebnis als Bild (nichts wird gespeichert)
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            if (e.Args.Length >= 4) Swarm.SwarmWindow.OutputOverride = e.Args[3];
+            if (e.Args.Length >= 3) { Theme.Apply(e.Args[2]); Theme.Locked = true; }
+            var mw = new MainWindow();
+            Dispatcher.InvokeAsync(async () =>
+            {
+                try { await mw.DetailsShotAsync(e.Args[1]); }
+                catch (Exception ex) { File.WriteAllText(e.Args[1] + ".txt", ex.ToString()); }
+                Environment.Exit(0);
             });
             return;
         }
