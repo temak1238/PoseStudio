@@ -39,6 +39,11 @@ public partial class InpaintWindow : Window
     private bool _spaceDown, _panning;
     private Point _panStart;
     private double _panH, _panV;
+    // Erweitern (Outpaint): Teil des Bildes, der bleibt – alles außerhalb ist Maske
+    private Rect? _extendKeep;
+    private BitmapSource? _extendMaskBmp;
+    private string? _extendLabel;
+    private readonly List<RadioButton> _formatButtons = new();
 
     /// <param name="models">Modelle von SwarmUI für die Modellwahl (leer: nur „wie das Bild“).</param>
     /// <param name="familyVae">(Modell des Bildes, neues Modell) → VAE der neuen Familie, null = gleiche Familie.</param>
@@ -62,10 +67,18 @@ public partial class InpaintWindow : Window
         (s_variants switch { 2 => Var2, 3 => Var3, 4 => Var4, _ => Var1 }).IsChecked = true;
         if (!string.IsNullOrWhiteSpace(note)) { SourceNote.Text = note; SourceNote.Visibility = Visibility.Visible; }
         ResultStrip.ItemsSource = _strip;
+        foreach (var f in Outpaint.Formats)
+        {
+            var rb = new RadioButton { Style = (Style)FindResource("Seg"), GroupName = "Fmt", Content = f.Label, Tag = f, Margin = new Thickness(0, 0, 2, 2) };
+            rb.Checked += Extend_Changed;
+            _formatButtons.Add(rb);
+            ExtendFormats.Children.Add(rb);
+        }
         Ink.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(Snapshot);
         Ink.StrokeCollected += (_, _) => UpdateContextRect();
         LoadImage(imagePath);
         _ready = true;
+        _formatButtons[_image.PixelWidth >= _image.PixelHeight ? 3 : 0].IsChecked = true;
         SetTool();
         Loaded += (_, _) => Fit();
         PreviewKeyDown += (_, e) =>
@@ -102,6 +115,7 @@ public partial class InpaintWindow : Window
         bmp.UriSource = new Uri(path);
         bmp.EndInit();
         bmp.Freeze();
+        if (_image != null && (bmp.PixelWidth != _image.PixelWidth || bmp.PixelHeight != _image.PixelHeight)) SetExtendMask(null);
         _imagePath = path;
         _image = bmp;
         BaseImage.Source = bmp;
@@ -110,6 +124,80 @@ public partial class InpaintWindow : Window
         BaseImage.Width = bmp.PixelWidth; BaseImage.Height = bmp.PixelHeight;
         if (_history.Count == 0) { _history.Add(new StrokeCollection()); _historyPos = 0; }
         Title = $"Pose Studio – Bild bearbeiten ({bmp.PixelWidth}×{bmp.PixelHeight})";
+        if (_ready) Extend_Changed(this, new RoutedEventArgs());
+    }
+
+    // ------------------------------------------------------------------ Erweitern
+
+    private Outpaint.Format ChosenFormat => (Outpaint.Format)(_formatButtons.FirstOrDefault(b => b.IsChecked == true)?.Tag ?? Outpaint.Formats[0]);
+    private double ChosenAnchor => Anchor0.IsChecked == true ? 0 : Anchor2.IsChecked == true ? 1 : 0.5;
+    private double ChosenExtra => Extra2.IsChecked == true ? 0.5 : Extra1.IsChecked == true ? 0.25 : 0;
+
+    private void Extend_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || ExtendInfo == null) return;
+        int w = _image.PixelWidth, h = _image.PixelHeight;
+        var dir = Outpaint.Direction(w, h, ChosenFormat.Ratio);
+        var labels = Outpaint.AnchorLabels(dir != false);
+        Anchor0.Content = labels[0]; Anchor2.Content = labels[2];
+        Anchor0.IsEnabled = Anchor2.IsEnabled = dir != null;
+        var p = Outpaint.Compute(w, h, ChosenFormat.Ratio, ChosenAnchor, ChosenExtra);
+        ExtendButton.IsEnabled = p.Changed;
+        ExtendInfo.Text = !p.Changed ? "Das Bild hat schon dieses Format – „Zusätzlich ringsum“ wählen, um es zu vergrößern."
+            : $"Neue Größe {p.CanvasW}×{p.CanvasH}" + (p.ImgW < w ? $" (Bild dafür auf {p.ImgW}×{p.ImgH} verkleinert, höchstens {Outpaint.MaxSide} px)" : "")
+              + ". Der neue Rand wird als Maske markiert und mit Stärke 1 neu gezeichnet; den Prompt unten anpassen, falls dort etwas Bestimmtes hin soll.";
+    }
+
+    private void Extend_Click(object sender, RoutedEventArgs e)
+    {
+        try { ApplyExtend(ChosenFormat, ChosenAnchor, ChosenExtra); }
+        catch (Exception ex) { StatusText.Text = "Erweitern: " + ex.Message; }
+    }
+
+    /// <summary>Leinwand erweitern: Original hineinsetzen, Rand vorfüllen, als neues Arbeitsbild laden, Rand als Maske markieren.</summary>
+    internal Outpaint.Plan ApplyExtend(Outpaint.Format format, double anchor, double extra)
+    {
+        int w = _image.PixelWidth, h = _image.PixelHeight;
+        var plan = Outpaint.Compute(w, h, format.Ratio, anchor, extra);
+        if (!plan.Changed) throw new InvalidOperationException("Das Bild hat schon dieses Format.");
+        BitmapSource src = _image;
+        if (plan.ImgW != w || plan.ImgH != h) src = new TransformedBitmap(src, new ScaleTransform(plan.ImgW / (double)w, plan.ImgH / (double)h));
+        var bgra = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+        var px = new int[plan.ImgW * plan.ImgH];
+        bgra.CopyPixels(px, plan.ImgW * 4, 0);
+        var canvas = Outpaint.Compose(px, plan);
+        var bmp = BitmapSource.Create(plan.CanvasW, plan.CanvasH, 96, 96, PixelFormats.Bgra32, null, canvas, plan.CanvasW * 4);
+        string file = Path.Combine(ForeignImage.WorkDir(), $"{Path.GetFileNameWithoutExtension(_imagePath)}-erweitert-{DateTime.Now:HHmmss}.png");
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(bmp, PixelFormats.Bgr24, null, 0)));
+        using (var fs = File.Create(file)) enc.Save(fs);
+        Ink.Strokes.Clear();
+        _history.Clear(); _history.Add(new StrokeCollection()); _historyPos = 0;
+        LoadImage(file);
+        SetExtendMask(plan);
+        _extendLabel = format.Ratio > 0 ? format.Label : "ringsum";
+        StrengthSlider.Value = 1;
+        ExtendExpander.IsExpanded = false;
+        UpdateContextRect();
+        Dispatcher.BeginInvoke(Fit);
+        StatusText.Text = $"Leinwand auf {plan.CanvasW}×{plan.CanvasH} erweitert. Rot = wird neu gezeichnet (mit dem Pinsel ergänzbar). Dann „Neu zeichnen“.";
+        return plan;
+    }
+
+    private void SetExtendMask(Outpaint.Plan? plan)
+    {
+        _extendKeep = null; _extendMaskBmp = null;
+        if (plan is not { } pl || _image == null) { ExtendMask.Visibility = Visibility.Collapsed; _extendLabel = null; return; }
+        var kk = Outpaint.Keep(pl);
+        var k = new Rect(kk.X, kk.Y, kk.W, kk.H);
+        _extendKeep = k;
+        _extendMaskBmp = BitmapSource.Create(pl.CanvasW, pl.CanvasH, 96, 96, PixelFormats.Gray8, null, Outpaint.MaskGray(pl), pl.CanvasW);
+        _extendMaskBmp.Freeze();
+        var g = new GeometryGroup { FillRule = FillRule.EvenOdd };
+        g.Children.Add(new RectangleGeometry(new Rect(0, 0, _image.PixelWidth, _image.PixelHeight)));
+        g.Children.Add(new RectangleGeometry(k));
+        ExtendMask.Data = g;
+        ExtendMask.Visibility = Visibility.Visible;
     }
 
     // ------------------------------------------------------------------ Werkzeuge
@@ -154,7 +242,7 @@ public partial class InpaintWindow : Window
         SetTool();
     }
 
-    private void ShowMask_Click(object sender, RoutedEventArgs e) => Ink.Opacity = ShowMaskCheck.IsChecked == true ? 1 : 0.0;
+    private void ShowMask_Click(object sender, RoutedEventArgs e) => Ink.Opacity = ExtendMask.Opacity = ShowMaskCheck.IsChecked == true ? 1 : 0.0;
 
     // ------------------------------------------------------------------ Rückgängig
 
@@ -175,7 +263,7 @@ public partial class InpaintWindow : Window
     private void Redo() { if (_historyPos < _history.Count - 1) { _historyPos++; Ink.Strokes = _history[_historyPos].Clone(); UpdateContextRect(); } }
     private void Undo_Click(object sender, RoutedEventArgs e) => Undo();
     private void Redo_Click(object sender, RoutedEventArgs e) => Redo();
-    private void Clear_Click(object sender, RoutedEventArgs e) { Ink.Strokes.Clear(); Snapshot(); }
+    private void Clear_Click(object sender, RoutedEventArgs e) { SetExtendMask(null); Ink.Strokes.Clear(); Snapshot(); UpdateContextRect(); }
 
     // ------------------------------------------------------------------ Ansicht
 
@@ -269,13 +357,28 @@ public partial class InpaintWindow : Window
         UpdateContextRect();
     }
 
+    /// <summary>Begrenzung des erweiterten Randes (ohne den Teil, der bleibt).</summary>
+    private Rect ExtendBounds()
+    {
+        var k = _extendKeep!.Value;
+        double W = _image.PixelWidth, H = _image.PixelHeight;
+        // Rand nur an einer Seite → Rahmen nur dort; sonst ganze Fläche
+        bool left = k.Left > 0, right = k.Right < W, top = k.Top > 0, bottom = k.Bottom < H;
+        if (left && !right && !top && !bottom) return new Rect(0, 0, k.Left, H);
+        if (right && !left && !top && !bottom) return new Rect(k.Right, 0, W - k.Right, H);
+        if (top && !bottom && !left && !right) return new Rect(0, 0, W, k.Top);
+        if (bottom && !top && !left && !right) return new Rect(0, k.Bottom, W, H - k.Bottom);
+        return new Rect(0, 0, W, H);
+    }
+
     /// <summary>Gestrichelter Rahmen: der Ausschnitt, den das Modell sieht (Maske plus Umgebung).</summary>
     private void UpdateContextRect()
     {
         if (!_ready) return;
         var strokes = Ink.Strokes;
-        if (strokes.Count == 0) { ContextRect.Visibility = Visibility.Collapsed; return; }
-        var b = strokes.GetBounds();
+        if (strokes.Count == 0 && _extendKeep == null) { ContextRect.Visibility = Visibility.Collapsed; return; }
+        var b = strokes.Count > 0 ? strokes.GetBounds() : Rect.Empty;
+        if (_extendKeep != null) b.Union(ExtendBounds());
         b.Intersect(new Rect(0, 0, _image.PixelWidth, _image.PixelHeight));
         if (b.IsEmpty) { ContextRect.Visibility = Visibility.Collapsed; return; }
         int grow = Inpaint.ContextGrow((int)b.Width, (int)b.Height, ContextSlider.Value);
@@ -296,6 +399,7 @@ public partial class InpaintWindow : Window
         using (var dc = dv.RenderOpen())
         {
             dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, w, h));
+            if (_extendMaskBmp != null) dc.DrawImage(_extendMaskBmp, new Rect(0, 0, w, h));
             foreach (var s in Ink.Strokes)
             {
                 var c = s.Clone();
@@ -369,6 +473,7 @@ public partial class InpaintWindow : Window
             Cfg = double.TryParse((CfgBox.Text ?? "").Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cfg) ? Math.Max(0, cfg) : 0,
             Model = ChosenModel,
             FamilyVae = ChosenFamilyVae,
+            Extend = _extendKeep != null ? _extendLabel : null,
         };
         bool sketch = Ink.Strokes.Any(s => s.DrawingAttributes.ContainsPropertyData(ColorStroke));
         string init = sketch ? PngDataUrl(RenderInit()) : FileDataUrl(_imagePath);
@@ -514,6 +619,72 @@ public partial class InpaintWindow : Window
         sb.AppendLine($"Modellwechsel: {bp["prompt"]} | {ok7}" + (ok7 ? "" : " FEHLER"));
         return sb.ToString();
     }
+
+    /// <summary>Testmodus: Planung und Erweitern im Fenster. Lässt das Fenster erweitert stehen (für einen echten Durchlauf).</summary>
+    internal string ExtendTest(string? shotBase = null)
+    {
+        var sb = new System.Text.StringBuilder();
+        // Planung ohne Fenster
+        var p1 = Outpaint.Compute(832, 1216, 16.0 / 9, 0.5, 0);
+        bool ok1 = p1.CanvasH == 1216 && p1.CanvasW == 2168 && p1.ImgW == 832 && p1.X == (2168 - 832) / 2 && p1.Y == 0 && p1.Horizontal;
+        var p2 = Outpaint.Compute(2000, 3000, 16.0 / 9, 0, 0);
+        bool ok2 = p2.CanvasW == Outpaint.MaxSide && p2.ImgH == p2.CanvasH && p2.X == 0 && p2.CanvasW % 8 == 0;
+        var p3 = Outpaint.Compute(1216, 832, 2.0 / 3, 1, 0);
+        bool ok3 = !p3.Horizontal && p3.CanvasW == 1216 && p3.Y == p3.CanvasH - 832 && p3.X == 0;
+        var p4 = Outpaint.Compute(1000, 1000, 0, 0.5, 0.25);
+        bool ok4 = p4.CanvasW == 1256 && p4.CanvasH == 1256 && p4.X == 128 && p4.Y == 128;
+        var k3 = Outpaint.Keep(p3);
+        bool ok5 = k3.X == 0 && k3.W == 1216 && k3.Y == p3.Y + Outpaint.Overlap(p3) && k3.Y + k3.H == p3.CanvasH;
+        sb.AppendLine($"Planung: 16:9 aus Hochformat {ok1}, verkleinert {p2.CanvasW}×{p2.CanvasH} {ok2}, 2:3 Bild unten {ok3}, ringsum {ok4}, Rest-Bereich {ok5}"
+                      + (ok1 && ok2 && ok3 && ok4 && ok5 ? "" : " FEHLER"));
+        // Füllung: innen Original, außen Randfarbe
+        var px = new int[4 * 2]; for (int i = 0; i < px.Length; i++) px[i] = unchecked((int)0xFF204080);
+        var cp = Outpaint.Compose(px, Outpaint.Compute(4, 2, 4.0, 0.5, 0, 64));
+        bool ok6 = cp.All(c => c == unchecked((int)0xFF204080));
+        sb.AppendLine($"Rand übernimmt Randfarbe: {ok6}" + (ok6 ? "" : " FEHLER"));
+        // im Fenster
+        int w = _image.PixelWidth, h = _image.PixelHeight;
+        Ink.Strokes.Clear(); Snapshot();
+        var fmt = w < h ? Outpaint.Formats[0] : Outpaint.Formats[5];
+        if (shotBase != null)
+        {
+            ExtendExpander.IsExpanded = true;
+            _formatButtons[Array.IndexOf(Outpaint.Formats, fmt)].IsChecked = true;
+            Shot(shotBase + ".erweitern-1.png");
+        }
+        var plan = ApplyExtend(fmt, 0.5, 0);
+        if (shotBase != null) { Fit(); Shot(shotBase + ".erweitern-2.png"); }
+        bool size = _image.PixelWidth == plan.CanvasW && _image.PixelHeight == plan.CanvasH;
+        var mask = RenderMask();
+        var g = Gray(mask);
+        var k = Outpaint.Keep(plan);
+        int midRow = (k.Y + k.H / 2) * plan.CanvasW;
+        int band = g[midRow + plan.X + Outpaint.Overlap(plan) / 2];
+        bool m = g[0] > 200 && g[midRow + k.X + k.W / 2] < 50 && g[^1] > 200 && band > 60 && band < 200;
+        var job = BuildJob(out var problem);
+        bool j = job is { } jj && jj.P["width"]!.GetValue<int>() == plan.CanvasW && jj.P["height"]!.GetValue<int>() == plan.CanvasH
+                 && jj.P["initimagecreativity"]!.GetValue<double>() == 1 && Inpaint.Caption(jj.O).StartsWith("Erweitert");
+        sb.AppendLine($"Fenster: {w}×{h} → {plan.CanvasW}×{plan.CanvasH} ({fmt.Label}) {size}, Maske Rand/Verlauf {band}/Mitte {m}, Auftrag {j} {problem}" + (size && m && j ? "" : " FEHLER"));
+        return sb.ToString();
+    }
+
+    internal string CurrentImagePath => _imagePath;
+
+    private void Shot(string file)
+    {
+        UpdateLayout();
+        Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+        var root = (FrameworkElement)Content;
+        var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(root);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(rtb));
+        using var fs = File.Create(file);
+        enc.Save(fs);
+    }
+    internal Rect? ExtendKeep => _extendKeep;
+
+    internal void TestPrompt(string prompt, bool prepend) { PromptBox.Text = prompt; PrependCheck.IsChecked = prepend; }
 
     internal bool TestStroke()
     {

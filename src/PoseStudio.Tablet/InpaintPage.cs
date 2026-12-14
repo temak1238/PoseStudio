@@ -43,6 +43,13 @@ public sealed class InpaintPage : ContentPage
     private readonly Button _moreToggle;
     private readonly View _prependRow, _contextRow, _strengthRow, _sizeRow, _toolRow, _clear;
     private readonly Grid _root = new();
+    // Erweitern (Outpaint)
+    private readonly Button _extendToggle, _extendGo;
+    private readonly VerticalStackLayout _extendBox = new() { Spacing = 8, IsVisible = false };
+    private readonly Label _extendInfo = new() { TextColor = Ui.Muted, FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
+    private readonly List<Button> _formatButtons = new(), _anchorButtons = new(), _extraButtons = new();
+    private int _format = -1, _anchor = 1, _extra;
+    private string? _extendLabel;
     private bool? _landscape;
     private int _pending;
     private IDispatcherTimer? _timer;
@@ -144,6 +151,26 @@ public sealed class InpaintPage : ContentPage
         var stepsGrid = (Grid)_more.Children[^1];
         stepsGrid.Add(Labeled("CFG", _cfg), 1);
 
+        // Bild erweitern
+        _extendToggle = new Button { BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, HeightRequest = 42, FontSize = 14, Padding = new Thickness(12, 0) };
+        _extendToggle.Clicked += (_, _) => { _extendBox.IsVisible = !_extendBox.IsVisible; ShowExtend(); };
+        var fmtGrid = new Grid { ColumnSpacing = 3, RowSpacing = 3, ColumnDefinitions = { new(GridLength.Star), new(GridLength.Star), new(GridLength.Star), new(GridLength.Star) },
+                                 RowDefinitions = { new(GridLength.Auto), new(GridLength.Auto) } };
+        for (int i = 0; i < Outpaint.Formats.Length; i++)
+        {
+            int n = i;
+            var b = SegButton(Outpaint.Formats[i].Label, () => { _format = n; ShowExtend(); });
+            _formatButtons.Add(b);
+            fmtGrid.Add(b, i % 4, i / 4);
+        }
+        _extendBox.Add(Labeled("Format", SegFrame(fmtGrid)));
+        _extendBox.Add(Labeled("Wo bleibt das Bild?", SegFrame(SegGrid(_anchorButtons, new[] { "Bild links", "Mitte", "Bild rechts" }, n => { _anchor = n; ShowExtend(); }))));
+        _extendBox.Add(Labeled("Zusätzlich ringsum (weiter weg)", SegFrame(SegGrid(_extraButtons, Outpaint.Extras.Select(e => e.Label).ToArray(), n => { _extra = n; ShowExtend(); }))));
+        _extendBox.Add(_extendInfo);
+        _extendGo = new Button { Text = "Leinwand erweitern", BackgroundColor = Ui.AccentSoft, TextColor = Ui.AccentText, CornerRadius = 10, HeightRequest = 42, Padding = new Thickness(14, 0), HorizontalOptions = LayoutOptions.Start };
+        _extendGo.Clicked += async (_, _) => await ExtendAsync();
+        _extendBox.Add(_extendGo);
+
         _canvas.Changed += UpdateButtons;
         _canvas.Load(imagePath);
         _canvas.BrushSize = (float)_size.Value;
@@ -152,6 +179,8 @@ public sealed class InpaintPage : ContentPage
         _strengthText.Text = De(_strength.Value, "0.00");
         _contextText.Text = De(_context.Value, "0.0") + "×";
         SetTool(InpaintCanvas.Tool.Mask);
+        _format = _canvas.ImageWidth >= _canvas.ImageHeight ? 3 : 0;
+        ShowExtend();
         UpdateButtons();
         _status.Text = "Bereich übermalen, der neu entstehen soll, dann „Neu zeichnen“." + (string.IsNullOrWhiteSpace(note) ? "" : "\n" + note);
 
@@ -203,6 +232,80 @@ public sealed class InpaintPage : ContentPage
         _swatches.IsVisible = t == InpaintCanvas.Tool.Color;
         ShowSwatches();
         _hint.Text = t == InpaintCanvas.Tool.Pan ? "Ein Finger verschiebt · zwei Finger zoomen" : "Ein Finger malt · zwei Finger zoomen und verschieben";
+    }
+
+    private static Button SegButton(string text, Action act)
+    {
+        var b = new Button { Text = text, FontSize = 14, CornerRadius = 9, HeightRequest = 38, Padding = new Thickness(4, 0), BorderWidth = 0 };
+        b.Clicked += (_, _) => act();
+        return b;
+    }
+
+    private static Border SegFrame(View content) => new() { BackgroundColor = Ui.PanelLight, StrokeThickness = 0, Padding = 3, StrokeShape = new RoundRectangle { CornerRadius = 12 }, Content = content };
+
+    private static Grid SegGrid(List<Button> into, string[] labels, Action<int> pick)
+    {
+        var g = new Grid { ColumnSpacing = 3 };
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int n = i;
+            g.ColumnDefinitions.Add(new(GridLength.Star));
+            var b = SegButton(labels[i], () => pick(n));
+            into.Add(b);
+            g.Add(b, i);
+        }
+        return g;
+    }
+
+    private static void Mark(List<Button> buttons, int sel)
+    {
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            buttons[i].BackgroundColor = i == sel ? Ui.AccentSoft : Colors.Transparent;
+            buttons[i].TextColor = i == sel ? Ui.AccentText : Ui.Muted;
+        }
+    }
+
+    private void ShowExtend()
+    {
+        _extendToggle.Text = (_extendBox.IsVisible ? "▾ " : "▸ ") + "⤢ Bild erweitern (z. B. Hoch- zu Querformat)";
+        Mark(_formatButtons, _format); Mark(_anchorButtons, _anchor); Mark(_extraButtons, _extra);
+        int w = _canvas.ImageWidth, h = _canvas.ImageHeight;
+        if (w <= 0 || _format < 0) return;
+        var fmt = Outpaint.Formats[_format];
+        var dir = Outpaint.Direction(w, h, fmt.Ratio);
+        var labels = Outpaint.AnchorLabels(dir != false);
+        _anchorButtons[0].Text = labels[0]; _anchorButtons[2].Text = labels[2];
+        _anchorButtons[0].IsEnabled = _anchorButtons[2].IsEnabled = dir != null;
+        var p = Outpaint.Compute(w, h, fmt.Ratio, _anchor / 2.0, Outpaint.Extras[_extra].Value);
+        _extendGo.IsEnabled = p.Changed;
+        _extendGo.Opacity = p.Changed ? 1 : 0.5;
+        _extendInfo.Text = !p.Changed ? "Das Bild hat schon dieses Format – „Zusätzlich ringsum“ wählen, um es zu vergrößern."
+            : $"Neue Größe {p.CanvasW}×{p.CanvasH}" + (p.ImgW < w ? $" (Bild dafür auf {p.ImgW}×{p.ImgH} verkleinert)" : "")
+              + ". Der neue Rand wird als Maske markiert und mit Stärke 1 neu gezeichnet.";
+    }
+
+    private async Task ExtendAsync()
+    {
+        if (_canvas.ImagePath is not { } path || _format < 0) return;
+        var fmt = Outpaint.Formats[_format];
+        var plan = Outpaint.Compute(_canvas.ImageWidth, _canvas.ImageHeight, fmt.Ratio, _anchor / 2.0, Outpaint.Extras[_extra].Value);
+        if (!plan.Changed) return;
+        _extendGo.IsEnabled = false;
+        try
+        {
+            _status.Text = "Erweitere die Leinwand …";
+            string file = await Task.Run(() => ForeignImage.Extend(path, plan));
+            _canvas.Load(file);
+            _canvas.SetExtend(plan);
+            _extendLabel = fmt.Ratio > 0 ? fmt.Label : "ringsum";
+            _strength.Value = 1;
+            _extendBox.IsVisible = false;
+            _canvas.ResetView();
+            _status.Text = $"Leinwand auf {plan.CanvasW}×{plan.CanvasH} erweitert. Rot = wird neu gezeichnet (mit dem Pinsel ergänzbar). Dann „Neu zeichnen“.";
+        }
+        catch (Exception ex) { _status.Text = "Erweitern: " + ex.Message; }
+        finally { _extendGo.IsEnabled = true; ShowExtend(); }
     }
 
     private void ShowVariants()
@@ -268,7 +371,7 @@ public sealed class InpaintPage : ContentPage
 
     private void ApplyLayout(bool land)
     {
-        foreach (var v in new View[] { _canvas, _hint, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _variantRow, _modelRow, _moreToggle, _more, _resultsHead, _status, _progress })
+        foreach (var v in new View[] { _canvas, _hint, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _variantRow, _modelRow, _moreToggle, _more, _resultsHead, _status, _progress, _extendToggle, _extendBox })
             Detach(v);
         Detach(_resultsScroll);
         foreach (var v in _more.Children.OfType<View>().Where(v => v == _prependRow || v == _contextRow).ToList()) _more.Remove(v);
@@ -294,6 +397,7 @@ public sealed class InpaintPage : ContentPage
             var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 12) };
             panel.Add(_toolRow); panel.Add(_swatches); panel.Add(sizeAndClear);
             panel.Add(new BoxView { HeightRequest = 1, Color = Ui.Line });
+            panel.Add(_extendToggle); panel.Add(_extendBox);
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
             panel.Add(_prependRow); panel.Add(_strengthRow); panel.Add(_contextRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
@@ -314,6 +418,7 @@ public sealed class InpaintPage : ContentPage
             _more.Insert(0, _contextRow);
             _more.Insert(0, _prependRow);
             var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 10) };
+            panel.Add(_extendToggle); panel.Add(_extendBox);
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
             panel.Add(_strengthRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
@@ -331,7 +436,7 @@ public sealed class InpaintPage : ContentPage
 
     private async Task GoAsync()
     {
-        if (_canvas.Box is not { } box) { _status.Text = "Erst einen Bereich übermalen (Maske oder Farbe)."; return; }
+        if (_canvas.Box is not { } box) { _status.Text = "Erst einen Bereich übermalen (Maske oder Farbe) oder das Bild erweitern."; return; }
         var o = new Inpaint.Options
         {
             Prompt = _prompt.Text ?? "",
@@ -345,8 +450,10 @@ public sealed class InpaintPage : ContentPage
             Cfg = Ui.PD(_cfg.Text, 0),
             Model = _model.Id,
             FamilyVae = _model.Id == "" ? null : _model.FamilyVae,
+            Extend = _canvas.Extended ? _extendLabel ?? "Rand" : null,
         };
-        Preferences.Set("ip_davor", o.PrependImagePrompt); Preferences.Set("ip_staerke", _strength.Value);
+        Preferences.Set("ip_davor", o.PrependImagePrompt);
+        if (!_canvas.Extended) Preferences.Set("ip_staerke", _strength.Value);
         Preferences.Set("ip_umgebung", _context.Value);
         _go.IsEnabled = false;
         try
@@ -386,6 +493,7 @@ public sealed class InpaintPage : ContentPage
         try
         {
             _canvas.Load(r.LocalPath!);
+            ShowExtend();
             foreach (var b in _results.Children.OfType<Border>()) b.Stroke = b == tile ? Ui.Accent : Ui.Stroke;
             _status.Text = "Arbeite auf diesem Ergebnis weiter – die Maske bleibt stehen.";
         }

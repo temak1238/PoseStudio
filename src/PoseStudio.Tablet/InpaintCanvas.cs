@@ -17,8 +17,10 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
 
     private const int MaxWork = 2048;
     private const int MaskArgb = unchecked((int)0xFFFF4D6D);
-    private ABitmap? _base, _mask, _color;
-    private PlatformImage? _baseImg, _maskImg, _colorImg;
+    private ABitmap? _base, _mask, _color, _extendOverlay;
+    private PlatformImage? _baseImg, _maskImg, _colorImg, _extendImg;
+    /// <summary>Maske des erweiterten Randes in Bildgröße (Graustufen mit Verlauf), null = nicht erweitert.</summary>
+    private byte[]? _extendGray;
     private float _work = 1;   // Arbeitsauflösung / Bildauflösung
     private readonly List<Stroke> _strokes = new(), _redo = new();
     private Stroke? _cur;
@@ -37,7 +39,9 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     public bool HasColor => _strokes.Any(s => s.Tool == Tool.Color);
     public bool CanUndo => _strokes.Count > 0;
     public bool CanRedo => _redo.Count > 0;
-    public bool HasStrokes => _strokes.Count > 0;
+    public bool HasStrokes => _strokes.Count > 0 || _extendGray != null;
+    /// <summary>Wurde die Leinwand erweitert (Rand ist Maske)?</summary>
+    public bool Extended => _extendGray != null;
     /// <summary>Nach jedem Strich, Rückgängig, Leeren.</summary>
     public event Action? Changed;
 
@@ -70,6 +74,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         ImagePath = path;
         if (!same)
         {
+            ClearExtend();
             ImageWidth = bmp.Width; ImageHeight = bmp.Height;
             _work = Math.Min(1f, MaxWork / (float)Math.Max(ImageWidth, ImageHeight));
             _strokes.Clear(); _redo.Clear();
@@ -83,7 +88,37 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
 
     public void Undo() { if (_strokes.Count == 0) return; _redo.Add(_strokes[^1]); _strokes.RemoveAt(_strokes.Count - 1); Replay(); }
     public void Redo() { if (_redo.Count == 0) return; _strokes.Add(_redo[^1]); _redo.RemoveAt(_redo.Count - 1); Replay(); }
-    public void ClearAll() { if (_strokes.Count == 0) return; _strokes.Clear(); _redo.Clear(); Replay(); }
+    public void ClearAll() { if (_strokes.Count == 0 && _extendGray == null) return; ClearExtend(); _strokes.Clear(); _redo.Clear(); Replay(); }
+
+    private void ClearExtend() { _extendGray = null; _extendOverlay = null; _extendImg = null; }
+
+    /// <summary>Nach dem Erweitern (Bild ist schon geladen): Rand als Maske setzen.</summary>
+    public void SetExtend(Outpaint.Plan plan)
+    {
+        if (plan.CanvasW != ImageWidth || plan.CanvasH != ImageHeight) throw new InvalidOperationException("Leinwand passt nicht zum Bild.");
+        _extendGray = Outpaint.MaskGray(plan);
+        // Anzeige in Arbeitsauflösung, Farbe wie die Maske, Deckung nach Grauwert
+        int w = Math.Max(1, (int)Math.Round(ImageWidth * _work)), h = Math.Max(1, (int)Math.Round(ImageHeight * _work));
+        var px = new int[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            int sy = Math.Min(ImageHeight - 1, (int)(y / _work)) * ImageWidth;
+            for (int x = 0; x < w; x++)
+            {
+                byte g = _extendGray[sy + Math.Min(ImageWidth - 1, (int)(x / _work))];
+                px[y * w + x] = g == 0 ? 0 : g << 24 | (MaskArgb & 0xFFFFFF);
+            }
+        }
+        _extendOverlay = ABitmap.CreateBitmap(px, w, h, ABitmap.Config.Argb8888!)!;
+        _extendImg = new PlatformImage(_extendOverlay);
+        UpdateBox();
+        Invalidate();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Grauwert der Randmaske an einer Stelle in Arbeitsauflösung.</summary>
+    private byte ExtendAt(int x, int y) =>
+        _extendGray![Math.Min(ImageHeight - 1, (int)(y / _work)) * ImageWidth + Math.Min(ImageWidth - 1, (int)(x / _work))];
 
     // ------------------------------------------------------------------ Ansicht
 
@@ -106,11 +141,12 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         float s = Scale, ox = OffX, oy = OffY, w = ImageWidth * s, h = ImageHeight * s;
         canvas.DrawImage(_baseImg, ox, oy, w, h);
         if (_colorImg != null) canvas.DrawImage(_colorImg, ox, oy, w, h);
-        if (_maskImg != null)
+        if (_maskImg != null || _extendImg != null)
         {
             canvas.SaveState();
             canvas.Alpha = 0.55f;
-            canvas.DrawImage(_maskImg, ox, oy, w, h);
+            if (_extendImg != null) canvas.DrawImage(_extendImg, ox, oy, w, h);
+            if (_maskImg != null) canvas.DrawImage(_maskImg, ox, oy, w, h);
             canvas.RestoreState();
         }
         if (Box is { } b)
@@ -287,7 +323,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     }
 
     /// <summary>Gemalte Deckung je Pixel (Maske oder Farbe) in Arbeitsauflösung.</summary>
-    private byte[] Coverage(out int w, out int h)
+    private byte[] Coverage(out int w, out int h, bool withExtend = true)
     {
         w = _mask?.Width ?? 0; h = _mask?.Height ?? 0;
         var gray = new byte[w * h];
@@ -300,12 +336,14 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
             _color.GetPixels(px, 0, w, 0, 0, w, h);
             for (int i = 0; i < px.Length; i++) { byte a = (byte)((uint)px[i] >> 24); if (a > gray[i]) gray[i] = a; }
         }
+        if (withExtend && _extendGray != null)
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { byte e = ExtendAt(x, y); if (e > gray[y * w + x]) gray[y * w + x] = e; }
         return gray;
     }
 
     private void UpdateBox()
     {
-        if (_strokes.All(s => s.Tool == Tool.Erase)) { Box = null; return; }
+        if (_extendGray == null && _strokes.All(s => s.Tool == Tool.Erase)) { Box = null; return; }
         var gray = Coverage(out int w, out int h);
         if (Inpaint.MaskBox(gray, w, h) is not { } b) { Box = null; return; }
         int x = (int)Math.Floor(b.X / _work), y = (int)Math.Floor(b.Y / _work);
@@ -318,9 +356,14 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     /// <summary>Maske in Bildgröße als PNG: weiß = neu zeichnen, schwarz = behalten.</summary>
     public byte[] MaskPng()
     {
-        var gray = Coverage(out int w, out int h);
+        var gray = Coverage(out int w, out int h, withExtend: false);
         var px = new int[w * h];
-        for (int i = 0; i < px.Length; i++) px[i] = gray[i] > 8 ? unchecked((int)0xFFFFFFFF) : unchecked((int)0xFF000000);
+        // Gemaltes hart (weiß), der Verlauf des erweiterten Randes bleibt als Grauwert erhalten
+        for (int i = 0; i < px.Length; i++)
+        {
+            int g = gray[i] > 8 ? 255 : _extendGray != null ? ExtendAt(i % w, i / w) : 0;
+            px[i] = unchecked((int)0xFF000000) | g << 16 | g << 8 | g;
+        }
         using var small = ABitmap.CreateBitmap(px, w, h, ABitmap.Config.Argb8888!)!;
         using var full = w == ImageWidth && h == ImageHeight ? null : ABitmap.CreateScaledBitmap(small, ImageWidth, ImageHeight, true);
         return Png(full ?? small);
@@ -349,6 +392,7 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     {
         // nicht Recycle(): die Seite kann während der Schließen-Animation noch einmal zeichnen – der GC räumt auf
         _baseImg = _maskImg = _colorImg = null;
+        ClearExtend();
         _base = _mask = _color = null;
         _strokes.Clear(); _redo.Clear();
     }

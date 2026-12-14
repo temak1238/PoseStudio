@@ -10,6 +10,16 @@ public static class ForeignImage
 {
     public const int MaxSide = 2048;
 
+    /// <summary>Arbeitsordner für vorbereitete Bilder (Dateien älter als 2 Tage werden entfernt).</summary>
+    internal static string WorkDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "PoseStudio", "inpaint");
+        Directory.CreateDirectory(dir);
+        foreach (var old in Directory.GetFiles(dir).Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-2)))
+            try { File.Delete(old); } catch { }
+        return dir;
+    }
+
     public static (string Path, string Note) Prepare(string file)
     {
         byte[] data = File.ReadAllBytes(file);
@@ -17,10 +27,7 @@ public static class ForeignImage
         var frame = dec.Frames[0];
         int w = frame.PixelWidth, h = frame.PixelHeight;
         int rot = Rotation(frame.Metadata as BitmapMetadata);
-        string dir = Path.Combine(Path.GetTempPath(), "PoseStudio", "inpaint");
-        Directory.CreateDirectory(dir);
-        foreach (var old in Directory.GetFiles(dir).Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-2)))
-            try { File.Delete(old); } catch { }
+        string dir = WorkDir();
         string ext = Path.GetExtension(file).ToLowerInvariant();
         bool jpg = ext is ".jpg" or ".jpeg";
         string stem = Path.GetFileNameWithoutExtension(file);

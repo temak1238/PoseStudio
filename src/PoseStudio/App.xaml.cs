@@ -649,9 +649,40 @@ public partial class App : Application
                                 if (x < box.X - 600 || x > box.X + box.W + 600 || y < box.Y - 600 || y > box.Y + box.H + 600) { dout += Math.Abs(g[y * W + x] - b[y * W + x]); nout++; }
                             double mo = dout / Math.Max(1, nout);
                             // ganz weit weg von der Maske muss sich auch etwas tun (Refiner über das ganze Bild), aber das Bild bleibt erkennbar
-                            sb.AppendLine($"Nachgebessert {W}×{H} in {sw.Elapsed.TotalSeconds:F0} s, Abweichung fern der Maske {mo:F2}" + (mo > 0.5 && mo < 40 ? "" : " FEHLER"));
+                            sb.AppendLine($"Nachgebessert {W}×{H} in {sw.Elapsed.TotalSeconds:F0} s, Abweichung fern der Maske {mo:F2}"
+                                          + (nout == 0 ? " (Bild zu klein für die Prüfung)" : mo > 0.5 && mo < 40 ? "" : " FEHLER"));
                         }
                         else sb.AppendLine($"Nachgebessert {bmpR.PixelWidth}×{bmpR.PixelHeight} FEHLER (Größe)");
+                    }
+                    // Bild erweitern (Outpaint)
+                    sb.Append(w.ExtendTest(Path.ChangeExtension(e.Args[2], null)));
+                    if (e.Args.Length >= 4 && w.ExtendKeep is { } keep)
+                    {
+                        var c = new Swarm.SwarmClient(e.Args[3]);
+                        await c.ConnectAsync();
+                        w.TestPrompt(e.Args.Length >= 6 ? e.Args[5] : "1girl, purple hair, black turtleneck sweater, white flowers, blossoms, outdoors, garden", false);
+                        var ej = w.BuildJob(out _)!.Value;
+                        ej.P["images"] = 1;
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        var res = await c.GenerateAsync(ej.P, null, CancellationToken.None);
+                        var bytes = await c.DownloadAsync(res[0].Path);
+                        File.WriteAllBytes(Path.ChangeExtension(e.Args[2], ".extended.png"), bytes);
+                        var canvas = LoadBmp(File.ReadAllBytes(w.CurrentImagePath));
+                        var got = LoadBmp(bytes);
+                        if (got.PixelWidth == canvas.PixelWidth && got.PixelHeight == canvas.PixelHeight)
+                        {
+                            var a = Swarm.InpaintWindow.Gray(canvas); var b = Swarm.InpaintWindow.Gray(got);
+                            int W = got.PixelWidth, H = got.PixelHeight; double dk = 0, dn = 0; int nk = 0, nn = 0;
+                            for (int y = 0; y < H; y += 2) for (int x = 0; x < W; x += 2)
+                            {
+                                int i = y * W + x; double d = Math.Abs(a[i] - b[i]);
+                                if (keep.Contains(x, y)) { if (x > keep.X + 40 && x < keep.Right - 40) { dk += d; nk++; } }
+                                else { dn += d; nn++; }
+                            }
+                            double mk = dk / Math.Max(1, nk), mn = dn / Math.Max(1, nn);
+                            sb.AppendLine($"Erweitert {W}×{H} in {sw.Elapsed.TotalSeconds:F0} s, Abweichung Original {mk:F2}, neuer Rand {mn:F1}" + (mk < 3 && mn > 5 ? "" : " FEHLER"));
+                        }
+                        else sb.AppendLine($"Erweitert {got.PixelWidth}×{got.PixelHeight} FEHLER (Größe, erwartet {canvas.PixelWidth}×{canvas.PixelHeight})");
                     }
                     w.Close();
                     if (e.Args.Length >= 4)

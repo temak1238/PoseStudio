@@ -89,6 +89,31 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="18,16,18,10">
                         <TextBlock x:Name="SourceNote" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedText}" Margin="0,0,0,12" />
+                        <Expander x:Name="ExtendExpander" Header="⤢ Bild erweitern (z. B. Hoch- zu Querformat)" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Format" Margin="0,8,0,0" />
+                                <WrapPanel x:Name="ExtendFormats" Margin="0,6,0,0" />
+                                <TextBlock Text="Wo bleibt das Bild?" Margin="0,10,0,0" />
+                                <Border Background="{DynamicResource FieldBg}" CornerRadius="9" Padding="3" Margin="0,6,0,0" HorizontalAlignment="Left">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="Anchor0" Style="{StaticResource Seg}" GroupName="Anchor" Content="Bild links" Checked="Extend_Changed" />
+                                        <RadioButton x:Name="Anchor1" Style="{StaticResource Seg}" GroupName="Anchor" Content="Mitte" IsChecked="True" Checked="Extend_Changed" />
+                                        <RadioButton x:Name="Anchor2" Style="{StaticResource Seg}" GroupName="Anchor" Content="Bild rechts" Checked="Extend_Changed" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="Zusätzlich ringsum (weiter weg)" Margin="0,10,0,0" />
+                                <Border Background="{DynamicResource FieldBg}" CornerRadius="9" Padding="3" Margin="0,6,0,0" HorizontalAlignment="Left">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="Extra0" Style="{StaticResource Seg}" GroupName="Extra" Content="—" IsChecked="True" Checked="Extend_Changed" />
+                                        <RadioButton x:Name="Extra1" Style="{StaticResource Seg}" GroupName="Extra" Content="+25 %" Checked="Extend_Changed" />
+                                        <RadioButton x:Name="Extra2" Style="{StaticResource Seg}" GroupName="Extra" Content="+50 %" Checked="Extend_Changed" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="ExtendInfo" FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <Button x:Name="ExtendButton" Content="Leinwand erweitern" Height="32" Margin="0,8,0,0" HorizontalAlignment="Left" Padding="14,0" Click="Extend_Click" />
+                            </StackPanel>
+                        </Expander>
+
                         <TextBlock Text="Was soll hier entstehen?" FontWeight="SemiBold" FontSize="14" />
                         <TextBox x:Name="PromptBox" Height="90" Margin="0,8,0,0" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                                  ToolTip="Englische Tags wie beim Generieren, z. B. „wide brim straw hat“. Leer = Prompt des Bildes." />
@@ -170,6 +195,7 @@
                     <Grid.LayoutTransform><ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1" /></Grid.LayoutTransform>
                     <Image x:Name="BaseImage" Stretch="Fill" />
                     <InkCanvas x:Name="Ink" Background="Transparent" Cursor="Cross" MouseMove="Ink_MouseMove" MouseLeave="Ink_MouseLeave" />
+                    <Path x:Name="ExtendMask" Fill="#8CFF4D6D" IsHitTestVisible="False" Visibility="Collapsed" />
                     <Canvas IsHitTestVisible="False">
                         <Rectangle x:Name="ContextRect" Stroke="White" StrokeDashArray="6 4" Visibility="Collapsed" />
                         <Ellipse x:Name="BrushRing" Stroke="White" Visibility="Collapsed" />

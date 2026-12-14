@@ -31,6 +31,8 @@ public static class Inpaint
         /// <summary>Nur bei einem Modell aus einer anderen Familie: deren VAE ("None" = im Modell enthalten). LoRAs des Bildes
         /// passen dann nicht mehr und fallen weg. null = Familie gleich, nichts tauschen.</summary>
         public string? FamilyVae { get; set; }
+        /// <summary>Bild wurde erweitert (Outpaint): Beschriftung des Formats, sonst null.</summary>
+        public string? Extend { get; set; }
     }
 
     /// <summary>Höchster Wert, den SwarmUI für <c>maskshrinkgrow</c> annimmt.</summary>
@@ -86,6 +88,12 @@ public static class Inpaint
         p["maskshrinkgrow"] = ContextGrow(maskBox.W, maskBox.H, o.Context);
         if (o.Steps > 0) p["steps"] = o.Steps;
         if (o.Cfg > 0) p["cfgscale"] = o.Cfg;
+        if (o.Extend != null)
+        {
+            // Verlauf der Maske beim Zurücksetzen ins Bild behalten (sonst harte Kante an der 50-%-Schwelle)
+            p["maskbehavior"] = "Differential";
+            p["maskcompositeunthresholded"] = true;
+        }
         if (o.Model.Trim() != "") p["model"] = o.Model.Trim();
         if (o.FamilyVae != null)
         {
@@ -136,6 +144,7 @@ public static class Inpaint
     public static string Caption(Options o)
     {
         var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        if (o.Extend != null) return $"Erweitert ({o.Extend}){(o.Prompt.Trim() != "" ? $" „{Short(o.Prompt.Trim())}“" : "")}";
         return $"Inpaint{(o.Prompt.Trim() != "" ? $" „{Short(o.Prompt.Trim())}“" : "")}, Stärke {o.Strength.ToString("0.##", de)}, Umgebung {o.Context.ToString("0.#", de)}×";
     }
 

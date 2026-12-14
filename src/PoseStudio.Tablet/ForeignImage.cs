@@ -10,13 +10,36 @@ public static class ForeignImage
 {
     public const int MaxSide = 2048;
 
-    /// <summary>Schreibt das Bild in den Cache und gibt Pfad und Hinweis (verkleinert/gedreht) zurück.</summary>
-    public static (string Path, string Note) Prepare(byte[] data, string name)
+    /// <summary>Arbeitsordner im Cache (Dateien älter als 2 Tage werden entfernt).</summary>
+    public static string WorkDir()
     {
         string dir = System.IO.Path.Combine(FileSystem.CacheDirectory, "inpaint");
         Directory.CreateDirectory(dir);
         foreach (var old in Directory.GetFiles(dir).Where(f => File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-2)))
             try { File.Delete(old); } catch { }
+        return dir;
+    }
+
+    /// <summary>Bild erweitern (Outpaint): Leinwand nach <paramref name="plan"/> zusammensetzen und als PNG in den Cache schreiben.</summary>
+    public static string Extend(string imagePath, Swarm.Outpaint.Plan plan)
+    {
+        using var src = ABitmapFactory.DecodeFile(imagePath) ?? throw new InvalidOperationException("Bild lässt sich nicht lesen.");
+        using var scaled = src.Width == plan.ImgW && src.Height == plan.ImgH ? null : ABitmap.CreateScaledBitmap(src, plan.ImgW, plan.ImgH, true);
+        var use = scaled ?? src;
+        var px = new int[plan.ImgW * plan.ImgH];
+        use.GetPixels(px, 0, plan.ImgW, 0, 0, plan.ImgW, plan.ImgH);
+        var canvas = Swarm.Outpaint.Compose(px, plan);
+        px = null!;
+        using var outBmp = ABitmap.CreateBitmap(canvas, plan.CanvasW, plan.CanvasH, ABitmap.Config.Argb8888!)!;
+        string file = System.IO.Path.Combine(WorkDir(), $"{System.IO.Path.GetFileNameWithoutExtension(imagePath)}-erweitert-{DateTime.Now:HHmmss}.png");
+        using (var fs = File.Create(file)) outBmp.Compress(ABitmap.CompressFormat.Png!, 100, fs);
+        return file;
+    }
+
+    /// <summary>Schreibt das Bild in den Cache und gibt Pfad und Hinweis (verkleinert/gedreht) zurück.</summary>
+    public static (string Path, string Note) Prepare(byte[] data, string name)
+    {
+        string dir = WorkDir();
         string stem = System.IO.Path.GetFileNameWithoutExtension(name);
         if (stem == "") stem = "bild";
 
