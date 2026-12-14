@@ -1070,7 +1070,8 @@ public sealed partial class MainPage : ContentPage
         {
             await InpaintPage.ShowAsync(Navigation, path, baseParams,
                 async (p, count, what, done) => { if (await EnsureClientAsync()) await RunAsync(p, count, what, done); else throw new InvalidOperationException("Keine Verbindung zu SwarmUI."); },
-                () => (_progress.Progress, _status.Text ?? ""), PickInpaintModelAsync, note);
+                () => (_progress.Progress, _status.Text ?? ""), PickInpaintModelAsync, note,
+                async () => await PickImageFileAsync("Bild einfügen") is { } f ? (await ReadAllAsync(f), f.FileName) : null);
         }
         catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }
     }

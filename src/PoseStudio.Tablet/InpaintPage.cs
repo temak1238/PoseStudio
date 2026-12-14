@@ -46,6 +46,20 @@ public sealed class InpaintPage : ContentPage
     // Erweitern (Outpaint)
     private readonly Button _extendToggle, _extendGo;
     private readonly VerticalStackLayout _extendBox = new() { Spacing = 8, IsVisible = false };
+    // Bild einfügen
+    /// <summary>Bilddatei wählen und lesen (Daten, Name); null = abgebrochen.</summary>
+    public delegate Task<(byte[] Data, string Name)?> PickFile();
+    private readonly PickFile? _pickFile;
+    private readonly Button _pasteToggle, _pasteApply;
+    private readonly VerticalStackLayout _pasteBox = new() { Spacing = 8, IsVisible = false }, _pasteDetails = new() { Spacing = 8, IsVisible = false };
+    private readonly Label _pasteInfo = new() { FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
+    private readonly Slider _pasteSize = new() { Minimum = 0.1, Maximum = 3, Value = 1 };
+    private readonly Label _pasteSizeText = Value();
+    private readonly List<Button> _pasteModeButtons = new();
+    private int _pasteMode;
+    private (int[] Px, int W, int H, PasteImage.Info Info)? _paste;
+    private double _pasteFit = 1;
+    private string _pasteName = "", _pasteLabel = "";
     private readonly Label _extendInfo = new() { TextColor = Ui.Muted, FontSize = 12, LineBreakMode = LineBreakMode.WordWrap };
     private readonly List<Button> _formatButtons = new(), _anchorButtons = new(), _extraButtons = new();
     private int _format = -1, _anchor = 1, _extra;
@@ -58,8 +72,9 @@ public sealed class InpaintPage : ContentPage
 
     private static readonly string[] SwatchColors = { "#E53935", "#FB8C00", "#FDD835", "#43A047", "#1E88E5", "#8E24AA", "#F48FB1", "#8D6E63", "#FFFFFF", "#212121" };
 
-    private InpaintPage(string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state, PickModel? pickModel, string? note)
+    private InpaintPage(string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state, PickModel? pickModel, string? note, PickFile? pickFile)
     {
+        _pickFile = pickFile;
         _baseParams = baseParams;
         _pickModel = pickModel;
         _enqueue = enqueue;
@@ -170,6 +185,26 @@ public sealed class InpaintPage : ContentPage
         _extendGo = new Button { Text = "Leinwand erweitern", BackgroundColor = Ui.AccentSoft, TextColor = Ui.AccentText, CornerRadius = 10, HeightRequest = 42, Padding = new Thickness(14, 0), HorizontalOptions = LayoutOptions.Start };
         _extendGo.Clicked += async (_, _) => await ExtendAsync();
         _extendBox.Add(_extendGo);
+
+        // Bild einfügen (PNG, am besten freigestellt)
+        _pasteToggle = new Button { BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, HeightRequest = 42, FontSize = 14, Padding = new Thickness(12, 0), IsVisible = pickFile != null };
+        _pasteToggle.Clicked += (_, _) => { _pasteBox.IsVisible = !_pasteBox.IsVisible; ShowPaste(); };
+        _pasteBox.Add(new Label { Text = "Ein Bild (z. B. Figur oder Gegenstand mit transparentem Hintergrund) aufs Bild setzen; das Modell passt es ein.", TextColor = Ui.Muted, FontSize = 12, LineBreakMode = LineBreakMode.WordWrap });
+        var pastePick = new Button { Text = "Datei wählen …", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, HeightRequest = 42, Padding = new Thickness(14, 0), HorizontalOptions = LayoutOptions.Start };
+        pastePick.Clicked += async (_, _) => await PickPasteAsync();
+        _pasteBox.Add(pastePick);
+        _pasteSize.ValueChanged += (_, _) => ResizePaste();
+        _pasteDetails.Add(_pasteInfo);
+        _pasteDetails.Add(SliderRow("Größe", _pasteSize, _pasteSizeText));
+        _pasteDetails.Add(Labeled("Einpassen", SegFrame(SegGrid(_pasteModeButtons, new[] { "Übergang", "Ganzes Objekt" }, n => { _pasteMode = n; ShowPaste(); }))));
+        _pasteDetails.Add(new Label { Text = "Übergang: nur Rand und Licht neu, das Eingefügte bleibt. Ganzes Objekt: im Stil des Bildes nachzeichnen. Ein Finger verschiebt das Bild.", TextColor = Ui.Muted, FontSize = 12, LineBreakMode = LineBreakMode.WordWrap });
+        _pasteApply = new Button { Text = "Einsetzen", BackgroundColor = Ui.AccentSoft, TextColor = Ui.AccentText, CornerRadius = 10, HeightRequest = 42, Padding = new Thickness(14, 0) };
+        _pasteApply.Clicked += async (_, _) => await ApplyPasteAsync();
+        var pasteCancel = new Button { Text = "Verwerfen", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, HeightRequest = 42, Padding = new Thickness(14, 0) };
+        pasteCancel.Clicked += (_, _) => EndPaste();
+        _pasteDetails.Add(new HorizontalStackLayout { Spacing = 8, Children = { _pasteApply, pasteCancel } });
+        _pasteBox.Add(_pasteDetails);
+        ShowPaste();
 
         _canvas.Changed += UpdateButtons;
         _canvas.Load(imagePath);
@@ -308,6 +343,82 @@ public sealed class InpaintPage : ContentPage
         finally { _extendGo.IsEnabled = true; ShowExtend(); }
     }
 
+    private void ShowPaste()
+    {
+        _pasteToggle.Text = (_pasteBox.IsVisible ? "▾ " : "▸ ") + "🖼 Bild einfügen (PNG, am besten freigestellt)";
+        Mark(_pasteModeButtons, _pasteMode);
+        _pasteDetails.IsVisible = _paste != null;
+        _pasteSizeText.Text = _canvas.PasteActive ? $"{_canvas.PasteW:0}×{_canvas.PasteH:0}" : "";
+    }
+
+    private async Task PickPasteAsync()
+    {
+        if (_pickFile == null) return;
+        try
+        {
+            if (await _pickFile() is not { } f) return;
+            _status.Text = "Bild wird gelesen …";
+            var loaded = await Task.Run(() => ForeignImage.LoadPaste(f.Data));
+            _paste = loaded;
+            _pasteName = System.IO.Path.GetFileNameWithoutExtension(f.Name);
+            _pasteFit = PasteImage.FitScale(_canvas.ImageWidth, _canvas.ImageHeight, loaded.W, loaded.H);
+            _pasteInfo.Text = loaded.Info.Describe();
+            _pasteInfo.TextColor = loaded.Info.Cutout ? Ui.Muted : Color.FromArgb("#E5A23A");
+            if (!loaded.Info.Cutout) _pasteMode = 0;
+            var bmp = Android.Graphics.Bitmap.CreateBitmap(loaded.Px, loaded.W, loaded.H, Android.Graphics.Bitmap.Config.Argb8888!)!;
+            _pasteSize.Value = 1;
+            float w = (float)(loaded.W * _pasteFit), h = (float)(loaded.H * _pasteFit);
+            _canvas.SetPaste(bmp, w, h);
+            _canvas.PasteX = (_canvas.ImageWidth - w) / 2; _canvas.PasteY = (_canvas.ImageHeight - h) / 2;
+            _canvas.Invalidate();
+            ShowPaste();
+            _status.Text = $"„{f.Name}“ liegt auf dem Bild – mit einem Finger verschieben, Größe einstellen, dann „Einsetzen“.";
+        }
+        catch (Exception ex) { _status.Text = "Einfügen: " + ex.Message; }
+    }
+
+    private void ResizePaste()
+    {
+        if (_paste is not { } p || !_canvas.PasteActive) return;
+        _canvas.ResizePaste((float)(p.W * _pasteFit * _pasteSize.Value), (float)(p.H * _pasteFit * _pasteSize.Value));
+        ShowPaste();
+    }
+
+    private void EndPaste()
+    {
+        _paste = null;
+        _canvas.SetPaste(null);
+        ShowPaste();
+    }
+
+    private async Task ApplyPasteAsync()
+    {
+        if (_paste is not { } p || _canvas.ImagePath is not { } path) return;
+        _pasteApply.IsEnabled = false;
+        try
+        {
+            _status.Text = "Setze das Bild ein …";
+            int ow = Math.Max(1, (int)Math.Round(_canvas.PasteW)), oh = Math.Max(1, (int)Math.Round(_canvas.PasteH));
+            int x = (int)Math.Round(_canvas.PasteX), y = (int)Math.Round(_canvas.PasteY);
+            var mode = _pasteMode == 1 ? PasteImage.Mode.Whole : PasteImage.Mode.Edge;
+            var (file, mask) = await Task.Run(() => ForeignImage.Paste(path, p.Px, p.W, p.H, ow, oh, x, y, mode, p.Info.Cutout));
+            _canvas.SetPaste(null);
+            _canvas.Load(file);
+            _canvas.ClearAll();
+            _canvas.SetSoftMask(mask, true);
+            _pasteLabel = (mode == PasteImage.Mode.Whole ? "ganzes Objekt" : "Übergang") + (_pasteName != "" ? $", {_pasteName}" : "");
+            _strength.Value = mode == PasteImage.Mode.Whole ? 0.45 : 0.6;
+            _paste = null;
+            _pasteBox.IsVisible = false;
+            ShowPaste();
+            _status.Text = mode == PasteImage.Mode.Whole
+                ? "Eingesetzt. Rot = wird im Stil des Bildes nachgezeichnet (Stärke 0,45). Im Prompt kurz beschreiben, was eingefügt wurde, dann „Neu zeichnen“."
+                : "Eingesetzt. Rot = Übergang, der neu gezeichnet wird (Stärke 0,6). Mit dem Pinsel ergänzbar, z. B. für einen Schatten.";
+        }
+        catch (Exception ex) { _status.Text = "Einsetzen: " + ex.Message; }
+        finally { _pasteApply.IsEnabled = true; }
+    }
+
     private void ShowVariants()
     {
         for (int i = 0; i < _variantButtons.Count; i++)
@@ -371,7 +482,7 @@ public sealed class InpaintPage : ContentPage
 
     private void ApplyLayout(bool land)
     {
-        foreach (var v in new View[] { _canvas, _hint, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _variantRow, _modelRow, _moreToggle, _more, _resultsHead, _status, _progress, _extendToggle, _extendBox })
+        foreach (var v in new View[] { _canvas, _hint, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _variantRow, _modelRow, _moreToggle, _more, _resultsHead, _status, _progress, _extendToggle, _extendBox, _pasteToggle, _pasteBox })
             Detach(v);
         Detach(_resultsScroll);
         foreach (var v in _more.Children.OfType<View>().Where(v => v == _prependRow || v == _contextRow).ToList()) _more.Remove(v);
@@ -397,7 +508,7 @@ public sealed class InpaintPage : ContentPage
             var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 12) };
             panel.Add(_toolRow); panel.Add(_swatches); panel.Add(sizeAndClear);
             panel.Add(new BoxView { HeightRequest = 1, Color = Ui.Line });
-            panel.Add(_extendToggle); panel.Add(_extendBox);
+            panel.Add(_extendToggle); panel.Add(_extendBox); panel.Add(_pasteToggle); panel.Add(_pasteBox);
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
             panel.Add(_prependRow); panel.Add(_strengthRow); panel.Add(_contextRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
@@ -418,7 +529,7 @@ public sealed class InpaintPage : ContentPage
             _more.Insert(0, _contextRow);
             _more.Insert(0, _prependRow);
             var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 10) };
-            panel.Add(_extendToggle); panel.Add(_extendBox);
+            panel.Add(_extendToggle); panel.Add(_extendBox); panel.Add(_pasteToggle); panel.Add(_pasteBox);
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
             panel.Add(_strengthRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
@@ -436,6 +547,7 @@ public sealed class InpaintPage : ContentPage
 
     private async Task GoAsync()
     {
+        if (_canvas.PasteActive) { _status.Text = "Das eingefügte Bild liegt noch lose auf – erst „Einsetzen“ (unter „Bild einfügen“) oder „Verwerfen“."; return; }
         if (_canvas.Box is not { } box) { _status.Text = "Erst einen Bereich übermalen (Maske oder Farbe) oder das Bild erweitern."; return; }
         var o = new Inpaint.Options
         {
@@ -451,9 +563,10 @@ public sealed class InpaintPage : ContentPage
             Model = _model.Id,
             FamilyVae = _model.Id == "" ? null : _model.FamilyVae,
             Extend = _canvas.Extended ? _extendLabel ?? "Rand" : null,
+            Pasted = _canvas.PastedMask ? _pasteLabel : null,
         };
         Preferences.Set("ip_davor", o.PrependImagePrompt);
-        if (!_canvas.Extended) Preferences.Set("ip_staerke", _strength.Value);
+        if (!_canvas.Extended && !_canvas.PastedMask) Preferences.Set("ip_staerke", _strength.Value);
         Preferences.Set("ip_umgebung", _context.Value);
         _go.IsEnabled = false;
         try
@@ -536,9 +649,9 @@ public sealed class InpaintPage : ContentPage
     /// <summary>Seite für ein Bild öffnen. <paramref name="baseParams"/>: Parameter, mit denen das Bild entstand (fremde Bilder:
     /// aktuelle Einstellungen plus Metadaten des Bildes). <paramref name="note"/>: Zusatzhinweis im Status.</summary>
     public static async Task ShowAsync(INavigation nav, string imagePath, JsonObject baseParams, EnqueueJob enqueue, Func<(double, string)> state,
-                                       PickModel? pickModel = null, string? note = null)
+                                       PickModel? pickModel = null, string? note = null, PickFile? pickFile = null)
     {
-        var p = new InpaintPage(imagePath, baseParams, enqueue, state, pickModel, note);
+        var p = new InpaintPage(imagePath, baseParams, enqueue, state, pickModel, note, pickFile);
         await nav.PushModalAsync(p);
         await p._closed.Task;
     }

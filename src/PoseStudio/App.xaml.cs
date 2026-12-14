@@ -591,6 +591,14 @@ public partial class App : Application
                     await Task.Delay(800);
                     sb.Append(w.SelfTest());
                     sb.Append(w.ToolTest());
+                    {
+                        // Bild einfügen in einem eigenen Fenster (das Testfenster bleibt für die übrigen Prüfungen unverändert)
+                        var wp = new Swarm.InpaintWindow(e.Args[1], baseP, none);
+                        wp.Show();
+                        await Task.Delay(500);
+                        sb.Append(wp.PasteTest(Path.Combine(Path.GetTempPath(), "posestudio-paste-test")));
+                        wp.Close();
+                    }
                     sb.Append(Swarm.InpaintWindow.ForeignTest(Path.Combine(Path.GetTempPath(), "posestudio-foreign-test")));
                     // Segment-Block und ControlNet/Refiner fallen weg
                     var job = w.BuildJob(out _)!.Value;
@@ -698,6 +706,47 @@ public partial class App : Application
                 }
                 catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); }
                 File.WriteAllText(e.Args[2], sb.ToString());
+                Environment.Exit(0);
+            });
+            return;
+        }
+
+        if (e.Args.Length >= 5 && e.Args[0] == "--paste-live")
+        {
+            // --paste-live <bild> <png> <ordner> <swarm-url>: PNG einfügen, mit „Übergang“ und „Ganzes Objekt“ je ein echtes Bild
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                string dir = e.Args[3];
+                Directory.CreateDirectory(dir);
+                var sb = new System.Text.StringBuilder();
+                try
+                {
+                    Theme.Apply("Dunkel");
+                    var meta = Swarm.ImageMeta.Read(File.ReadAllBytes(e.Args[1]));
+                    var baseP = meta ?? new System.Text.Json.Nodes.JsonObject { ["prompt"] = "1girl, city street", ["model"] = "Illustrious/JANKUTrainedNoobaiRouwei_v50.safetensors", ["steps"] = 24, ["cfgscale"] = 5 };
+                    var c = new Swarm.SwarmClient(e.Args[4]);
+                    await c.ConnectAsync();
+                    foreach (bool whole in new[] { false, true })
+                    {
+                        Swarm.InpaintWindow.EnqueueJob none = (_, _, _, done) => done(Array.Empty<Swarm.SwarmResultItem>());
+                        var w = new Swarm.InpaintWindow(e.Args[1], baseP, none);
+                        w.Show();
+                        await Task.Delay(600);
+                        string tag = whole ? "ganz" : "rand";
+                        w.TestPlacePaste(e.Args[2], 0.08, 0.12, 0.9, whole, whole ? null : Path.Combine(dir, "fenster-einfuegen.png"));
+                        File.Copy(w.CurrentImagePath, Path.Combine(dir, $"vorher-{tag}.png"), true);
+                        var job = w.BuildJob(out var problem)!.Value;
+                        job.P["images"] = 1;
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        var res = await c.GenerateAsync(job.P, null, CancellationToken.None);
+                        File.WriteAllBytes(Path.Combine(dir, $"nachher-{tag}.png"), await c.DownloadAsync(res[0].Path));
+                        sb.AppendLine($"{tag}: {Swarm.Inpaint.Caption(job.O)} – {sw.Elapsed.TotalSeconds:F0} s");
+                        w.Close();
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); }
+                File.WriteAllText(Path.Combine(dir, "ergebnis.txt"), sb.ToString());
                 Environment.Exit(0);
             });
             return;

@@ -41,8 +41,9 @@ public partial class InpaintWindow : Window
     private double _panH, _panV;
     // Erweitern (Outpaint): Teil des Bildes, der bleibt – alles außerhalb ist Maske
     private Rect? _extendKeep;
-    private BitmapSource? _extendMaskBmp;
-    private string? _extendLabel;
+    private BitmapSource? _extendMaskBmp;   // weiche Maske (Erweitern oder Einfügen), Graustufen in Bildgröße
+    private Rect? _softBounds;              // Begrenzung der weichen Maske
+    private string? _extendLabel, _pasteLabel;
     private readonly List<RadioButton> _formatButtons = new();
 
     /// <param name="models">Modelle von SwarmUI für die Modellwahl (leer: nur „wie das Bild“).</param>
@@ -186,18 +187,29 @@ public partial class InpaintWindow : Window
 
     private void SetExtendMask(Outpaint.Plan? plan)
     {
-        _extendKeep = null; _extendMaskBmp = null;
-        if (plan is not { } pl || _image == null) { ExtendMask.Visibility = Visibility.Collapsed; _extendLabel = null; return; }
+        _extendKeep = null; _extendLabel = null; _pasteLabel = null;
+        if (plan is not { } pl || _image == null) { SetSoftMask(null); return; }
         var kk = Outpaint.Keep(pl);
-        var k = new Rect(kk.X, kk.Y, kk.W, kk.H);
-        _extendKeep = k;
-        _extendMaskBmp = BitmapSource.Create(pl.CanvasW, pl.CanvasH, 96, 96, PixelFormats.Gray8, null, Outpaint.MaskGray(pl), pl.CanvasW);
+        _extendKeep = new Rect(kk.X, kk.Y, kk.W, kk.H);
+        SetSoftMask(Outpaint.MaskGray(pl));
+    }
+
+    /// <summary>Weiche Maske (Graustufen in Bildgröße, 255 = neu zeichnen) setzen und als roten Verlauf anzeigen; null = entfernen.</summary>
+    private void SetSoftMask(byte[]? gray)
+    {
+        _extendMaskBmp = null; _softBounds = null;
+        if (gray == null || _image == null) { SoftMask.Source = null; SoftMask.Visibility = Visibility.Collapsed; return; }
+        int w = _image.PixelWidth, h = _image.PixelHeight;
+        _extendMaskBmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Gray8, null, gray, w);
         _extendMaskBmp.Freeze();
-        var g = new GeometryGroup { FillRule = FillRule.EvenOdd };
-        g.Children.Add(new RectangleGeometry(new Rect(0, 0, _image.PixelWidth, _image.PixelHeight)));
-        g.Children.Add(new RectangleGeometry(k));
-        ExtendMask.Data = g;
-        ExtendMask.Visibility = Visibility.Visible;
+        var px = new int[w * h];
+        for (int i = 0; i < px.Length; i++) px[i] = gray[i] == 0 ? 0 : (int)(gray[i] * 0.55) << 24 | 0xFF4D6D;
+        var overlay = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4);
+        overlay.Freeze();
+        SoftMask.Source = overlay;
+        SoftMask.Width = w; SoftMask.Height = h;
+        SoftMask.Visibility = Visibility.Visible;
+        if (Inpaint.MaskBox(gray, w, h) is { } b) _softBounds = new Rect(b.X, b.Y, b.W, b.H);
     }
 
     // ------------------------------------------------------------------ Werkzeuge
@@ -242,7 +254,7 @@ public partial class InpaintWindow : Window
         SetTool();
     }
 
-    private void ShowMask_Click(object sender, RoutedEventArgs e) => Ink.Opacity = ExtendMask.Opacity = ShowMaskCheck.IsChecked == true ? 1 : 0.0;
+    private void ShowMask_Click(object sender, RoutedEventArgs e) => Ink.Opacity = SoftMask.Opacity = ShowMaskCheck.IsChecked == true ? 1 : 0.0;
 
     // ------------------------------------------------------------------ Rückgängig
 
@@ -357,28 +369,14 @@ public partial class InpaintWindow : Window
         UpdateContextRect();
     }
 
-    /// <summary>Begrenzung des erweiterten Randes (ohne den Teil, der bleibt).</summary>
-    private Rect ExtendBounds()
-    {
-        var k = _extendKeep!.Value;
-        double W = _image.PixelWidth, H = _image.PixelHeight;
-        // Rand nur an einer Seite → Rahmen nur dort; sonst ganze Fläche
-        bool left = k.Left > 0, right = k.Right < W, top = k.Top > 0, bottom = k.Bottom < H;
-        if (left && !right && !top && !bottom) return new Rect(0, 0, k.Left, H);
-        if (right && !left && !top && !bottom) return new Rect(k.Right, 0, W - k.Right, H);
-        if (top && !bottom && !left && !right) return new Rect(0, 0, W, k.Top);
-        if (bottom && !top && !left && !right) return new Rect(0, k.Bottom, W, H - k.Bottom);
-        return new Rect(0, 0, W, H);
-    }
-
     /// <summary>Gestrichelter Rahmen: der Ausschnitt, den das Modell sieht (Maske plus Umgebung).</summary>
     private void UpdateContextRect()
     {
         if (!_ready) return;
         var strokes = Ink.Strokes;
-        if (strokes.Count == 0 && _extendKeep == null) { ContextRect.Visibility = Visibility.Collapsed; return; }
+        if (strokes.Count == 0 && _softBounds == null) { ContextRect.Visibility = Visibility.Collapsed; return; }
         var b = strokes.Count > 0 ? strokes.GetBounds() : Rect.Empty;
-        if (_extendKeep != null) b.Union(ExtendBounds());
+        if (_softBounds is { } sb) b.Union(sb);
         b.Intersect(new Rect(0, 0, _image.PixelWidth, _image.PixelHeight));
         if (b.IsEmpty) { ContextRect.Visibility = Visibility.Collapsed; return; }
         int grow = Inpaint.ContextGrow((int)b.Width, (int)b.Height, ContextSlider.Value);
@@ -474,6 +472,7 @@ public partial class InpaintWindow : Window
             Model = ChosenModel,
             FamilyVae = ChosenFamilyVae,
             Extend = _extendKeep != null ? _extendLabel : null,
+            Pasted = _extendMaskBmp != null ? _pasteLabel : null,
         };
         bool sketch = Ink.Strokes.Any(s => s.DrawingAttributes.ContainsPropertyData(ColorStroke));
         string init = sketch ? PngDataUrl(RenderInit()) : FileDataUrl(_imagePath);
@@ -485,6 +484,7 @@ public partial class InpaintWindow : Window
     private void Go_Click(object sender, RoutedEventArgs e)
     {
         Snapshot();
+        if (_pasteSrc != null) { StatusText.Text = "Das eingefügte Bild liegt noch lose auf – erst „Einsetzen“ oder „Verwerfen“."; return; }
         var job = BuildJob(out var problem);
         if (job is not { } j) { StatusText.Text = problem; return; }
         s_variants = j.O.Count;

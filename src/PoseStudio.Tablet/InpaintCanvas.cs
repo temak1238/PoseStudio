@@ -41,14 +41,45 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     public bool CanRedo => _redo.Count > 0;
     public bool HasStrokes => _strokes.Count > 0 || _extendGray != null;
     /// <summary>Wurde die Leinwand erweitert (Rand ist Maske)?</summary>
-    public bool Extended => _extendGray != null;
+    public bool Extended => _extendGray != null && !_softPasted;
+    /// <summary>Weiche Maske stammt vom Einfügen eines Bildes.</summary>
+    public bool PastedMask => _extendGray != null && _softPasted;
+    private bool _softPasted;
+
+    // Einfügen: Bild als verschiebbare Ebene (Bildkoordinaten), ein Finger verschiebt sie, solange sie aktiv ist
+    private ABitmap? _pasteBmp;
+    private PlatformImage? _pasteImg;
+    public bool PasteActive => _pasteBmp != null;
+    public float PasteX { get; set; }
+    public float PasteY { get; set; }
+    public float PasteW { get; private set; }
+    public float PasteH { get; private set; }
+    private float _p0X, _p0Y;
+
+    /// <summary>Ebene setzen (null = entfernen); Größe in Bildpixeln, Lage oben links.</summary>
+    public void SetPaste(ABitmap? bmp, float w = 0, float h = 0)
+    {
+        _pasteBmp = bmp;
+        _pasteImg = bmp != null ? new PlatformImage(bmp) : null;
+        PasteW = w; PasteH = h;
+        Invalidate();
+    }
+
+    /// <summary>Größe ändern, Mitte bleibt.</summary>
+    public void ResizePaste(float w, float h)
+    {
+        float cx = PasteX + PasteW / 2, cy = PasteY + PasteH / 2;
+        PasteW = w; PasteH = h;
+        PasteX = cx - w / 2; PasteY = cy - h / 2;
+        Invalidate();
+    }
     /// <summary>Nach jedem Strich, Rückgängig, Leeren.</summary>
     public event Action? Changed;
 
     // Ansicht: Bildpunkt → Ansicht = p * scale + offset; scale = fit * zoom, offset = zentriert + pan
     private float _zoom = 1, _panX, _panY;
     // Gesten
-    private enum Mode2 { None, Draw, Gesture, Pan }
+    private enum Mode2 { None, Draw, Gesture, Pan, MovePaste }
     private Mode2 _mode;
     private float _g0Zoom, _g0PanX, _g0PanY, _g0Dist;
     private PointF _g0Center;
@@ -90,13 +121,21 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     public void Redo() { if (_redo.Count == 0) return; _strokes.Add(_redo[^1]); _redo.RemoveAt(_redo.Count - 1); Replay(); }
     public void ClearAll() { if (_strokes.Count == 0 && _extendGray == null) return; ClearExtend(); _strokes.Clear(); _redo.Clear(); Replay(); }
 
-    private void ClearExtend() { _extendGray = null; _extendOverlay = null; _extendImg = null; }
+    private void ClearExtend() { _extendGray = null; _extendOverlay = null; _extendImg = null; _softPasted = false; }
 
     /// <summary>Nach dem Erweitern (Bild ist schon geladen): Rand als Maske setzen.</summary>
     public void SetExtend(Outpaint.Plan plan)
     {
         if (plan.CanvasW != ImageWidth || plan.CanvasH != ImageHeight) throw new InvalidOperationException("Leinwand passt nicht zum Bild.");
-        _extendGray = Outpaint.MaskGray(plan);
+        SetSoftMask(Outpaint.MaskGray(plan), false);
+    }
+
+    /// <summary>Weiche Maske in Bildgröße (255 = neu zeichnen) setzen, z. B. nach dem Einfügen.</summary>
+    public void SetSoftMask(byte[] gray, bool pasted)
+    {
+        if (gray.Length != ImageWidth * ImageHeight) throw new InvalidOperationException("Maske passt nicht zum Bild.");
+        _extendGray = gray;
+        _softPasted = pasted;
         // Anzeige in Arbeitsauflösung, Farbe wie die Maske, Deckung nach Grauwert
         int w = Math.Max(1, (int)Math.Round(ImageWidth * _work)), h = Math.Max(1, (int)Math.Round(ImageHeight * _work));
         var px = new int[w * h];
@@ -148,6 +187,16 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
             if (_extendImg != null) canvas.DrawImage(_extendImg, ox, oy, w, h);
             if (_maskImg != null) canvas.DrawImage(_maskImg, ox, oy, w, h);
             canvas.RestoreState();
+        }
+        if (_pasteImg != null)
+        {
+            float px = ox + PasteX * s, py = oy + PasteY * s, pw = PasteW * s, ph = PasteH * s;
+            canvas.DrawImage(_pasteImg, px, py, pw, ph);
+            canvas.StrokeColor = Colors.White;
+            canvas.StrokeSize = 1.5f;
+            canvas.StrokeDashPattern = new float[] { 5, 3 };
+            canvas.DrawRectangle(px, py, pw, ph);
+            canvas.StrokeDashPattern = null;
         }
         if (Box is { } b)
         {
@@ -212,6 +261,13 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         if (t.Length == 0) return;
         if (_mode == Mode2.Gesture) return;   // ein Finger bleibt nach dem Zoomen liegen: nichts malen
         if (_mode == Mode2.None && phase != 0) return;   // Restfinger nach einer Geste malt erst nach neuem Aufsetzen
+        if (_mode == Mode2.MovePaste || _mode == Mode2.None && PasteActive && Mode != Tool.Pan)
+        {
+            if (_mode == Mode2.None) { _mode = Mode2.MovePaste; _p0X = PasteX; _p0Y = PasteY; _g0Center = t[0]; }
+            else { PasteX = _p0X + (t[0].X - _g0Center.X) / Scale; PasteY = _p0Y + (t[0].Y - _g0Center.Y) / Scale; }
+            Invalidate();
+            return;
+        }
         if (_mode == Mode2.Pan || _mode == Mode2.None && Mode == Tool.Pan)
         {
             if (_mode == Mode2.None) { _mode = Mode2.Pan; _g0PanX = _panX; _g0PanY = _panY; _g0Center = t[0]; }
@@ -391,7 +447,8 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
     public void Release()
     {
         // nicht Recycle(): die Seite kann während der Schließen-Animation noch einmal zeichnen – der GC räumt auf
-        _baseImg = _maskImg = _colorImg = null;
+        _baseImg = _maskImg = _colorImg = _pasteImg = null;
+        _pasteBmp = null;
         ClearExtend();
         _base = _mask = _color = null;
         _strokes.Clear(); _redo.Clear();

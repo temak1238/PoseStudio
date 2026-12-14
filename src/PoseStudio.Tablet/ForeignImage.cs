@@ -20,6 +20,44 @@ public static class ForeignImage
         return dir;
     }
 
+    /// <summary>Bild zum Einfügen lesen: ARGB-Pixel (freigestellte Bilder ohne durchsichtigen Rand), Größe, Transparenz-Befund.</summary>
+    public static (int[] Px, int W, int H, Swarm.PasteImage.Info Info) LoadPaste(byte[] data)
+    {
+        var bounds = new ABitmapFactory.Options { InJustDecodeBounds = true };
+        ABitmapFactory.DecodeByteArray(data, 0, data.Length, bounds);
+        int sample = 1;
+        while (Math.Max(bounds.OutWidth, bounds.OutHeight) / sample > 3072) sample *= 2;
+        var opts = new ABitmapFactory.Options { InSampleSize = sample, InPreferredConfig = ABitmap.Config.Argb8888 };
+        using var bmp = ABitmapFactory.DecodeByteArray(data, 0, data.Length, opts) ?? throw new InvalidOperationException("Bild lässt sich nicht lesen.");
+        int w = bmp.Width, h = bmp.Height;
+        var px = new int[w * h];
+        bmp.GetPixels(px, 0, w, 0, 0, w, h);
+        var info = Swarm.PasteImage.Analyze(px, w, h);
+        if (info.Cutout) (px, w, h) = Swarm.PasteImage.Trim(px, w, h);
+        return (px, w, h, info);
+    }
+
+    /// <summary>Eingefügtes Bild (Pixel <paramref name="px"/>, auf <paramref name="ow"/>×<paramref name="oh"/> skaliert) an (x, y) ins Bild malen;
+    /// gibt die neue Datei und die weiche Maske zurück.</summary>
+    public static (string File, byte[] Mask) Paste(string imagePath, int[] px, int pw, int ph, int ow, int oh, int x, int y, Swarm.PasteImage.Mode mode, bool useAlpha)
+    {
+        using var baseBmp = ABitmapFactory.DecodeFile(imagePath) ?? throw new InvalidOperationException("Bild lässt sich nicht lesen.");
+        int bw = baseBmp.Width, bh = baseBmp.Height;
+        var basePx = new int[bw * bh];
+        baseBmp.GetPixels(basePx, 0, bw, 0, 0, bw, bh);
+        using var src = ABitmap.CreateBitmap(px, pw, ph, ABitmap.Config.Argb8888!)!;
+        using var scaled = pw == ow && ph == oh ? null : ABitmap.CreateScaledBitmap(src, ow, oh, true);
+        var over = new int[ow * oh];
+        (scaled ?? src).GetPixels(over, 0, ow, 0, 0, ow, oh);
+        var merged = Swarm.PasteImage.Composite(basePx, bw, bh, over, ow, oh, x, y);
+        var mask = Swarm.PasteImage.Mask(over, ow, oh, x, y, bw, bh, mode, useAlpha);
+        if (Swarm.Inpaint.MaskBox(mask, bw, bh) == null) throw new InvalidOperationException("Das eingefügte Bild liegt außerhalb des Bildes.");
+        using var outBmp = ABitmap.CreateBitmap(merged, bw, bh, ABitmap.Config.Argb8888!)!;
+        string file = System.IO.Path.Combine(WorkDir(), $"{System.IO.Path.GetFileNameWithoutExtension(imagePath)}-eingefuegt-{DateTime.Now:HHmmss}.png");
+        using (var fs = File.Create(file)) outBmp.Compress(ABitmap.CompressFormat.Png!, 100, fs);
+        return (file, mask);
+    }
+
     /// <summary>Bild erweitern (Outpaint): Leinwand nach <paramref name="plan"/> zusammensetzen und als PNG in den Cache schreiben.</summary>
     public static string Extend(string imagePath, Swarm.Outpaint.Plan plan)
     {

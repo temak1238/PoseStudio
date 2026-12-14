@@ -33,6 +33,8 @@ public static class Inpaint
         public string? FamilyVae { get; set; }
         /// <summary>Bild wurde erweitert (Outpaint): Beschriftung des Formats, sonst null.</summary>
         public string? Extend { get; set; }
+        /// <summary>Bild eingefügt (weiche Maske): Beschriftung, sonst null.</summary>
+        public string? Pasted { get; set; }
     }
 
     /// <summary>Höchster Wert, den SwarmUI für <c>maskshrinkgrow</c> annimmt.</summary>
@@ -88,7 +90,7 @@ public static class Inpaint
         p["maskshrinkgrow"] = ContextGrow(maskBox.W, maskBox.H, o.Context);
         if (o.Steps > 0) p["steps"] = o.Steps;
         if (o.Cfg > 0) p["cfgscale"] = o.Cfg;
-        if (o.Extend != null)
+        if (o.Extend != null || o.Pasted != null)
         {
             // Verlauf der Maske beim Zurücksetzen ins Bild behalten (sonst harte Kante an der 50-%-Schwelle)
             p["maskbehavior"] = "Differential";
@@ -144,6 +146,7 @@ public static class Inpaint
     public static string Caption(Options o)
     {
         var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+        if (o.Pasted != null) return $"Eingefügt ({o.Pasted}){(o.Prompt.Trim() != "" ? $" „{Short(o.Prompt.Trim())}“" : "")}, Stärke {o.Strength.ToString("0.##", de)}";
         if (o.Extend != null) return $"Erweitert ({o.Extend}){(o.Prompt.Trim() != "" ? $" „{Short(o.Prompt.Trim())}“" : "")}";
         return $"Inpaint{(o.Prompt.Trim() != "" ? $" „{Short(o.Prompt.Trim())}“" : "")}, Stärke {o.Strength.ToString("0.##", de)}, Umgebung {o.Context.ToString("0.#", de)}×";
     }
