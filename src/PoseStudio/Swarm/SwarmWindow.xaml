@@ -141,6 +141,7 @@
                             </DockPanel>
                             <TextBox x:Name="PromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="110" VerticalScrollBarVisibility="Auto" />
                             <WrapPanel x:Name="PromptSuggest" Margin="0,3,0,0" />
+                            <StackPanel x:Name="FiguresPanel" Margin="0,6,0,2" Visibility="Collapsed" />
                             <TextBlock Text="Negativ-Prompt" Margin="0,4,0,1" />
                             <TextBox x:Name="NegativeBox" AcceptsReturn="True" TextWrapping="Wrap" Height="70" VerticalScrollBarVisibility="Auto" />
                             <WrapPanel x:Name="NegativeSuggest" Margin="0,3,0,0" />

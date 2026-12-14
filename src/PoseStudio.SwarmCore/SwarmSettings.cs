@@ -103,11 +103,13 @@ public sealed class SwarmSettings
     };
 
     /// <summary>Charaktertext für Refiner: Name + Serie, dazu nur Tags, die den Kopf betreffen (Haare, Augen, Ohren, Gesicht) – keine Kleidung.</summary>
-    public string RefinerCharacter()
+    public string RefinerCharacter() => RefinerCharacterOf(Character, CharacterTrigger);
+
+    public static string RefinerCharacterOf(string character, string trigger)
     {
-        var parts = Character.Split(',').Select(x => x.Trim()).Where(x => x != "").ToList();
+        var parts = character.Split(',').Select(x => x.Trim()).Where(x => x != "").ToList();
         if (parts.Count == 0) return "";
-        var trig = new HashSet<string>(CharacterTrigger.Split(',').Select(x => x.Trim()).Where(x => x != ""), StringComparer.OrdinalIgnoreCase);
+        var trig = new HashSet<string>(trigger.Split(',').Select(x => x.Trim()).Where(x => x != ""), StringComparer.OrdinalIgnoreCase);
         var keep = parts.Where((x, i) => trig.Contains(x) || (trig.Count == 0 && i == 0) || HeadTagHints.Any(h => x.Contains(h, StringComparison.OrdinalIgnoreCase)));
         return string.Join(", ", keep);
     }
@@ -133,6 +135,30 @@ public sealed class SwarmSettings
         foreach (var seg in Segments)
             if (StripHead(seg.Prompt, rc, out var r3)) { seg.Prompt = r3; seg.WithCharacter = true; }
     }
+    /// <summary>Regional Prompt: bei mehreren Figuren eigener Prompt je Figur (Index = Figur in der Szene).</summary>
+    public bool Regional { get; set; } = true;
+    /// <summary>Stärke der &lt;region&gt;-Bereiche (nur Modelle ohne Ortssätze, z. B. SDXL).</summary>
+    public double RegionStrength { get; set; } = 0.8;
+    public List<FigureRegions.FigurePrompt> FigurePrompts { get; set; } = new();
+    /// <summary>YOLO-Personenmodell des Servers fürs Nachbessern je Figur (wird nach dem Verbinden gesetzt; gilt für alle Profile, nicht gespeichert).</summary>
+    public static string? PersonYolo { get; set; }
+
+    /// <summary>Personenmodell aus der YOLO-Liste des Servers.</summary>
+    public static string? FindPersonYolo(IEnumerable<string> yolos) =>
+        yolos.FirstOrDefault(y => y.Contains("person", StringComparison.OrdinalIgnoreCase) && y.Contains("seg", StringComparison.OrdinalIgnoreCase))
+        ?? yolos.FirstOrDefault(y => y.Contains("person", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Prompt der Figur <paramref name="i"/> (legt fehlende an).</summary>
+    public FigureRegions.FigurePrompt FigurePromptAt(int i)
+    {
+        while (FigurePrompts.Count <= i) FigurePrompts.Add(new());
+        return FigurePrompts[i];
+    }
+
+    /// <summary>Gilt Regional Prompt für diese Bereiche (an, mindestens zwei Figuren im Bild, mindestens eine hat etwas eingetragen)?</summary>
+    public bool UsesRegional(IReadOnlyList<FigureRegions.Region>? regions) =>
+        Regional && regions is { Count: >= 2 } && regions.Any(r => r.Figure < FigurePrompts.Count && !FigurePrompts[r.Figure].IsEmpty);
+
     /// <summary>Bereichs-Refiner (Gesicht, Hände …); werden beim Senden als „<segment:…>“ ans Ende des Prompts gehängt.</summary>
     public List<SegmentRefiner> Segments { get; set; } = new();
     /// <summary>Selbst definierte Refiner-Vorlagen (gehören nicht zum Profil).</summary>
@@ -262,6 +288,7 @@ public sealed class SwarmSettings
         c.CustomSegments = CustomSegments.Select(r => r.Clone()).ToList();
         c.Profiles = new();
         c.CharacterTags = new(CharacterTags);
+        c.FigurePrompts = FigurePrompts.Select(f => f.Clone()).ToList();
         c.LoraTagChoices = new(StringComparer.OrdinalIgnoreCase);   // gehört nicht zum Profil
         c.VaeByFamily = new(VaeByFamily);
         c.ControlModelByFamily = new(ControlModelByFamily);
@@ -370,11 +397,22 @@ public sealed class SwarmSettings
     }
 
     /// <summary>Parameter für einen Generierungs-Auftrag.</summary>
-    public JsonObject BuildParams(string initDataUrl, int w, int h, string? controlDataUrl)
+    /// <param name="regions">Bereiche der Figuren (Regional Prompt), von links nach rechts; null = ohne.</param>
+    /// <param name="family">Modellfamilie (bestimmt Ortssätze oder &lt;region&gt;).</param>
+    public JsonObject BuildParams(string initDataUrl, int w, int h, string? controlDataUrl, IReadOnlyList<FigureRegions.Region>? regions = null, string family = "")
     {
         var p = Base?.DeepClone() as JsonObject ?? new JsonObject();
         string prompt = LoraTags.Append(Prompt, MainTriggerTags());
-        p["prompt"] = SegmentRefiners.Compose(HeadAndPrompt(prompt), Segments, TriggerTags, RefinerCharacter());
+        string head = HeadAndPrompt(prompt);
+        List<string>? figChars = null;
+        if (UsesRegional(regions))
+        {
+            FigureRegions.FigurePrompt? Eff(int i) => i < FigurePrompts.Count && FigurePrompts[i] is var f && !f.IsEmpty
+                ? new FigureRegions.FigurePrompt { Text = f.Full, Refine = f.Refine, RefineText = f.RefineText } : null;
+            head = FigureRegions.Compose(head, regions!, Eff, FigureRegions.ModeFor(family), RegionStrength, PersonYolo);
+            figChars = regions!.Select(r => r.Figure < FigurePrompts.Count ? RefinerCharacterOf(FigurePrompts[r.Figure].Character, FigurePrompts[r.Figure].CharacterTrigger) : "").ToList();
+        }
+        p["prompt"] = SegmentRefiners.Compose(head, Segments, TriggerTags, RefinerCharacter(), figChars);
         p["negativeprompt"] = Negative;
         if (!string.IsNullOrWhiteSpace(Model)) p["model"] = Model;
         p["images"] = Math.Clamp(Count, 1, 16);

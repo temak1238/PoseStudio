@@ -233,7 +233,7 @@ public sealed partial class MainPage : ContentPage
                     Row("Charakter", _character, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, false)), Btn("✕", () => { S.Character = ""; S.CharacterTrigger = ""; S.CharacterTags = new(); _character.Text = ""; ShowCharacterChips(); return Task.CompletedTask; }))),
                     _charChips,
                     Row("Stil / Künstler", _style, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, true)), Btn("✕", () => { _style.Text = ""; return Task.CompletedTask; }))),
-                    _prompt, _negative, Btn("⤢ Groß bearbeiten", EditPromptLargeAsync), TagSuggestRow()), BuildSegmentSection());
+                    _prompt, _figuresBox, _negative, Btn("⤢ Groß bearbeiten", EditPromptLargeAsync), TagSuggestRow()), BuildSegmentSection());
         Put(1, Plain("Modell", modelTile, Btn("Modell wählen …", PickModelAsync)), Plain("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
         Put(2, new VerticalStackLayout { Spacing = 10, Padding = new Thickness(0, 10, 0, 10), Children = { Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox } });
         Put(3, Section("Generierung",
@@ -504,7 +504,7 @@ public sealed partial class MainPage : ContentPage
         _cnBox.IsVisible = src == 1 || src == 2;
         ShowCn(src);
         _aspectBox.IsVisible = src == 0;
-        if (src == 1) ShowTemplate();
+        if (src == 1) ShowTemplate(); else _ = LoadRegionsAsync();
         if (src == 2) _ownImg.Source = Preview(_t.ImagePath);
         UpdateSizeText();
     }
@@ -535,6 +535,7 @@ public sealed partial class MainPage : ContentPage
         var m = FindModel(S.Model);
         _modelName.Text = string.IsNullOrWhiteSpace(S.Model) ? "(Standardmodell von SwarmUI)" : m != null ? Path.GetFileNameWithoutExtension(m.Name) : S.Model;
         _modelImg.Source = Ui.Web(m?.PreviewUrl);
+        BuildFiguresBox();
     }
 
     private SwarmModel? FindModel(string id) => _models.FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase) || x.Name.Equals(id, StringComparison.OrdinalIgnoreCase)
@@ -628,6 +629,7 @@ public sealed partial class MainPage : ContentPage
             var cns = await _client.ListModelsAsync("ControlNet");
             var values = await _client.ListParamValuesAsync(new[] { "sampler", "scheduler", "refinerupscalemethod", "refinermethod", "vae", "yolomodelinternal" });
             _yolos = values.GetValueOrDefault("yolomodelinternal") ?? new();
+            SwarmSettings.PersonYolo = SwarmSettings.FindPersonYolo(_yolos);
             ShowSegments();
             _server.Text = $"Verbunden mit SwarmUI {ver}: {_models.Count} Modelle, {_loras.Count} LoRAs.";
             SetServerState(2);
@@ -745,6 +747,7 @@ public sealed partial class MainPage : ContentPage
         _templateImg.Source = uri != null ? ImageSource.FromStream(() => AndroidStore.Open(uri)) : null;
         UpdateSizeText();
         UpdateNoiseHint();
+        _ = LoadRegionsAsync();
     }
 
     private void StoreNoise()
@@ -998,7 +1001,9 @@ public sealed partial class MainPage : ContentPage
             if (s.UseControlNet) what += s.ControlPreprocessor != null
                 ? $", {SwarmSettings.ImageControlKinds[Math.Clamp(src == 1 ? s.TemplateControlKind : s.ImageControlKind, 0, SwarmSettings.ImageControlKinds.Length - 1)].Name.Split(' ')[0]} {Ui.F(s.ControlStrength)}"
                 : $", ControlNet {Ui.F(s.ControlStrength)}";
-            var p = s.BuildParams(init, w, h, cn);
+            var regions = src == 1 ? TemplateRegions : null;
+            if (s.UsesRegional(regions)) what += $", Prompt je Figur ({regions!.Count})";
+            var p = s.BuildParams(init, w, h, cn, regions, CurrentFamily);
             await RunAsync(p, s.Count, what);
         }
         catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }

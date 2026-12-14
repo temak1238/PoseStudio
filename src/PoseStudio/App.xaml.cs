@@ -703,6 +703,104 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--regional-test")
+        {
+            // --regional-test <ordner> [swarm-url] [modell]: Bereiche aus der Regionen-Karte, Prompt je Figur; mit Adresse echte Bilder
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                string dir = e.Args[1];
+                Directory.CreateDirectory(dir);
+                var sb = new System.Text.StringBuilder();
+                try
+                {
+                    var mw = new MainWindow();
+                    mw.Show();
+                    await Task.Delay(1500);
+                    while (mw.FigureCount < 2) { mw.TestAddFigure(); await Task.Delay(300); }
+                    Swarm.ISwarmScene sc = mw;
+                    int w = 1216, h = 832;
+                    var pose = sc.RenderControl(w, h, false);
+                    var reg = sc.RenderControl(w, h, true);
+                    var init = sc.RenderInit(w, h, -1);
+                    Rendering.SceneFactory.SavePng(pose, Path.Combine(dir, "pose.png")); Rendering.SceneFactory.SavePng(reg, Path.Combine(dir, "regionen.png")); Rendering.SceneFactory.SavePng(init, Path.Combine(dir, "init.png"));
+                    var px = new int[w * h];
+                    new System.Windows.Media.Imaging.FormatConvertedBitmap(reg, System.Windows.Media.PixelFormats.Bgra32, null, 0).CopyPixels(px, w * 4, 0);
+                    var regions = Swarm.FigureRegions.Detect(px, w, h, mw.FigureCount);
+                    bool palOk = Swarm.FigureRegions.Palette.Select((p, i) => Rendering.ControlPalette.Figures[i] is var c && c.R == p.R && c.G == p.G && c.B == p.B).All(b => b);
+                    sb.AppendLine($"Palette gleich: {palOk}" + (palOk ? "" : " FEHLER"));
+                    foreach (var r in regions) sb.AppendLine($"Figur {r.Figure + 1}: x {r.X:F2} y {r.Y:F2} b {r.W:F2} h {r.H:F2} Fläche {r.Area:P1} – {Swarm.FigureRegions.GermanLocation(regions, r.Figure)}");
+                    bool det = regions.Count == mw.FigureCount;
+                    sb.AppendLine($"Alle Figuren erkannt: {det}" + (det ? "" : " FEHLER"));
+                    string main = "2girls, standing side by side, full body, park, day, masterpiece, best quality <segment:face,0.4,0.5> detailed face";
+                    var fps = new Dictionary<int, Swarm.FigureRegions.FigurePrompt>
+                    {
+                        [regions[0].Figure] = new() { Text = "1girl, long red hair, ponytail, red dress, green eyes, smile" },
+                        [regions[^1].Figure] = new() { Text = "1girl, short blue hair, black hoodie, blue jeans, yellow eyes, serious" },
+                    };
+                    string sent = Swarm.FigureRegions.Compose(main, regions, i => fps.GetValueOrDefault(i), Swarm.FigureRegions.Mode.Sentences);
+                    string rgn = Swarm.FigureRegions.Compose(main, regions, i => fps.GetValueOrDefault(i), Swarm.FigureRegions.Mode.Regions);
+                    sb.AppendLine("Sätze: " + sent);
+                    sb.AppendLine("Regionen: " + rgn);
+                    bool c1 = sent.Contains("best quality. On the left: 1girl, long red hair") && sent.Contains("On the right: 1girl, short blue hair") && sent.EndsWith("serious. <segment:face,0.4,0.5> detailed face");
+                    bool c2 = rgn.Contains("<region:") && rgn.EndsWith("<segment:face,0.4,0.5> detailed face") && !rgn.Contains("On the left");
+                    foreach (var f in fps.Values) f.Refine = 0.5;
+                    string obj = Swarm.FigureRegions.Compose(main, regions, i => fps.GetValueOrDefault(i), Swarm.FigureRegions.Mode.Sentences, 0.8, "person_yolov8s-seg.pt");
+                    bool c3 = obj.Contains("<segment:yolo-person_yolov8s-seg.pt-1,0.5,0.25> 1girl, long red hair") && obj.Contains("<segment:yolo-person_yolov8s-seg.pt-2,0.5,0.25> 1girl, short blue hair");
+                    sb.AppendLine($"Zusammensetzen: Sätze {c1}, Regionen {c2}, Nachbessern {c3}" + (c1 && c2 && c3 ? "" : " FEHLER"));
+                    // Oberfläche im SwarmUI-Fenster (ohne Verbindung)
+                    {
+                        var app = new AppSettings();
+                        var fp = app.Swarm.FigurePromptAt(regions[0].Figure); fp.Character = "frieren, sousou no frieren"; fp.Text = "white capelet, smile";
+                        app.Swarm.FigurePromptAt(regions[^1].Figure).Text = "1girl, short blue hair, black hoodie"; app.Swarm.FigurePromptAt(regions[^1].Figure).Refine = 0.5;
+                        var swin = new Swarm.SwarmWindow(app.Swarm, mw) { ShowActivated = false };
+                        swin.Show();
+                        await Task.Delay(1200);
+                        sb.Append(swin.FiguresTest());
+                        swin.ShotFigures(Path.Combine(dir, "fenster.png"));
+                        swin.Hide();
+                    }
+                    if (e.Args.Length >= 3)
+                    {
+                        var c = new Swarm.SwarmClient(e.Args[2]);
+                        await c.ConnectAsync();
+                        string model = e.Args.Length >= 4 ? e.Args[3] : "Anima/IllustrijN.safetensors";
+                        string Url(System.Windows.Media.Imaging.BitmapSource b) { var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); using var ms = new MemoryStream(); enc.Save(ms); return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()); }
+                        string poseUrl = Url(pose), initUrl = Url(init);
+                        var variants = new (string Name, string Prompt)[]
+                        {
+                            ("ohne", main.Replace("<segment", ", 1girl, long red hair, ponytail, red dress, green eyes, smile, 1girl, short blue hair, black hoodie, blue jeans, yellow eyes, serious <segment")),
+                            ("saetze", sent),
+                            ("saetze-person", obj),
+                        };
+                        foreach (long seed in new long[] { 202 })
+                            foreach (var (name, prompt) in variants.Where(v => v.Name == "saetze-person"))
+                            {
+                                var p = new System.Text.Json.Nodes.JsonObject
+                                {
+                                    ["prompt"] = prompt, ["negativeprompt"] = "worst quality, lowres, bad anatomy", ["model"] = model, ["images"] = 1, ["seed"] = seed,
+                                    ["width"] = w, ["height"] = h, ["aspectratio"] = "Custom", ["steps"] = 30, ["cfgscale"] = 4, ["sampler"] = "euler", ["scheduler"] = "normal",
+                                    ["initimage"] = initUrl, ["initimagecreativity"] = 0.9,
+                                    ["controlnetimageinput"] = poseUrl, ["controlnetmodel"] = "anima_3dpose_6200", ["controlnetstrength"] = 1.0, ["controlnetpreprocessor"] = "None",
+                                };
+                                var sw = System.Diagnostics.Stopwatch.StartNew();
+                                try
+                                {
+                                    var res = await c.GenerateAsync(p, null, CancellationToken.None);
+                                    File.WriteAllBytes(Path.Combine(dir, $"{name}-{seed}.png"), await c.DownloadAsync(res[0].Path));
+                                    sb.AppendLine($"{name} {seed}: {sw.Elapsed.TotalSeconds:F0} s");
+                                }
+                                catch (Exception ex) { sb.AppendLine($"{name} {seed}: FEHLER {ex.Message}"); }
+                            }
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine("FEHLER: " + ex); }
+                File.WriteAllText(Path.Combine(dir, "ergebnis.txt"), sb.ToString());
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--animadex-test")
         {
             // --animadex-test <adresse> <ausgabe.txt>: AnimaDex-Anbindung gegen eine laufende Instanz prüfen

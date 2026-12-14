@@ -20,6 +20,8 @@ public interface ISwarmScene
     /// <summary>Szene rendern; look = -1 wie im Hauptfenster, 0 Normal, 1 Cel, 2 2D flach, 3 Strichzeichnung.</summary>
     BitmapSource RenderInit(int w, int h, int look, NoiseSettings? noise = null);
     BitmapSource RenderControl(int w, int h, bool regions);
+    /// <summary>Anzahl der Figuren in der Szene (Regional Prompt ab zwei).</summary>
+    int FigureCount => 1;
     void UseAsReference(string path);
     /// <summary>Referenzfoto der aktiven Figur (Pfad) oder null.</summary>
     string? ReferenceImagePath { get; }
@@ -138,7 +140,7 @@ public partial class SwarmWindow : Window
 
     private AnimaDexWindow? _dex;
 
-    private void AnimaDexChars_Click(object sender, RoutedEventArgs e) => OpenAnimaDex(false);
+    private void AnimaDexChars_Click(object sender, RoutedEventArgs e) { _dexFigure = null; OpenAnimaDex(false); }
     private void AnimaDexArtists_Click(object sender, RoutedEventArgs e) => OpenAnimaDex(true);
 
     private void OpenAnimaDex(bool artists)
@@ -152,6 +154,7 @@ public partial class SwarmWindow : Window
     private void ApplyAnimaDex(AnimaDexEntry entry, string text)
     {
         if (entry.IsArtist) { StyleBox.Text = text; _s.Style = text; }
+        else if (_dexFigure is int fi) ApplyAnimaDexToFigure(fi, entry, text);
         else { _s.CharacterTags = entry.Tags.Select(AnimaDexClient.EscapeParens).ToList(); _s.CharacterTrigger = entry.PromptText(false); _s.Character = text; CharacterBox.Text = text; BuildCharacterChips(); }
     }
 
@@ -211,7 +214,7 @@ public partial class SwarmWindow : Window
         Loaded += async (_, _) => await ConnectAsync();
         // erst nach ShowSettings anhängen (sonst feuert der Handler beim Füllen)
         CnKindCombo.SelectionChanged += CnKind_Changed;
-        Activated += (_, _) => { ShowCnImage(); UpdateSizeText(); };   // Format der Szene kann sich im Hauptfenster geändert haben
+        Activated += (_, _) => { ShowCnImage(); UpdateSizeText(); BuildFiguresPanel(); };   // Format der Szene kann sich im Hauptfenster geändert haben
         Closing += (_, e) =>
         {
             if (_running || _queue.Count > 0)
@@ -240,6 +243,7 @@ public partial class SwarmWindow : Window
         StyleBox.Text = _s.Style;
         BuildSegmentRows();
         BuildCharacterChips();
+        BuildFiguresPanel(true);
         SetupTagSuggest();
         NegativeBox.Text = _s.Negative;
         PromptsOnlyCheck.IsChecked = _s.HistoryPromptsOnly;
@@ -346,6 +350,7 @@ public partial class SwarmWindow : Window
         ModelImage.Source = null;
         if (m?.PreviewUrl != null) _ = SetImageAsync(ModelImage, m.PreviewUrl);
         UpdateCnList();
+        if (IsLoaded) BuildFiguresPanel();
     }
 
     /// <summary>ControlNet-Liste auf die Familie des gewählten Modells beschränken und einen Hinweis zeigen, wenn nichts passt.</summary>
@@ -418,6 +423,7 @@ public partial class SwarmWindow : Window
             _models = models; _loras = loras; _cns = cns;
             Perf($"Connect: Server geantwortet ({_models.Count} Modelle, {_loras.Count} LoRAs)");
             _yolos = values.GetValueOrDefault("yolomodelinternal") ?? new();
+            SwarmSettings.PersonYolo = SwarmSettings.FindPersonYolo(_yolos);
             BuildSegmentRows(); Perf("Connect: Refiner-Zeilen");
             BuildLoraRows();   // Kurzanzeige braucht die Metadaten
             Perf("Connect: LoRA-Zeilen");
@@ -731,8 +737,10 @@ public partial class SwarmWindow : Window
         _s.ControlPreprocessor = cnBytes != null || cnScene ? kind.Preprocessor : null;
         try
         {
-            var p = _s.BuildParams(init, w, h, cn);
+            var regions = _s.Regional && _scene.FigureCount >= 2 ? SceneRegions(w, h) : null;
+            var p = _s.BuildParams(init, w, h, cn, regions, CurrentFamily);
             string cnText = !_s.UseControlNet ? "" : cnBytes != null || cnScene ? $", {kind.Name.Split(' ')[0]} aus {(cnScene ? "Szene" : Path.GetFileName(cnPath))} {F(_s.ControlStrength)}" : $", ControlNet {F(_s.ControlStrength)}";
+            if (_s.UsesRegional(regions)) cnText += $", Prompt je Figur ({regions!.Count})";
             return (p, $"{w}×{h}, " + (ownInit ? $"Init {Path.GetFileName(_s.InitFile)}, Creativity {F(_s.Creativity)}" + (_s.InitFileNoise > 0 ? $", Rauschen {F(_s.InitFileNoise)}" : "")
                                      : _s.UseInitImage ? $"Creativity {F(_s.Creativity)}" + (_s.InitNoiseSettings().Active ? $", Rauschen {F(_s.InitNoise)}/{F(_s.FloorNoise)}" : "") : "ohne Init Image") + cnText);
         }

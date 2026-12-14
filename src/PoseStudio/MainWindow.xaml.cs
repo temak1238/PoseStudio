@@ -567,6 +567,10 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         PoseChanged();
     }
 
+    /// <summary>Testmodus: Figur hinzufügen (wie der Knopf) und Anzahl der Figuren.</summary>
+    internal void TestAddFigure() => AddFigure_Click(this, new RoutedEventArgs());
+    internal int FigureCount => _figures.Count;
+
     private void AddFigure_Click(object sender, RoutedEventArgs e)
     {
         var d = Presets.All[0].ToPose();
@@ -1217,6 +1221,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     }
 
     double PoseStudio.Swarm.ISwarmScene.PreviewAspect => CurrentPreviewAspect();
+    int PoseStudio.Swarm.ISwarmScene.FigureCount => _figures.Count;
 
     /// <summary>Posen-Vorlage für die Tablet-App: Init Image in allen Darstellungen + ControlNet-Bilder in einen eigenen Unterordner.</summary>
     private void ExportTablet_Click(object sender, RoutedEventArgs e)

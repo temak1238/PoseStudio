@@ -90,18 +90,21 @@ public static class SegmentRefiners
 
     private static string Num(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
 
-    /// <summary>Prompt mit angehängten Refinern: „Haupt &lt;segment:ziel,kreativität,schwelle&gt; refiner-prompt …“.</summary>
-    public static string Compose(string prompt, IEnumerable<SegmentRefiner>? refiners, Func<SwarmLora, IEnumerable<string>>? triggers = null, string? character = null)
+    /// <summary>Prompt mit angehängten Refinern: „Haupt &lt;segment:ziel,kreativität,schwelle&gt; refiner-prompt …“.
+    /// <paramref name="figureCharacters"/> (Regional Prompt, von links nach rechts): YOLO-Refiner mit „Charakter“ werden je Figur
+    /// aufgeteilt (SwarmUI zählt Treffer „-1“, „-2“ … von links), damit jede Figur ihren eigenen Charakter bekommt.</summary>
+    public static string Compose(string prompt, IEnumerable<SegmentRefiner>? refiners, Func<SwarmLora, IEnumerable<string>>? triggers = null, string? character = null,
+                                 IReadOnlyList<string>? figureCharacters = null)
     {
         var sb = new StringBuilder(prompt.TrimEnd());
-        foreach (var r in refiners ?? Enumerable.Empty<SegmentRefiner>())
+        bool perFigure = figureCharacters is { Count: >= 2 } && figureCharacters.Any(c => !string.IsNullOrWhiteSpace(c));
+        void Emit(SegmentRefiner r, string target, string? chr)
         {
-            if (!r.Enabled || string.IsNullOrWhiteSpace(r.Target)) continue;
             if (sb.Length > 0) sb.Append(' ');
-            sb.Append("<segment:").Append(r.Target.Trim()).Append(',').Append(Num(Math.Clamp(r.Creativity, 0, 1)))
+            sb.Append("<segment:").Append(target).Append(',').Append(Num(Math.Clamp(r.Creativity, 0, 1)))
               .Append(',').Append(Num(Math.Clamp(r.Threshold, 0, 1))).Append('>');
             string rp = r.Prompt.Trim();
-            if (r.WithCharacter && !string.IsNullOrWhiteSpace(character)) rp = character.Trim() + (rp == "" ? "" : ", " + rp);
+            if (r.WithCharacter && !string.IsNullOrWhiteSpace(chr)) rp = chr.Trim() + (rp == "" ? "" : ", " + rp);
             foreach (var l in r.Loras)
             {
                 if (string.IsNullOrWhiteSpace(l.Name)) continue;
@@ -109,6 +112,15 @@ public static class SegmentRefiners
                 if (triggers != null) rp = LoraTags.Append(rp, triggers(l));
             }
             if (rp != "") sb.Append(' ').Append(rp);
+        }
+        foreach (var r in refiners ?? Enumerable.Empty<SegmentRefiner>())
+        {
+            if (!r.Enabled || string.IsNullOrWhiteSpace(r.Target)) continue;
+            string target = r.Target.Trim();
+            if (perFigure && r.WithCharacter && r.IsYolo && !target.Contains(':'))
+                for (int i = 0; i < figureCharacters!.Count; i++)
+                    Emit(r, $"{target}-{i + 1}", string.IsNullOrWhiteSpace(figureCharacters[i]) ? character : figureCharacters[i]);
+            else Emit(r, target, character);
         }
         return sb.ToString();
     }
