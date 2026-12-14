@@ -763,8 +763,11 @@ public partial class InpaintWindow : Window
         var g = Gray(mask);
         var k = Outpaint.Keep(plan);
         int midRow = (k.Y + k.H / 2) * plan.CanvasW;
-        int band = g[midRow + plan.X + Outpaint.Overlap(plan) / 2];
-        bool m = g[0] > 200 && g[midRow + k.X + k.W / 2] < 50 && g[^1] > 200 && band > 60 && band < 200;
+        // Verlauf an der Seite prüfen, die wächst (Hochformat → links/rechts, Querformat → unten)
+        bool horiz = plan.CanvasW > plan.ImgW;
+        int ov = Outpaint.Overlap(plan);
+        int band = horiz ? g[midRow + plan.X + ov / 2] : g[(plan.Y + plan.ImgH - 1 - ov / 2) * plan.CanvasW + plan.X + plan.ImgW / 2];
+        bool m = (!horiz || g[0] > 200) && g[midRow + k.X + k.W / 2] < 50 && g[^1] > 200 && band > 60 && band < 200;
         var job = BuildJob(out var problem);
         bool j = job is { } jj && jj.P["width"]!.GetValue<int>() == plan.CanvasW && jj.P["height"]!.GetValue<int>() == plan.CanvasH
                  && jj.P["initimagecreativity"]!.GetValue<double>() == 1 && Inpaint.Caption(jj.O).StartsWith("Erweitert");
