@@ -77,8 +77,16 @@ public sealed class ResultItem : INotifyPropertyChanged
     private ImageSource? _image; private string _caption = ""; private bool _done;
     public ImageSource? Image { get => _image; set { _image = value; Changed(nameof(Image)); } }
     public string Caption { get => _caption; set { _caption = value; Changed(nameof(Caption)); } }
-    public bool Done { get => _done; set { _done = value; Changed(nameof(Done)); Changed(nameof(CanStar)); } }
-    public string? LocalPath { get; set; }
+    public bool Done { get => _done; set { _done = value; Changed(nameof(Done)); Changed(nameof(CanStar)); Changed(nameof(CanImage)); } }
+    private string? _localPath;
+    public string? LocalPath { get => _localPath; set { _localPath = value; Changed(nameof(IsVideo)); Changed(nameof(CanImage)); } }
+    /// <summary>Video-Ergebnis (mp4 …); in der Kachel steht dann das Standbild aus der .poster-Datei.</summary>
+    public bool IsVideo => _localPath != null && PoseStudio.Swarm.ResultStore.IsVideo(_localPath);
+    /// <summary>Fertiges Bild (kein Video): Nachbessern, Bearbeiten, Video daraus erzeugen.</summary>
+    public bool CanImage => Done && !IsVideo;
+    /// <summary>Kachelbild: bei Videos das Standbild, sonst die Datei selbst.</summary>
+    public static ImageSource? TileImageOf(string path) =>
+        PoseStudio.Swarm.ResultStore.IsVideo(path) ? (File.Exists(PoseStudio.Swarm.ResultStore.PosterOf(path)) ? ImageSource.FromFile(PoseStudio.Swarm.ResultStore.PosterOf(path)) : null) : ImageSource.FromFile(path);
     private string? _serverPath; private bool _starred;
     /// <summary>Pfad in SwarmUI (für den Stern); fehlt bei Ergebnissen vor 0.22.10.</summary>
     public string? ServerPath { get => _serverPath; set { _serverPath = value; Changed(nameof(CanStar)); } }

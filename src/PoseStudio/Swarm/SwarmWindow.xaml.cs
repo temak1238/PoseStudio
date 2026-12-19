@@ -153,8 +153,8 @@ public partial class SwarmWindow : Window
     private void OpenAnimaDex(bool artists)
     {
         if (_dex is { IsLoaded: true }) { _dex.Activate(); return; }
-        _dex = new AnimaDexWindow(_s, ApplyAnimaDex, artists) { Owner = this };
-        _dex.Show();
+        _dex = new AnimaDexWindow(_s, ApplyAnimaDex, artists);
+        _dex.ShowFree(this);
     }
 
     /// <summary>AnimaDex-Auswahl übernehmen: Charakter bzw. Stil wird ersetzt (nicht in den Prompt eingefügt).</summary>
@@ -867,8 +867,8 @@ public partial class SwarmWindow : Window
             if (_client == null) await ConnectAsync();
             if (_client == null) { done(Array.Empty<SwarmResultItem>()); return; }
             Enqueue(p, count, what, done);
-        }, _models.Where(m => VideoModels.FamilyOf(m) == null).ToList(), InpaintFamilyVae, note) { Owner = this };
-        w.Show();
+        }, _models.Where(m => VideoModels.FamilyOf(m) == null).ToList(), InpaintFamilyVae, note);
+        w.ShowFree(this);
     }
 
     /// <summary>VAE fürs Bearbeiten mit einem Modell aus einer anderen Familie als das Bild; null = gleiche Familie.</summary>
@@ -1122,7 +1122,7 @@ public partial class SwarmWindow : Window
         var root = new DockPanel { Background = Brushes.Black };
         DockPanel.SetDock(caption, Dock.Bottom);
         root.Children.Add(caption); root.Children.Add(stage);
-        var w = new Window { Owner = IsVisible ? this : null, Width = 1300, Height = 900, Background = Brushes.Black, Content = root, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var w = new Window { Width = 1300, Height = 900, Background = Brushes.Black, Content = root, WindowStartupLocation = WindowStartupLocation.CenterOwner };
 
         void Show()
         {
@@ -1154,7 +1154,7 @@ public partial class SwarmWindow : Window
         };
         w.MouseWheel += (_, e) => Go(index + (e.Delta < 0 ? 1 : -1));
         Show();
-        w.Show();
+        if (IsVisible) w.ShowFree(this); else w.Show();
         return w;
     }
 
@@ -1176,7 +1176,7 @@ public partial class SwarmWindow : Window
 
     private void Details_Click(object sender, RoutedEventArgs e)
     {
-        if (((Button)sender).Tag is SwarmResultItem item) new ResultDetailsWindow(item) { Owner = this }.Show();
+        if (((Button)sender).Tag is SwarmResultItem item) new ResultDetailsWindow(item).ShowFree(this);
     }
 
     /// <summary>Nur für Tests: Details-Fenster des ersten Ergebnisses öffnen.</summary>

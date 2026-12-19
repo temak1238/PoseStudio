@@ -34,8 +34,8 @@ public partial class SwarmWindow
             }
             Enqueue(p, 1, what, null, poster);
             _scene.SaveSettingsNow();
-        }) { Owner = this };
-        w.Show();
+        });
+        w.ShowFree(this);
     }
 
     // ------------------------------------------------------------------ Testmodus --video-test
@@ -94,6 +94,6 @@ public partial class SwarmWindow
     private void ShowVideo(SwarmResultItem item)
     {
         if (item.LocalPath == null || !File.Exists(item.LocalPath)) { StatusText.Text = "Videodatei fehlt."; return; }
-        new VideoPlayerWindow(item.LocalPath, item.Caption, item.Image) { Owner = this }.Show();
+        new VideoPlayerWindow(item.LocalPath, item.Caption, item.Image).ShowFree(this);
     }
 }

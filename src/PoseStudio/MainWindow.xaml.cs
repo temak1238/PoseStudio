@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -149,7 +149,19 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         // Alt allein soll nicht das Systemmenü aktivieren (Alt + ziehen bewegt das Licht).
         PreviewKeyDown += (_, e) => { if (e.Key == Key.System && e.SystemKey is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
         PreviewKeyUp += (_, e) => { if (e.Key == Key.System && e.SystemKey is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
-        Closing += (_, _) => { if (_noSaveOnClose) return; try { SaveSettings(); } catch { /* beim Beenden nie blockieren */ } };
+        Closing += (_, e) =>
+        {
+            // SwarmUI-Fenster zuerst schließen: fragt bei offenen Aufträgen nach und übernimmt seine Eingaben in die Einstellungen
+            if (_swarmWindow is { IsLoaded: true } sw)
+            {
+                bool closed = false;
+                EventHandler h = (_, _) => closed = true;
+                sw.Closed += h; sw.Close(); sw.Closed -= h;
+                if (!closed) { e.Cancel = true; return; }
+            }
+            if (_noSaveOnClose) return;
+            try { SaveSettings(); } catch { /* beim Beenden nie blockieren */ }
+        };
         Closed += (_, _) => ShutdownCleanly();
         Loaded += (_, _) => { UpdateFrameSize(); RefreshAll(); };
         if (App.NormalStart)
@@ -993,13 +1005,13 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void OpenHairLibrary_Click(object sender, RoutedEventArgs e)
     {
         if (_hairLibrary is { IsVisible: true }) { _hairLibrary.Activate(); return; }
-        _hairLibrary = new HairLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor.ToWpf(), () => _figure.HairColor.ToWpf(), c => ApplyHairChoice(c, true), GetVersion()) { Owner = this };
+        _hairLibrary = new HairLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor.ToWpf(), () => _figure.HairColor.ToWpf(), c => ApplyHairChoice(c, true), GetVersion());
         var tl = WindowState == WindowState.Maximized ? new Point(0, 0) : new Point(Left, Top);
         var area = SystemParameters.WorkArea;
         _hairLibrary.Left = Math.Max(area.Left, tl.X + 8);
         _hairLibrary.Top = Math.Max(area.Top, tl.Y + 60);
         _hairLibrary.Height = Math.Min(Math.Max(400, ActualHeight - 100), area.Height - 20);
-        _hairLibrary.Show();
+        _hairLibrary.ShowFree(this);
     }
 
     private void HairChanged()
@@ -1232,8 +1244,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         if (_swarmWindow is { IsLoaded: true }) { _swarmWindow.Activate(); return; }
         string? moved = PoseStudio.Swarm.SwarmWindow.MigrateLegacy(PoseStudio.Swarm.SwarmWindow.FolderFor(FolderBox.Text));
         PoseStudio.Swarm.ThumbCache.MigrateLegacy();
-        _swarmWindow = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this) { Owner = this };
-        _swarmWindow.Show();
+        _swarmWindow = new PoseStudio.Swarm.SwarmWindow(_swarmSettings, this);
+        _swarmWindow.ShowFree(this);
         if (moved != null) _swarmWindow.ShowStatus(moved);
     }
 
@@ -1787,14 +1799,14 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void OpenLibrary_Click(object sender, RoutedEventArgs e)
     {
         if (_library is { IsVisible: true }) { _library.Activate(); return; }
-        _library = new PoseLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor.ToWpf(), ApplyLibraryEntry, SaveTemplate, GetVersion()) { Owner = this };
+        _library = new PoseLibraryWindow(() => _figure.GetFigure(), () => _figure.BodyColor.ToWpf(), ApplyLibraryEntry, SaveTemplate, GetVersion());
         // links am Hauptfenster über dem Bedienbereich platzieren, damit die 3D-Ansicht sichtbar bleibt
         var tl = WindowState == WindowState.Maximized ? new Point(0, 0) : new Point(Left, Top);
         var area = SystemParameters.WorkArea;
         _library.Left = Math.Max(area.Left, tl.X + 8);
         _library.Top = Math.Max(area.Top, tl.Y + 60);
         _library.Height = Math.Min(Math.Max(400, ActualHeight - 100), area.Height - 20);
-        _library.Show();
+        _library.ShowFree(this);
     }
 
     /// <summary>Pose aus der Bibliothek auf die aktive Figur anwenden (Position der Figur bleibt).</summary>

@@ -48,6 +48,27 @@ public static class VideoModels
 
     public static VideoFamily? FamilyOf(SwarmModel m) => FamilyOf(m.Architecture);
 
+    /// <summary>Bewegungs-Bausteine fürs Videofenster (PC und Tablet): Beschriftung, Text für den Prompt.</summary>
+    public static readonly (string Label, string Text)[] Moves =
+    {
+        ("Kamera fährt heran", "The camera slowly pushes in."),
+        ("Kamera kreist", "The camera slowly orbits around her."),
+        ("Wind im Haar", "Her hair and clothes sway gently in a soft breeze."),
+        ("lächelt", "She smiles warmly at the camera."),
+        ("winkt", "She raises her hand and waves at the camera."),
+        ("blinzelt", "She blinks naturally and looks around."),
+        ("dreht sich", "She slowly turns around once."),
+        ("geht los", "She starts walking towards the camera."),
+    };
+
+    /// <summary>Hinweis zum Endbild (PC und Tablet).</summary>
+    public const string EndImageHint = "Das Endbild muss zum Startbild passen (gleicher Hintergrund, gleiche Kleidung) – sonst springt oder überblendet das Video. "
+        + "Am besten mit „✎ Bearbeiten“ aus dem Startbild ableiten (nur die Figur neu zeichnen).";
+
+    /// <summary>Tipp zur Länge (PC und Tablet).</summary>
+    public const string LengthTip = "Tipp: Eine einzelne Geste braucht etwa 2–3 s. Ist das Video länger, bleibt die Figur danach oft stehen – dann im Prompt sagen, "
+        + "was danach passiert („keeps waving“, „holds the pose and smiles“).";
+
     public static List<SwarmModel> VideoModelsOf(IEnumerable<SwarmModel> models) => models.Where(m => FamilyOf(m) != null).ToList();
 
     /// <summary>LoRAs, die zur Familie des Videomodells passen (Architektur „minimax-h3/lora“ usw.).</summary>

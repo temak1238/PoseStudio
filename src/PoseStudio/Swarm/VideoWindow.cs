@@ -27,6 +27,10 @@ public sealed class VideoWindow : Window
     private readonly CheckBox _withSound = new() { Content = "Ton erzeugen", VerticalAlignment = VerticalAlignment.Center };
     private readonly ComboBox _model = new(), _lora = new(), _size = new(), _end = new();
     private readonly Slider _seconds = new() { Minimum = 1, Maximum = 15, TickFrequency = 0.5, IsSnapToTickEnabled = true, Width = 220 };
+    private readonly TextBox _secondsBox = new() { Width = 48, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right,
+        ToolTip = "Länge in Sekunden, z. B. 3,2. Wird auf die nächste Bildzahl gerundet, die das Modell kann." };
+    private double _secs = 3;
+    private bool _syncSecs;
     private readonly TextBlock _secondsText = new() { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
     private readonly TextBlock _endHint = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 3, 0, 0) };
@@ -36,17 +40,7 @@ public sealed class VideoWindow : Window
     private Border _endTile = null!;
     private bool _ready;
 
-    private static readonly (string Label, string Text)[] Moves =
-    {
-        ("Kamera fährt heran", "The camera slowly pushes in."),
-        ("Kamera kreist", "The camera slowly orbits around her."),
-        ("Wind im Haar", "Her hair and clothes sway gently in a soft breeze."),
-        ("lächelt", "She smiles warmly at the camera."),
-        ("winkt", "She raises her hand and waves at the camera."),
-        ("blinzelt", "She blinks naturally and looks around."),
-        ("dreht sich", "She slowly turns around once."),
-        ("geht los", "She starts walking towards the camera."),
-    };
+    private static (string Label, string Text)[] Moves => VideoModels.Moves;
 
     public VideoWindow(SwarmResultItem start, List<SwarmResultItem> endCandidates, List<SwarmModel> videoModels, List<SwarmModel> loras,
                        VideoSettings vs, string imageModel, Submit submit)
@@ -129,7 +123,9 @@ public sealed class VideoWindow : Window
 
         form.Children.Add(Grid2(("Modell", _model), ("Beschleunigung", _lora), ("Größe", _size)));
         var lenRow = new StackPanel { Orientation = Orientation.Horizontal };
-        lenRow.Children.Add(_seconds); lenRow.Children.Add(_secondsText);
+        lenRow.Children.Add(_seconds); lenRow.Children.Add(_secondsBox);
+        lenRow.Children.Add(new TextBlock { Text = "s", Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        lenRow.Children.Add(_secondsText);
         form.Children.Add(Grid2(("Länge", lenRow)));
 
         var tip = new TextBlock
@@ -151,14 +147,37 @@ public sealed class VideoWindow : Window
         foreach (int s in new[] { 480, 544, 720 }) _size.Items.Add(new ComboBoxItem { Tag = s });
         _size.SelectionChanged += (_, _) => UpdateInfo();
         _lora.SelectionChanged += (_, _) => UpdateInfo();
-        _seconds.ValueChanged += (_, _) => UpdateInfo();
-        _seconds.Value = vs.Seconds;
+        _seconds.ValueChanged += (_, _) => { if (!_syncSecs) SetSeconds(_seconds.Value, true); };
+        _secondsBox.TextChanged += (_, _) => { if (!_syncSecs && ParseSeconds(_secondsBox.Text) is double v) SetSeconds(v, false); };
+        _secondsBox.LostFocus += (_, _) => SetSeconds(_secs, true);
+        _secondsBox.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { SetSeconds(_secs, true); _secondsBox.SelectAll(); e.Handled = true; } };
+        SetSeconds(vs.Seconds, true);
         _ready = true;
         _model.SelectedIndex = sel;
         int sizeIdx = new[] { 480, 544, 720 }.ToList().IndexOf(vs.ShortSide);
         _size.SelectedIndex = sizeIdx < 0 ? 1 : sizeIdx;
         UpdateInfo();
     }
+
+    private static double? ParseSeconds(string s) =>
+        double.TryParse(s.Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : null;
+
+    /// <summary>Länge setzen (begrenzt auf das Modell), Schieber und Zahlenfeld abgleichen.</summary>
+    private void SetSeconds(double v, bool updateBox)
+    {
+        _secs = Math.Round(Math.Clamp(v, _seconds.Minimum, _seconds.Maximum), 2);
+        _syncSecs = true;
+        try
+        {
+            _seconds.Value = _secs;
+            if (updateBox) _secondsBox.Text = _secs.ToString("0.##");
+        }
+        finally { _syncSecs = false; }
+        UpdateInfo();
+    }
+
+    /// <summary>Nur für Tests: Länge wie über das Zahlenfeld eingeben.</summary>
+    internal void TestTypeSeconds(string text) { _secondsBox.Text = text; SetSeconds(_secs, true); }
 
     private SwarmModel? SelectedModel => (_model.SelectedItem as ComboBoxItem)?.Tag as SwarmModel;
     private SwarmModel? SelectedLora => (_lora.SelectedItem as ComboBoxItem)?.Tag as SwarmModel;
@@ -181,13 +200,14 @@ public sealed class VideoWindow : Window
         if (_vs.Lora == "-") pick = 0;
         _lora.SelectedIndex = pick;
         _seconds.Maximum = fam.MaxSeconds;
+        SetSeconds(_secs, true);
         _soundRow.Visibility = fam.Audio ? Visibility.Visible : Visibility.Collapsed;
         UpdateInfo();
     }
 
     private VideoRequest? Request() => SelectedModel is { } m ? new VideoRequest
     {
-        Prompt = _prompt.Text, Model = m, Lora = SelectedLora, Seconds = _seconds.Value, ShortSide = ShortSide,
+        Prompt = _prompt.Text, Model = m, Lora = SelectedLora, Seconds = _secs, ShortSide = ShortSide,
         WithSound = _withSound.IsChecked == true, Sound = _sound.Text, ImageModel = _imageModel,
     } : null;
 
@@ -200,7 +220,7 @@ public sealed class VideoWindow : Window
             it.Content = $"{(int)it.Tag}p  ({w}×{h})";
         }
         var (vw, vh) = VideoRequest.SizeFor(_imgW, _imgH, ShortSide, r.Family.Align);
-        _secondsText.Text = $"{r.Family.SecondsOf(r.Frames):0.0} s  ({r.Frames} Bilder, {r.Family.Fps} fps)";
+        _secondsText.Text = $"→ {r.Frames} Bilder bei {r.Family.Fps} fps = {r.Family.SecondsOf(r.Frames):0.00} s";
         double est = VideoRequest.EstimateSeconds(r.Family, vw, vh, r.Frames, r.Steps);
         _info.Text = $"{vw}×{vh}, {r.Steps} Schritte, CFG {r.Cfg:0.#} · geschätzt ≈ {Math.Ceiling(est / 60):0} min (RTX 3060; beim ersten Lauf eines Modells länger)";
     }
@@ -237,7 +257,7 @@ public sealed class VideoWindow : Window
             poster = Encode(start, true);
         }
         catch (Exception ex) { _info.Text = "Bild konnte nicht vorbereitet werden: " + ex.Message; return; }
-        _vs.Model = r.Model.Id; _vs.Lora = r.Lora?.Name ?? "-"; _vs.Seconds = _seconds.Value; _vs.ShortSide = r.ShortSide;
+        _vs.Model = r.Model.Id; _vs.Lora = r.Lora?.Name ?? "-"; _vs.Seconds = _secs; _vs.ShortSide = r.ShortSide;
         _vs.Sound = _sound.Text; _vs.WithSound = r.WithSound; _vs.LastPrompt = _prompt.Text;
         await _submit(p, r.Describe(w, h, _endFile != null), poster, r.Lora != null);
         Close();
@@ -313,12 +333,12 @@ public sealed class VideoWindow : Window
 
     internal void TestSet(string prompt, double seconds, int shortSide, int endIndex = 0)
     {
-        _prompt.Text = prompt; _seconds.Value = seconds;
+        _prompt.Text = prompt; SetSeconds(seconds, true);
         _size.SelectedIndex = Math.Max(0, new[] { 480, 544, 720 }.ToList().IndexOf(shortSide));
         _end.SelectedIndex = endIndex;
     }
 
     internal Task TestGo() { Go_Click(this, new RoutedEventArgs()); return Task.Delay(300); }
 
-    internal string TestState() => $"Modell={SelectedModel?.Name}, LoRA={SelectedLora?.Name ?? "ohne"}, Größe={ShortSide}, Länge={_seconds.Value}, Info={_info.Text}";
+    internal string TestState() => $"Modell={SelectedModel?.Name}, LoRA={SelectedLora?.Name ?? "ohne"}, Größe={ShortSide}, Länge={_secs}, Info={_info.Text}";
 }

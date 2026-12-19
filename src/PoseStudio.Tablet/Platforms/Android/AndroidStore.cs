@@ -138,18 +138,19 @@ public static class AndroidStore
         return (o.OutWidth, o.OutHeight);
     }
 
-    /// <summary>Bild in die Galerie (Bilder/PoseStudio) kopieren.</summary>
+    /// <summary>Bild in die Galerie (Bilder/PoseStudio) kopieren, Video nach Filme/PoseStudio.</summary>
     public static void SaveToGallery(string path)
     {
         string name = System.IO.Path.GetFileName(path);
-        string mime = path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? "image/jpeg" : path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "image/png";
+        bool video = PoseStudio.Swarm.ResultStore.IsVideo(path);
+        string mime = video ? "video/mp4" : path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? "image/jpeg" : path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "image/png";
         if (OperatingSystem.IsAndroidVersionAtLeast(29))
         {
             var v = new ContentValues();
             v.Put(MediaStore.IMediaColumns.DisplayName, name);
             v.Put(MediaStore.IMediaColumns.MimeType, mime);
-            v.Put(MediaStore.IMediaColumns.RelativePath, "Pictures/PoseStudio");
-            var uri = CR.Insert(MediaStore.Images.Media.ExternalContentUri!, v) ?? throw new IOException("Galerie lehnt das Bild ab.");
+            v.Put(MediaStore.IMediaColumns.RelativePath, video ? "Movies/PoseStudio" : "Pictures/PoseStudio");
+            var uri = CR.Insert(video ? MediaStore.Video.Media.ExternalContentUri! : MediaStore.Images.Media.ExternalContentUri!, v) ?? throw new IOException("Galerie lehnt das Bild ab.");
             using var o = CR.OpenOutputStream(uri) ?? throw new IOException("Galerie nicht beschreibbar.");
             using var i = File.OpenRead(path);
             i.CopyTo(o);
@@ -157,7 +158,7 @@ public static class AndroidStore
         else
         {
 #pragma warning disable CA1422, CS0618
-            var dir = System.IO.Path.Combine(Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryPictures)!.AbsolutePath, "PoseStudio");
+            var dir = System.IO.Path.Combine(Android.OS.Environment.GetExternalStoragePublicDirectory(video ? Android.OS.Environment.DirectoryMovies : Android.OS.Environment.DirectoryPictures)!.AbsolutePath, "PoseStudio");
 #pragma warning restore CA1422, CS0618
             Directory.CreateDirectory(dir);
             File.Copy(path, System.IO.Path.Combine(dir, name), true);
@@ -203,7 +204,8 @@ public static class ResultMirror
 
     private static string Mime(string name) =>
         name.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? "image/jpeg"
-        : name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : "application/octet-stream"; // octet-stream: Name bleibt unverändert
+        : name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? "image/webp" : name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) ? "video/mp4"
+        : "application/octet-stream"; // octet-stream: Name bleibt unverändert
 
     private static void Write(Dir d, string name, byte[] data)
     {
@@ -252,11 +254,13 @@ public static class ResultMirror
             {
                 if (!d.Files.ContainsKey(n)) Write(d, n, File.ReadAllBytes(local));
                 if (!d.Files.ContainsKey(n + ".json") && File.Exists(local + ".json")) Write(d, n + ".json", File.ReadAllBytes(local + ".json"));
+                if (!d.Files.ContainsKey(n + ".poster") && File.Exists(local + ".poster")) Write(d, n + ".poster", File.ReadAllBytes(local + ".poster"));
             }
             else if (d.Files.ContainsKey(n))
             {
                 File.WriteAllBytes(local, Read(d, n)!);
                 if (Read(d, n + ".json") is { } side) File.WriteAllBytes(local + ".json", side);
+                if (Read(d, n + ".poster") is { } poster) File.WriteAllBytes(local + ".poster", poster);
             }
         }
         names.RemoveAll(n => !File.Exists(System.IO.Path.Combine(localFolder, n)));
@@ -287,7 +291,7 @@ public static class ResultMirror
         var d = Open(tree);
         int n = 0;
         foreach (var name in names)
-            foreach (var f in new[] { name, name + ".json" })
+            foreach (var f in new[] { name, name + ".json", name + ".poster" })
                 if (d.Files.TryGetValue(f, out var id))
                     try
                     {

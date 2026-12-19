@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using PoseStudio.Swarm;
@@ -101,6 +101,17 @@ public partial class MainWindow
         }
         MainWindow.SaveWindowShot(sw, Path.Combine(dir, "liste.png"));
 
+        // Nebenfenster frei (ohne Owner), schließen aber mit dem öffnenden Fenster
+        var opener = new Window { WindowStartupLocation = WindowStartupLocation.Manual, Left = 100, Top = 100, Width = 400, Height = 300, ShowActivated = false };
+        opener.Show();
+        var child = new Window { WindowStartupLocation = WindowStartupLocation.CenterOwner, Width = 200, Height = 100, ShowActivated = false };
+        child.ShowFree(opener);
+        await Task.Delay(200);
+        bool free = child.Owner == null && child.ShowInTaskbar && Math.Abs(child.Left - 200) < 30 && Math.Abs(child.Top - 200) < 30;
+        bool childClosed = false; child.Closed += (_, _) => childClosed = true;
+        opener.Close();
+        Check("Nebenfenster ohne Owner, mittig, schließt mit", free && childClosed, $"Owner={child.Owner}, Left={child.Left}");
+
         JsonObject? submitted = null; string? what = null; byte[]? poster = null;
         var vw = sw.OpenVideoWindowForTest(imgItem, new List<SwarmModel> { mImg, mWan, mH3 }, loras, async (pp, ww, ps, _) => { submitted = pp; what = ww; poster = ps; await Task.CompletedTask; });
         vw.WindowStartupLocation = WindowStartupLocation.Manual; vw.Left = -20000;
@@ -109,10 +120,17 @@ public partial class MainWindow
         await Task.Delay(300);
         log.AppendLine("       Videofenster: " + vw.TestState());
         Check("Videofenster: H3 + 4-Step-Turbo vorgewählt", vw.TestState().Contains("minimax_h3") && vw.TestState().Contains("4step"));
+        vw.TestTypeSeconds("3,2");
+        Check("Zahlenfeld Länge: 3,2 s", vw.TestState().Contains("Länge=3.2") || vw.TestState().Contains("Länge=3,2"), vw.TestState());
+        vw.TestTypeSeconds("99");
+        Check("Zahlenfeld Länge: begrenzt auf 15 s (H3)", vw.TestState().Contains("Länge=15,"), vw.TestState());
+        vw.TestTypeSeconds("3");
         MainWindow.SaveWindowShot(vw, Path.Combine(dir, "videofenster.png"));
+        var bmp = new System.Windows.Media.Imaging.BitmapImage(new Uri(sampleImage));
+        var (expW, expH) = VideoRequest.SizeFor(bmp.PixelWidth, bmp.PixelHeight, 544, 32);
         await vw.TestGo();
         Check("Videofenster: Auftrag gebaut", submitted != null && poster is { Length: > 1000 } && submitted["videoframes"]?.GetValue<int>() == 73
-              && submitted["width"]?.GetValue<int>() == 544 && submitted["height"]?.GetValue<int>() == 960, what ?? "-");
+              && (submitted["width"]?.GetValue<int>(), submitted["height"]?.GetValue<int>()) == ((int?)expW, (int?)expH), what ?? "-");
 
         if (sampleVideo != null)
         {

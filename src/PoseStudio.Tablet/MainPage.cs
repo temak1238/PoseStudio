@@ -13,7 +13,8 @@ public sealed partial class MainPage : ContentPage
     private SwarmSettings S => _t.Swarm;
     private SwarmClient? _client;
     private CancellationTokenSource? _cts;
-    private List<SwarmModel> _models = new(), _loras = new();
+    private List<SwarmModel> _models = new(), _loras = new(), _videoModels = new();
+    private bool _videoRescanned;
     private List<TemplateInfo> _templates = new();
     private readonly ObservableCollection<ResultItem> _results = new();
     private bool _suppress;
@@ -269,27 +270,34 @@ public sealed partial class MainPage : ContentPage
             var tap = new TapGestureRecognizer();
             tap.Tapped += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r && r.Done) await OpenResultAsync(r); };
             img.GestureRecognizers.Add(tap);
+            var play = new Label { Text = "▶", FontSize = 34, TextColor = Colors.White, BackgroundColor = Color.FromRgba(0, 0, 0, 0.5), WidthRequest = 64, HeightRequest = 64,
+                HorizontalTextAlignment = TextAlignment.Center, VerticalTextAlignment = TextAlignment.Center, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+            play.SetBinding(IsVisibleProperty, nameof(ResultItem.IsVideo));
+            var imgBox = new Grid { Children = { img, play } };
             var cap = new Label { FontSize = 12, TextColor = Ui.Muted, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2 };
             cap.SetBinding(Label.TextProperty, nameof(ResultItem.Caption));
             var refine = new Button { Text = "Nachbessern", BackgroundColor = Ui.Accent, TextColor = Colors.White, FontSize = 14, Padding = new Thickness(8, 4), CornerRadius = 10, HeightRequest = 44 };
-            refine.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
+            refine.SetBinding(IsEnabledProperty, nameof(ResultItem.CanImage));
             refine.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await RefineAsync(r); };
             var seed = new Button { Text = "Seed", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 14, Padding = new Thickness(12, 4), CornerRadius = 10, HeightRequest = 44 };
-            seed.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
+            seed.SetBinding(IsEnabledProperty, nameof(ResultItem.CanImage));
             seed.Clicked += (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) { _seed.Text = r.Seed.ToString(); _status.Text = $"Seed {r.Seed} übernommen."; } };
             var star = new Button { BackgroundColor = Ui.PanelLight, TextColor = Color.FromArgb("#FFD24A"), FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
             star.SetBinding(Button.TextProperty, nameof(ResultItem.StarText));
             star.SetBinding(IsEnabledProperty, nameof(ResultItem.CanStar));
             star.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await ToggleStarAsync(r); };
             var edit = new Button { Text = "✎", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
-            edit.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
+            edit.SetBinding(IsEnabledProperty, nameof(ResultItem.CanImage));
             edit.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await InpaintAsync(r); };
             var info = new Button { Text = "ⓘ", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
             info.SetBinding(IsEnabledProperty, nameof(ResultItem.Done));
             info.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await DetailsPage.ShowAsync(Navigation, r); };
-            var buttons = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
-            buttons.Add(refine, 0); buttons.Add(edit, 1); buttons.Add(info, 2); buttons.Add(seed, 3); buttons.Add(star, 4);
-            var g = new VerticalStackLayout { Spacing = 8, Children = { new Border { Content = img, StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 } }, cap, buttons } };
+            var video = new Button { Text = "▶", BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, FontSize = 18, Padding = new Thickness(10, 0), MinimumWidthRequest = 44, CornerRadius = 10, HeightRequest = 44 };
+            video.SetBinding(IsEnabledProperty, nameof(ResultItem.CanImage));
+            video.Clicked += async (s, _) => { if (((BindableObject)s!).BindingContext is ResultItem r) await VideoAsync(r); };
+            var buttons = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto), new(GridLength.Auto) }, ColumnSpacing = 6 };
+            buttons.Add(refine, 0); buttons.Add(edit, 1); buttons.Add(video, 2); buttons.Add(info, 3); buttons.Add(seed, 4); buttons.Add(star, 5);
+            var g = new VerticalStackLayout { Spacing = 8, Children = { new Border { Content = imgBox, StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 10 } }, cap, buttons } };
             return new Border { Content = g, BackgroundColor = Ui.Panel, Stroke = Ui.Line, StrokeThickness = 1, Padding = 10, Margin = 6,
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 14 } };
         });
@@ -626,7 +634,9 @@ public sealed partial class MainPage : ContentPage
         try
         {
             string ver = await _client.ConnectAsync();
-            _models = await _client.ListModelsAsync("Stable-Diffusion");
+            var all = await _client.ListModelsAsync("Stable-Diffusion");
+            _videoModels = VideoModels.VideoModelsOf(all);
+            _models = all.Where(m => VideoModels.FamilyOf(m) == null).ToList();   // Videomodelle nur im Videofenster
             _loras = await _client.ListModelsAsync("LoRA");
             var vaes = await _client.ListModelsAsync("VAE");
             var cns = await _client.ListModelsAsync("ControlNet");
@@ -1298,7 +1308,9 @@ public sealed partial class MainPage : ContentPage
     {
         item.LocalPath = Path.Combine(AndroidStore.ResultsFolder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{index}{ResultStore.ExtensionOf(serverPath)}");
         await File.WriteAllBytesAsync(item.LocalPath, bytes);
-        item.Image = ImageSource.FromFile(item.LocalPath);
+        if (ResultStore.IsVideo(item.LocalPath) && PosterFrom(sent) is { } poster)
+            await File.WriteAllBytesAsync(ResultStore.PosterOf(item.LocalPath), poster);   // Standbild für die Kachel = Startbild des Videos
+        item.Image = ResultItem.TileImageOf(item.LocalPath);
         item.Seed = seed;
         item.Sent = sent;
         item.Caption = caption;
@@ -1478,7 +1490,7 @@ public sealed partial class MainPage : ContentPage
     {
         _results.Clear();
         foreach (var r in ResultStore.LoadLight(AndroidStore.ResultsFolder))   // ohne „sent“ – das kommt bei Bedarf aus der Begleitdatei
-            _results.Add(new ResultItem { LocalPath = r.Path, Caption = r.Caption, Seed = r.Seed, SentInFile = true, ServerPath = r.ServerPath, Starred = r.Starred, Done = true, Image = ImageSource.FromFile(r.Path) });
+            _results.Add(new ResultItem { LocalPath = r.Path, Caption = r.Caption, Seed = r.Seed, SentInFile = true, ServerPath = r.ServerPath, Starred = r.Starred, Done = true, Image = ResultItem.TileImageOf(r.Path) });
     }
 
     private View BuildBackupBox()
@@ -1639,8 +1651,9 @@ public sealed partial class MainPage : ContentPage
 
     private async Task OpenResultAsync(ResultItem clicked)
     {
+        if (clicked.IsVideo) { await OpenVideoAsync(clicked); return; }
         // alle fertigen Bilder in Listenreihenfolge, damit man im Viewer weiterblättern kann
-        var items = _results.Where(x => x.Done && x.LocalPath != null && File.Exists(x.LocalPath)).ToList();
+        var items = _results.Where(x => x.Done && !x.IsVideo && x.LocalPath != null && File.Exists(x.LocalPath)).ToList();
         int index = items.IndexOf(clicked);
         if (index < 0) { items = new List<ResultItem> { clicked }; index = 0; }
         var (action, r) = await ViewerPage.ShowAsync(Navigation, items, index);
@@ -1693,7 +1706,7 @@ public sealed partial class MainPage : ContentPage
 
     private static void DeleteLocal(ResultItem r)
     {
-        try { File.Delete(r.LocalPath!); File.Delete(r.LocalPath + ".json"); } catch { }
+        try { File.Delete(r.LocalPath!); File.Delete(r.LocalPath + ".json"); File.Delete(r.LocalPath + ".poster"); } catch { }
     }
 
     /// <summary>Liste leeren mit Auswahl, was bleibt. Aufgeräumt werden Liste, lokale Kopien auf dem Tablet und der Unterordner
@@ -1754,7 +1767,7 @@ public sealed partial class MainPage : ContentPage
                 foreach (var v in victims)
                 {
                     string lp = Path.Combine(local, v);
-                    if (File.Exists(lp)) { try { File.Delete(lp); File.Delete(lp + ".json"); n++; } catch { } }
+                    if (File.Exists(lp)) { try { File.Delete(lp); File.Delete(lp + ".json"); File.Delete(lp + ".poster"); n++; } catch { } }
                 }
                 if (mirrored) n = Math.Max(n, ResultMirror.Delete(_t.ResultFolder!, victims));
                 return n;
