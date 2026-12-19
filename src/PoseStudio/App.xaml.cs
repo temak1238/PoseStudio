@@ -108,6 +108,32 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--endpose-render")
+        {
+            // --endpose-render <ordner> [Startpose] [Endpose]: gleiche Szene/Kamera in zwei Posen für Video-Machbarkeitstest
+            // (je Pose: <name>-init.png mit Kulisse, <name>-ctl.png für anima_3dpose, <name>-alpha.png Figur transparent)
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            string dir = e.Args[1]; Directory.CreateDirectory(dir);
+            const int ew = 832, eh = 1216;
+            OrbitCamera? ecam = null;
+            foreach (var (name, pose) in new[] { ("start", e.Args.Length > 2 ? e.Args[2] : "Hände hinter dem Rücken"), ("ende", e.Args.Length > 3 ? e.Args[3] : "Winken") })
+            {
+                var em = new Mannequin(); em.SetFigure(FigureStyle.AnimeFemale, true, new Proportions { HeightCm = 160 });
+                em.SetPose(Presets.All.First(p => p.Name == pose).ToPose()); em.GroundToFloor();
+                if (ecam == null)
+                {
+                    var ep = em.PelvisWorld;
+                    ecam = new OrbitCamera { Yaw = 12, Pitch = 6, Distance = 3.4, Target = new P3(ep.X, (em.ComputeMinY() + em.ComputeMaxY()) / 2, ep.Z) };
+                }
+                var opts = new SceneOptions { Floor = true, Shadow = true, ShadowResolution = 2048, Set = new SetSettings { Type = SetType.Room, Color = "#C9D3DC", Floor = "Wood" } };
+                SceneFactory.SavePng(SceneFactory.Render(em, ecam, opts, ew, eh), Path.Combine(dir, $"{name}-init.png"));
+                SceneFactory.SavePng(SceneFactory.RenderControl(new[] { em }, ecam, SceneFactory.ControlMode.Pose3D, ew, eh), Path.Combine(dir, $"{name}-ctl.png"));
+                SceneFactory.SavePng(SceneFactory.Render(em, ecam, new SceneOptions { Background = System.Windows.Media.Colors.Transparent, Transparent = true, Floor = false, Shadow = false, ShadowResolution = 512 }, ew, eh), Path.Combine(dir, $"{name}-alpha.png"));
+            }
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--swarm-cn")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

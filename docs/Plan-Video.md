@@ -149,7 +149,24 @@ Kopfschmuck, anderer Schirm). Das Video würde dann morphen. Wege, das Endbild n
 3. Charakter-Konsistenz zusätzlich über Charakter/LoRAs/Character Sheet wie bisher.
 Ablauf im Programm: im Hauptfenster „Endpose“ merken (zweite Pose je Figur, wie eine Vorlage) → im SwarmUI-Fenster
 „Start + Ende erzeugen“ → beide Bilder in der Liste als Paar → „▶ Video“ nimmt das Paar automatisch.
-Vorher Machbarkeitstest: Weg 1 und 2 mit einer Testszene vergleichen, dann H3 dazwischen laufen lassen.
+#### Machbarkeitstest (2026-12-19)
+Testmodus `PoseStudio.exe --endpose-render <ordner> [Startpose] [Endpose]` rendert Zimmer-Kulisse + Anime-Figur in
+zwei Posen mit gleicher Kamera (je Pose Init-Bild, `anima_3dpose`-ControlNet-Bild, transparente Figur).
+Test: „Hände hinter dem Rücken“ → „Winken“, Anima tanemoanima_v30, 832×1216, Seed 4242, ControlNet anima_3dpose_6200 1.0.
+
+| Endbild | Ergebnis Bild | Video H3 (544×800, 5 s, 4 Steps, ≈ 4 min) |
+|---|---|---|
+| unabhängig (eigene 3D-Szene, gleicher Seed) | Pose richtig, aber anderer Hintergrund (Sofa), lange Ärmel | **Sprung/Morph** bei ≈ 1 s: Sofa taucht auf, Ärmel wachsen |
+| Weg 1: Startbild als Init + Endpose-ControlNet, Creativity 0,55/0,7 | Startbild setzt sich durch: Pose kaum geändert bzw. falsch (Hand im Haar) | nicht verwendet |
+| **Weg 2: Inpaint** – Maske = Start- ∪ Endfigur (+20 px), in der Maske die 3D-Endpose, Creativity 0,84, Endpose-ControlNet | Hintergrund und Kleidung gleich, Arm oben; Hand etwas undeutlich (verschmilzt mit Fensterrahmen) | **sauber, kein Morph**: Hände kommen hinter dem Rücken hervor, winkt; Endpose aber schon nach ≈ 1,7 s erreicht, danach 3 s Stillstand |
+| ohne Endbild, nur Bewegungs-Prompt | – | lebendiger (winkt durchgehend), aber Endpose nicht steuerbar und Artefakt (Hand färbt sich rot) |
+
+Folgerungen:
+- **Weg 2 (Inpaint der Figur) ist der richtige Weg** – Pose Studio hat dafür alles (Figurmasken, 3D-Endpose, Inpaint).
+- Qualität des Endbilds entscheidet (Hände!): Endbild mit Hand-/Gesichts-Refiner nachbessern, Maske großzügig.
+- Dauer zur Bewegung passend wählen (eine Geste ≈ 2–3 s) oder im Prompt beschreiben, was danach passiert
+  („keeps waving“, „holds the pose and smiles“) – sonst früher Stillstand. Kurze Clips sind auch schneller.
+- Unabhängig generierte Endbilder nie automatisch als Paar anbieten (Warnhinweis bei Endbild aus der Liste).
 
 ## Entscheidungen (2026-12-19)
 - Bedienung wie vorgeschlagen: Knopf „▶ Video“ je Ergebnis + eigenes Fenster.
