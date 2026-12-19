@@ -1,0 +1,122 @@
+# Plan: Videos aus fertigen Bildern (Image-to-Video über SwarmUI)
+
+Stand: 2026-12-19 · Status: Konzept, Entscheidungen offen (siehe unten) · Basis: Pose Studio 0.23.20
+
+## Ziel
+Ein fertiges Ergebnis aus der SwarmUI-Liste (PC und Tablet) mit wenigen Angaben in einen kurzen Clip
+verwandeln: **Bewegungs-Prompt, Videomodell, Größe, Länge**. Das Bild bleibt das erste Bild des Videos,
+Figur, Pose und Stil kommen also aus Pose Studio, die Bewegung aus dem Prompt.
+
+## Was der Server heute kann (geprüft am 2026-12-19, nur lesend)
+SwarmUI auf `192.168.188.2:7801` (ComfyUI-Backend, **RTX 3060 12 GB**, 64 GB RAM) bietet die Video-Parameter
+bereits an. Es ist aber **noch kein Videomodell installiert** (nur Anima und Illustrious/SDXL).
+
+| Gruppe | Parameter | Standard | Nutzen für uns |
+|---|---|---|---|
+| Image To Video | `videomodel` | – | Modellwahl |
+| | `videoswapmodel`, `videoswappercent` | –, 0,5 | Wan 2.2 14B: High-/Low-Noise-Paar |
+| | `videoframes` | 24 | Länge (Bilder) |
+| | `videosteps`, `videocfg` | 20, 7 | automatisch je Modell (wie Turbo-Erkennung) |
+| | `videoresolution` | Image Aspect, Model Res | Größe: Seitenverhältnis vom Bild, Auflösung vom Modell |
+| | `videoendimage` | – | optional: Zielbild (Anfang → Ende) |
+| Advanced Video | `videofps` | 24 | Länge = Bilder ÷ fps |
+| | `videoformat` | h264-mp4 | mp4 (PC + Android spielen das direkt ab) |
+| | `videoframeinterpolationmultiplier` / `…method` | 1 / RIFE | flüssiger ohne Mehrkosten beim Modell |
+| | `videoboomerang` | aus | Hin-und-zurück-Schleife |
+| Video Extend | `videoextendmodel`, `…frameoverlap` | –, 9 | spätere Stufe: Clip verlängern |
+
+Ein vorhandenes Bild wird zum Video, indem es als **Init Image mit Creativity 0** geschickt wird und
+`videomodel` gesetzt ist. Dann rechnet SwarmUI kein neues Bild, sondern nur das Video (in Stufe 1 am Server prüfen).
+Ergebnis kommt wie bei Bildern über `GenerateText2ImageWS` zurück, nur als `.mp4`/`.webp`.
+
+## Modelle für eine RTX 3060 (12 GB)
+| Modell | Größe/Laufzeit (grob, 3060) | Qualität | Bemerkung |
+|---|---|---|---|
+| **Wan 2.2 TI2V 5B** | passt in 12 GB, ~5–10 min für 5 s 720p | gut | einfachster Einstieg, 24 fps, ein Modell |
+| **Wan 2.2 I2V 14B** (fp8/GGUF Q4–Q5 + Lightx2v-4-Step-LoRA) | High+Low-Noise-Paar, RAM-Auslagerung, ~5–15 min für 5 s 480p | sehr gut, auch Anime | beste Bewegung; braucht `videoswapmodel` |
+| LTX-Video 2B (0.9.x distilled) | schnell, ~1–2 min | mittel | gut zum Ausprobieren von Prompts |
+| Wan 2.1 I2V 14B 480p | wie oben, aber ohne Paar | gut | Vorgänger, nur falls 2.2 Probleme macht |
+
+### MiniMax H3 (Hailuo 3, seit Nov. 2026 offen, laut SwarmUI-Doku das aktuell beste Videomodell)
+- **SwarmUI unterstützt H3 direkt** (Doku „Video Model Support“, ComfyUI-Backend). Zwei Varianten:
+  - **FL2VA** (erstes/letztes Bild → Video + Ton): genau unser Fall, inkl. `videoendimage`.
+    `Comfy-Org/MiniMax-H3 … minimax_h3_fl2va_pruned_int8_convrot.safetensors` (≈ 21 GB).
+  - Ref2VA (Referenzbilder/-videos/-ton im Prompt): später, z. B. Charakter aus mehreren Bildern.
+  - Turbo-LoRAs 4/8 Steps: `lightx2v/Minimax-h3-Turbo` (oder AnyFlow 2.0 4-Step).
+  - Textencoder Qwen3-VL 32B als fp4 (≈ 16 GB) und eigene Video-/Audio-VAE lädt SwarmUI selbst nach.
+- Werte: 24 fps, Bilder = 5 + 17n (22 ≈ 1 s, 124 ≈ 5 s, 243 ≈ 10 s, **max. 362 ≈ 15 s**), CFG 1, Sampler `res_multistep`,
+  Steps 20 (mit Turbo-LoRA 4–8), Seitenlänge 512–1536, beliebiges Seitenverhältnis.
+- **Erzeugt Ton** mit: Geräusche/Musik/Sprache gehören in den Prompt (`overall_soundscape:`, `non_diegetic_music:`,
+  Sprache `<d>[English] …</d>`). `audiosilentprefixduration` 0,1 gegen Störgeräusch am Anfang. Langer, strukturierter
+  Prompt wirkt am besten (`[Shot 1] …`), kurze gehen auch.
+- 3060-Erfahrung aus dem Reddit-Beitrag: 45 s in Fenstern, 1120×640, 4 Steps (AnyFlow) ≈ 25 min – allerdings mit
+  **tela** (eigene C++/CUDA-Engine, sfumato-ai/tela, BUSL-1.1, privat frei, INT4-Gewichte 11,8 GB, HTTP-API `/v1/videos`),
+  nicht mit ComfyUI. Über SwarmUI/ComfyUI auf der 3060 wird es langsamer sein (int8 21 GB wird ausgelagert) –
+  in Stufe 0 messen. RAM am Server ist knapp (64 GB, beim Check 54 GB belegt).
+- tela als zweites Backend (eigener Client in SwarmCore für `/v1/videos`) nur, falls SwarmUI zu langsam ist.
+
+Empfehlung: **Wan 2.2 TI2V 5B** (klein, schnell, Rückfallebene) **und MiniMax H3 FL2VA int8 + 4-Step-Turbo-LoRA**
+(Qualität, Ton) über den SwarmUI-Downloader installieren. Wan 2.2 14B und LTX nur bei Bedarf.
+
+## Bedienung
+### Einstieg: pro Ergebnis „▶ Video“
+Neben „✎ Bearbeiten“ und „Details“ in der Ergebnisliste. Das passt besser als ein fester Bereich im Hauptfenster,
+weil das Video immer von einem fertigen Bild ausgeht (wie Inpaint/Erweitern).
+
+Es öffnet ein kleines Fenster (PC: `Swarm\VideoWindow`, Tablet: `VideoPage`) mit:
+
+| Feld | Inhalt |
+|---|---|
+| Bild | Vorschau des gewählten Ergebnisses (optional Endbild wählen, Stufe 2) |
+| **Prompt** | Bewegung in Worten („she turns her head and smiles, hair moving in the wind, slow camera push-in“). Vorbelegt mit dem Bild-Prompt ohne Qualitäts-Tags; Schnellbausteine als Chips: Kamera (Zoom, Schwenk, Orbit), Wind/Haare, Blinzeln/Lächeln, Gehen |
+| Negativ | ausgeklappt optional, Standard aus Modellvorlage |
+| **Modell** | nur Videomodelle (Architektur `wan-*`, `ltx-video*`, `hunyuan-video*` …); bei Wan-2.2-14B wird das Low-Noise-Gegenstück automatisch als Swap gesucht |
+| **Größe** | Stufen „480p / 720p“, Seitenverhältnis immer vom Bild (Breite/Höhe auf Vielfache von 16). Anzeige der echten Pixel |
+| **Länge** | Sekunden-Regler (2–10 s); daraus Bilder = s × fps + 1 (Wan braucht 4n+1). fps aus Modellvorlage (Wan 2.1/14B: 16, Wan 2.2 5B: 24, LTX: 24) |
+| Ton | nur bei Modellen mit Ton (H3): Ton an/aus; Feld „Geräusche/Musik“ und optional Sprache – wird als `overall_soundscape:` / `non_diegetic_music:` an den Prompt gehängt |
+| Flüssiger | optional: Zwischenbilder ×2 (RIFE) |
+| Schleife | optional: Boomerang |
+| Seed | wie bei Bildern, „Variieren“ |
+
+Darunter die geschätzte Laufzeit (aus letzten Läufen je Modell/Größe gemerkt) und „Erzeugen“ mit Fortschritt
+(SwarmUI liefert Vorschau-Frames per WebSocket; Abbrechen = `InterruptAsync` wie bisher).
+
+### Ergebnisse
+- Videos landen in derselben Ergebnisliste, Kachel = erstes Bild mit ▶-Symbol und Dauer.
+- Klick spielt ab: PC `MediaElement` in einem Betrachter (Schleife, Pause, Bild für Bild), Tablet `VideoView`/ExoPlayer.
+- „Details“ zeigt Videomodell, Prompt, Länge, fps, Quellbild.
+- „Letztes Bild als neues Startbild“ → Clip fortsetzen (manuelles Verlängern, bevor Stufe 3 kommt).
+- Speichern/Teilen wie bei Bildern; lokale Kopie im Ergebnisordner, Aufräumen über „Liste leeren“.
+
+## Technik
+- `SwarmCore/VideoSettings.cs`: Prompt, Modell, Swap-Modell, Stufe (480p/720p), Sekunden, Interpolation, Boomerang,
+  Format; gespeichert in `SwarmSettings.Video` (nicht im Profil – oder doch? siehe Fragen).
+- `SwarmCore/VideoModels.cs`: Erkennung Videomodell über Architektur/Name, Vorlagen je Familie (fps, Frame-Raster 4n+1,
+  Steps/CFG, Lightx2v-LoRA erkannt → 4–6 Steps, CFG 1), Swap-Paar High/Low finden.
+- `SwarmCore/VideoRequest.cs`: baut die Parameter (`initimage` = Bild als Data-URL, `initimagecreativity` = 0,
+  `videomodel`, `videoframes`, `videofps`, `videoresolution`, `videoformat` h264-mp4, Seed …) – testbar ohne Server.
+- `SwarmClient.GenerateAsync` bleibt; Ergebnis-Erkennung um `.mp4/.webm/.webp` erweitern, Download wie bisher.
+- `ResultStore`: Eintrag bekommt `Kind = Video`, Vorschaubild (erstes Frame) wird lokal erzeugt bzw. vom Quellbild
+  übernommen; Sidecar mit Quellbild-Pfad.
+- PC-Wiedergabe: `MediaElement` braucht Media Foundation. Auf Windows Server (diese VM) ist das ein optionales
+  Feature → Fenstertest mit Ersatz (erstes Bild + Hinweis), echte Wiedergabe testet der Benutzer am Laptop.
+- Tests: `--video-test` (Parameter je Modellfamilie, Frame-Rundung, Größen), Fenstertest `--uitest-video`, ein Labor-Lauf
+  gegen den Server (kurzer 2-s-Clip 480p), sobald ein Modell installiert ist.
+
+## Stufen
+| Stufe | Inhalt | Aufwand |
+|---|---|---|
+| 0 | Modell am Server installieren (Benutzer oder ich nach Freigabe), Probelauf direkt in SwarmUI: geht „Init Image + Creativity 0 + Video Model“? Laufzeit messen | klein |
+| 1 | PC: Knopf „▶ Video“, VideoWindow mit Prompt/Modell/Größe/Länge, Ergebnis in der Liste, Abspielen | mittel |
+| 2 | Tablet: VideoPage + Abspielen; Endbild (`videoendimage`), Bewegungs-Chips, Interpolation | mittel |
+| 3 | Lange Einstellungen über 15 s: Abschnitte mit eigenem Prompt (SwarmUI `videocontextlength`/`…overlap` bzw. `videoextend*`), Regeln aus dem Reddit-Beitrag: jeder Abschnitt wiederholt die volle Figurbeschreibung, beginnt mit dem Ende des vorigen, endet in ruhigem Zustand; was erreicht wird, muss vorher schon sichtbar sein | mittel |
+| 4 (Idee) | Bewegung aus Pose Studio: zwei Posen (Start/Ende) rendern → Start- und Endbild generieren → Video dazwischen | größer |
+
+## Entscheidungen (2026-12-19)
+- Bedienung wie vorgeschlagen: Knopf „▶ Video“ je Ergebnis + eigenes Fenster.
+- **PC zuerst**, Tablet erst, wenn der PC läuft.
+- Modelle: Wan 2.2 TI2V 5B und MiniMax H3 (aus einem Reddit-Beitrag des Benutzers, dort per tela auf einer 3060).
+
+## Offene Entscheidungen
+1. Wer installiert die Modelle am Server (Benutzer oder Claude über den SwarmUI-Downloader)?
+2. Gehören die Video-Einstellungen zum **Profil** (wie Modell/LoRAs) oder sind sie global?
