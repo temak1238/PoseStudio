@@ -58,6 +58,29 @@ Ergebnis kommt wie bei Bildern über `GenerateText2ImageWS` zurück, nur als `.m
 Empfehlung: **Wan 2.2 TI2V 5B** (klein, schnell, Rückfallebene) **und MiniMax H3 FL2VA int8 + 4-Step-Turbo-LoRA**
 (Qualität, Ton) über den SwarmUI-Downloader installieren. Wan 2.2 14B und LTX nur bei Bedarf.
 
+## Stufe 0: Installation und Probelauf (2026-12-19)
+Installiert per `DoModelDownloadWS` (Typ `Stable-Diffusion` → Ordner `Video/`, Typ `LoRA` → `MiniMaxH3/`):
+`Video/wan22_ti2v_5B_fp16`, `Video/minimax_h3_fl2va_pruned_int8_convrot`,
+`MiniMaxH3/minimax_h3_fl2v_turbo_4step_v13_768p_comfyui_bf16`, `MiniMaxH3/minimax_h3_fl2v_turbo_8step_v12_768p_comfyui_bf16`.
+
+Erkenntnisse:
+- **Swarm entfernt Punkte im Dateinamen** (`wan2.2_…` → `wan22_…`, `v1.3` → `v13`). Modellnamen immer aus `ListModels` nehmen.
+- Erster Lauf je Modell ist lang: Swarm schreibt Metadaten in die Datei (≈ 0,5 min/GB) und lädt Zusatzdateien nach
+  (Wan: VAE 1,4 GB; H3: Qwen3-VL-Textencoder nvfp4 14,6 GB, Video-/Audio-VAE).
+- Neue LoRAs kennt das ComfyUI-Backend erst nach `TriggerRefresh` („backend does not have that LoRA“) →
+  das Videofenster muss vor dem ersten Lauf mit neuer LoRA einmal neu einlesen.
+- LoRA nur fürs Videomodell: `<video> <lora:Ordner/name.safetensors>` am Ende des Prompts.
+- Aufruf funktioniert wie geplant: Init Image + `initimagecreativity` 0 + `videomodel`, `videoresolution` = `Image`.
+- **Wan 2.2 5B**, 480×864, 121 Bilder (5 s), 20 Steps: Sampling 11,5 s/Step ≈ 3,8 min, ganzer Lauf ≈ 5 min (warm).
+  Figur bleibt stabil, Kamerafahrt und Handbewegung ok, aber **Farben driften** zum Ende deutlich heller/blasser.
+- **MiniMax H3 FL2VA** int8 + Turbo-LoRA 4 Steps, CFG 1, 124 Bilder (5,2 s), mit Ton (AAC-Spur im mp4):
+  - 480×864: erster Lauf 13,3 min (8,6 min Vorbereitung = Downloads), Generierung 4,7 min.
+  - 544×960 warm: **4,3 min** gesamt = Textencoder ≈ 0,5 min + Modell-Init ≈ 1,2 min (jedes Mal, 20 GB werden
+    dynamisch in den 12-GB-VRAM gestreamt) + 4 Steps à ≈ 37 s + VAE ≈ 0,5 min.
+  - Qualität klar besser als Wan 5B: Farben stabil, Anime-Stil bleibt, folgt dem Prompt genau (Hand senken, lachen,
+    hochschauen, Kamerabewegung). → **H3 als Standard**, Wan 5B als schnelle Alternative.
+- Ansicht hier: Browser-Pane + `python -m http.server` (`publish\video-test\frames.html` zeigt 6 Einzelbilder).
+
 ## Bedienung
 ### Einstieg: pro Ergebnis „▶ Video“
 Neben „✎ Bearbeiten“ und „Details“ in der Ergebnisliste. Das passt besser als ein fester Bereich im Hauptfenster,
