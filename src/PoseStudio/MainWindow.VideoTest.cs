@@ -112,6 +112,21 @@ public partial class MainWindow
         opener.Close();
         Check("Nebenfenster ohne Owner, mittig, schließt mit", free && childClosed, $"Owner={child.Owner}, Left={child.Left}");
 
+        // maximierter Öffner: mittig auf SEINEM Bildschirm, nicht größer als der Bildschirm (Bildfenster 1300×900)
+        var opMax = new Window { WindowStartupLocation = WindowStartupLocation.Manual, Left = 100, Top = 100, Width = 400, Height = 300, ShowActivated = false };
+        opMax.Show(); opMax.WindowState = WindowState.Maximized;
+        await Task.Delay(200);
+        var scr = FreeWindow.ScreenOf(opMax);
+        var big = new Window { WindowStartupLocation = WindowStartupLocation.CenterOwner, Width = 1300, Height = 900, ShowActivated = false };
+        big.ShowFree(opMax);
+        await Task.Delay(300);
+        double cx = big.Left + big.ActualWidth / 2, cy = big.Top + big.ActualHeight / 2;
+        bool onScreen = big.Left >= scr.Left - 1 && big.Top >= scr.Top - 1 && big.Left + big.ActualWidth <= scr.Right + 1 && big.Top + big.ActualHeight <= scr.Bottom + 1
+                        && Math.Abs(cx - (scr.Left + scr.Width / 2)) < 30 && Math.Abs(cy - (scr.Top + scr.Height / 2)) < 30;
+        string bigInfo = $"Bildschirm={scr}, Fenster={big.Left:0},{big.Top:0} {big.ActualWidth:0}×{big.ActualHeight:0}";
+        opMax.Close();
+        Check("Nebenfenster über maximiertem Fenster: mittig auf dessen Bildschirm", onScreen, bigInfo);
+
         JsonObject? submitted = null; string? what = null; byte[]? poster = null;
         var vw = sw.OpenVideoWindowForTest(imgItem, new List<SwarmModel> { mImg, mWan, mH3 }, loras, async (pp, ww, ps, _) => { submitted = pp; what = ww; poster = ps; await Task.CompletedTask; });
         vw.WindowStartupLocation = WindowStartupLocation.Manual; vw.Left = -20000;
