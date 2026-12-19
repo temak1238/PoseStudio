@@ -130,10 +130,26 @@ Darunter die geschätzte Laufzeit (aus letzten Läufen je Modell/Größe gemerkt
 | Stufe | Inhalt | Aufwand |
 |---|---|---|
 | 0 | Modell am Server installieren (Benutzer oder ich nach Freigabe), Probelauf direkt in SwarmUI: geht „Init Image + Creativity 0 + Video Model“? Laufzeit messen | klein |
-| 1 | PC: Knopf „▶ Video“, VideoWindow mit Prompt/Modell/Größe/Länge, Ergebnis in der Liste, Abspielen | mittel |
-| 2 | Tablet: VideoPage + Abspielen; Endbild (`videoendimage`), Bewegungs-Chips, Interpolation | mittel |
+| 1 | PC: Knopf „▶ Video“, VideoWindow mit Prompt/Modell/Größe/Länge, **optionales Endbild aus der Ergebnisliste**, Ergebnis in der Liste, Abspielen | mittel |
+| 2 | Tablet: VideoPage + Abspielen inkl. Endbild; Bewegungs-Chips, Interpolation | mittel |
 | 3 | Lange Einstellungen über 15 s: Abschnitte mit eigenem Prompt (SwarmUI `videocontextlength`/`…overlap` bzw. `videoextend*`), Regeln aus dem Reddit-Beitrag: jeder Abschnitt wiederholt die volle Figurbeschreibung, beginnt mit dem Ende des vorigen, endet in ruhigem Zustand; was erreicht wird, muss vorher schon sichtbar sein | mittel |
-| 4 (Idee) | Bewegung aus Pose Studio: zwei Posen (Start/Ende) rendern → Start- und Endbild generieren → Video dazwischen | größer |
+| 4 (Idee) | Bewegung aus Pose Studio: zwei Posen (Start/Ende) rendern → Start- und Endbild generieren → Video dazwischen (Details unten) | größer |
+
+### Start- und Endbild aus Pose Studio (Benutzerwunsch 2026-12-19)
+H3 FL2VA kann erstes + letztes Bild (`videoendimage`). Mit Pose Studio lässt sich das Endbild gezielt bauen:
+Figur in Startpose → Bild 1, Figur in Endpose (gleiche Kamera, Kulisse, Licht) → Bild 2, Video bewegt dazwischen.
+
+Knackpunkt ist die **Gleichheit der beiden Bilder**: Zwei normal generierte Bilder unterscheiden sich in Kleidung,
+Frisur, Schmuck, Hintergrund (Beispiel: zwei Ergebnisse vom 18.12. mit gleichem Prompt – anderer Kimono, anderer
+Kopfschmuck, anderer Schirm). Das Video würde dann morphen. Wege, das Endbild nah am Startbild zu halten:
+1. **Endbild aus dem Startbild ableiten**: Startbild als Init Image, Endpose als ControlNet (Linien/Tiefe),
+   mittlere Creativity, gleicher Seed/Prompt/Charakter. Hintergrund bleibt weitgehend.
+2. **Nur die Figur neu zeichnen** (Inpaint mit Figurmaske aus der Endpose-Render, die Pose Studio ohnehin hat):
+   Hintergrund pixelgleich, nur der Körper ändert sich.
+3. Charakter-Konsistenz zusätzlich über Charakter/LoRAs/Character Sheet wie bisher.
+Ablauf im Programm: im Hauptfenster „Endpose“ merken (zweite Pose je Figur, wie eine Vorlage) → im SwarmUI-Fenster
+„Start + Ende erzeugen“ → beide Bilder in der Liste als Paar → „▶ Video“ nimmt das Paar automatisch.
+Vorher Machbarkeitstest: Weg 1 und 2 mit einer Testszene vergleichen, dann H3 dazwischen laufen lassen.
 
 ## Entscheidungen (2026-12-19)
 - Bedienung wie vorgeschlagen: Knopf „▶ Video“ je Ergebnis + eigenes Fenster.
