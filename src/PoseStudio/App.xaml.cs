@@ -108,6 +108,24 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 3 && e.Args[0] == "--video-test")
+        {
+            // --video-test <ordner> <bild> [video.mp4] [live]: Video-Logik, Videofenster, Kachel und Player prüfen (Bilder + video-test.txt);
+            // „live“ = zusätzlich ein echter 2-s-Lauf über SwarmUI (Adresse aus den Einstellungen). Speichert keine Einstellungen.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Directory.CreateDirectory(e.Args[1]);
+            var mw = new MainWindow();
+            Dispatcher.InvokeAsync(async () =>
+            {
+                string r;
+                try { r = await mw.VideoTestAsync(e.Args[1], e.Args[2], e.Args.Length > 3 && e.Args[3] != "live" ? e.Args[3] : null, e.Args.Contains("live")); }
+                catch (Exception ex) { r = "FEHLER " + ex; }
+                File.WriteAllText(Path.Combine(e.Args[1], "video-test.txt"), r);
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--endpose-render")
         {
             // --endpose-render <ordner> [Startpose] [Endpose]: gleiche Szene/Kamera in zwei Posen für Video-Machbarkeitstest

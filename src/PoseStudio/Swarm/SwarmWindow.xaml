@@ -362,15 +362,22 @@
                             <Border Margin="4" Padding="4" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Background="{DynamicResource ListBg}">
                                 <StackPanel Width="300">
                                     <Border Height="300" Background="{DynamicResource TileBg}" Cursor="Hand" MouseLeftButtonUp="ResultImage_Click" Tag="{Binding}">
-                                        <Image Source="{Binding Image}" Stretch="Uniform" />
+                                        <Grid>
+                                            <Image Source="{Binding Image}" Stretch="Uniform" />
+                                            <Border Visibility="{Binding VideoMark}" Width="64" Height="64" CornerRadius="32" Background="#99000000"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                                <TextBlock Text="▶" Foreground="White" FontSize="30" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="5,0,0,2" />
+                                            </Border>
+                                        </Grid>
                                     </Border>
                                     <TextBlock Text="{Binding Caption}" Foreground="{DynamicResource StatusText}" TextWrapping="Wrap" Margin="0,3" />
                                     <WrapPanel IsEnabled="{Binding Done}">
-                                        <Button Content="Nachbessern" Margin="0,0,4,2" Click="Refine_Click" Tag="{Binding}" ToolTip="Gleiches Bild mit Refiner und Hochskalierung" />
-                                        <Button Content="✎ Bearbeiten" Margin="0,0,4,2" Click="Inpaint_Click" Tag="{Binding}" ToolTip="Bereich übermalen und neu zeichnen lassen (Inpaint)" />
-                                        <Button Content="Seed übernehmen" Margin="0,0,4,2" Click="UseSeed_Click" Tag="{Binding}" />
+                                        <Button Content="Nachbessern" Margin="0,0,4,2" Click="Refine_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Gleiches Bild mit Refiner und Hochskalierung" />
+                                        <Button Content="✎ Bearbeiten" Margin="0,0,4,2" Click="Inpaint_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Bereich übermalen und neu zeichnen lassen (Inpaint)" />
+                                        <Button Content="▶ Video" Margin="0,0,4,2" Click="Video_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Aus diesem Bild ein kurzes Video erzeugen (Bewegung per Prompt, optional mit Endbild)" />
+                                        <Button Content="Seed übernehmen" Margin="0,0,4,2" Click="UseSeed_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" />
                                         <Button Content="{Binding StarText}" IsEnabled="{Binding CanStar}" Margin="0,0,4,2" Click="Star_Click" Tag="{Binding}" Foreground="{DynamicResource GoldText}" ToolTip="Stern in SwarmUI setzen/entfernen – SwarmUI legt das Bild dann zusätzlich unter „Starred“ ab" />
-                                        <Button Content="Als Referenzbild" Margin="0,0,4,2" Click="UseAsReference_Click" Tag="{Binding}" ToolTip="Im Hauptfenster als Referenzfoto der aktiven Figur einblenden" />
+                                        <Button Content="Als Referenzbild" Margin="0,0,4,2" Click="UseAsReference_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Im Hauptfenster als Referenzfoto der aktiven Figur einblenden" />
                                         <Button Content="Ordner" Margin="0,0,4,2" Click="OpenFile_Click" Tag="{Binding}" ToolTip="Lokale Kopie im Explorer zeigen" />
                                         <Button Content="Details" Margin="0,0,4,2" Click="Details_Click" Tag="{Binding}" ToolTip="Modell, LoRAs, Prompts und Einstellungen dieses Bildes anzeigen (zum Kopieren)" />
                                     </WrapPanel>

@@ -133,6 +133,19 @@ public static class ResultStore
     }
 
     /// <summary>Dateiendung eines Ergebnisses nach seinem Pfad auf dem Server.</summary>
-    public static string ExtensionOf(string serverPath) =>
-        serverPath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ? ".jpg" : serverPath.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ? ".webp" : ".png";
+    public static string ExtensionOf(string serverPath)
+    {
+        string path = serverPath.Split('?')[0];
+        foreach (var ext in new[] { ".jpg", ".webp", ".mp4", ".webm", ".gif", ".mov" })
+            if (path.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return ext;
+        return ".png";
+    }
+
+    public static readonly string[] VideoExtensions = { ".mp4", ".webm", ".gif", ".mov" };
+
+    /// <summary>Ist das Ergebnis ein Video (nach der Dateiendung)?</summary>
+    public static bool IsVideo(string? path) => path != null && VideoExtensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Standbild zu einem Video (erstes Bild bzw. Startbild) für die Kachel: &lt;video&gt;.poster (JPG/PNG-Daten).</summary>
+    public static string PosterOf(string videoPath) => videoPath + ".poster";
 }

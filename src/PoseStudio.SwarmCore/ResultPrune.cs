@@ -8,7 +8,7 @@ namespace PoseStudio.Swarm;
 public static class ResultPrune
 {
     private static readonly Regex DateInPath = new(@"(?<!\d)(20\d\d)-(\d\d)-(\d\d)(?!\d)");
-    private static readonly string[] ImageExt = { ".png", ".jpg", ".jpeg", ".webp" };
+    private static readonly string[] ImageExt = { ".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm", ".gif", ".mov" };
 
     /// <summary>Wann ein Ergebnis entstand: Datum aus dem SwarmUI-Pfad („raw/2026-11-29/…“), sonst Änderungsdatum der lokalen Datei.</summary>
     public static DateTime DateOf(string? localPath, string? serverPath)
@@ -50,7 +50,7 @@ public static class ResultPrune
     }
 
     /// <summary>Bilddateien in einem lokalen Ergebnisordner, die nach der Regel weg sollen (ohne die, die in der Liste bleiben).
-    /// Liefert die Bildpfade; die Begleitdatei (.json) gehört jeweils dazu.</summary>
+    /// Liefert die Bildpfade; die Begleitdatei (.json) und bei Videos das Standbild (.poster) gehören jeweils dazu.</summary>
     public static List<string> FilesToPrune(string folder, int keepDays, bool keepStarred, DateTime now, IEnumerable<string> keepPaths)
     {
         var res = new List<string>();

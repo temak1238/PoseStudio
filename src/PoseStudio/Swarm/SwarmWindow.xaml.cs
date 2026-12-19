@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -40,7 +40,12 @@ public sealed class SwarmResultItem : INotifyPropertyChanged
     public ImageSource? Image { get => _image; set { _image = value; Changed(nameof(Image)); } }
     public string Caption { get => _caption; set { _caption = value; Changed(nameof(Caption)); } }
     public bool Done { get => _done; set { _done = value; Changed(nameof(Done)); } }
-    public string? LocalPath { get; set; }
+    private string? _localPath;
+    public string? LocalPath { get => _localPath; set { _localPath = value; Changed(nameof(IsVideo)); Changed(nameof(IsImage)); Changed(nameof(VideoMark)); } }
+    /// <summary>Ergebnis ist ein Video (mp4/webm/gif): Kachel zeigt das Standbild mit ▶, Bildaktionen sind aus.</summary>
+    public bool IsVideo => ResultStore.IsVideo(_localPath);
+    public bool IsImage => _localPath != null && !IsVideo;
+    public Visibility VideoMark => IsVideo ? Visibility.Visible : Visibility.Collapsed;
     private JsonObject? _sent;
     /// <summary>Gesendete Parameter. Bei geladenen Ergebnissen nicht im Speicher gehalten (mit eingebetteten Bildern oft Megabytes je Bild),
     /// sondern bei Bedarf aus der Begleitdatei gelesen.</summary>
@@ -436,7 +441,7 @@ public partial class SwarmWindow : Window
             KeepText(RefMethodCombo, values.GetValueOrDefault("refinermethod"));
             FillRefModelCombo();
             KeepText(VaeCombo, SwarmClient.VaeChoices(values.GetValueOrDefault("vae"), vaes));
-            ModelFolderCombo.ItemsSource = new[] { "Alle Ordner" }.Concat(_models.Select(m => m.Folder).Where(f => f != "").Distinct().OrderBy(f => f)).ToList();
+            ModelFolderCombo.ItemsSource = new[] { "Alle Ordner" }.Concat(_models.Where(m => VideoModels.FamilyOf(m) == null).Select(m => m.Folder).Where(f => f != "").Distinct().OrderBy(f => f)).ToList();
             ModelFolderCombo.SelectedIndex = 0;
             FillModelList();
             LoraFolderCombo.ItemsSource = new[] { "Alle Ordner" }.Concat(_loras.Select(l => l.Folder).Where(f => f != "").Distinct().OrderBy(f => f)).ToList();
@@ -465,7 +470,7 @@ public partial class SwarmWindow : Window
     {
         string q = ModelSearch.Text.Trim();
         string? folder = ModelFolderCombo.SelectedIndex > 0 ? ModelFolderCombo.SelectedItem as string : null;
-        ModelList.ItemsSource = _models.Where(m => (folder == null || m.Folder == folder)
+        ModelList.ItemsSource = _models.Where(m => VideoModels.FamilyOf(m) == null && (folder == null || m.Folder == folder)
                                                    && (q == "" || m.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || m.Title.Contains(q, StringComparison.OrdinalIgnoreCase)))
             .Select(m => new ThumbItem
             {
@@ -644,14 +649,15 @@ public partial class SwarmWindow : Window
 
     // ------------------------------------------------------------------ Warteschlange (wie in der Tablet-App)
 
-    private sealed record QueuedJob(JsonObject P, int Count, string What, Action<IReadOnlyList<SwarmResultItem>>? Done = null);
+    private sealed record QueuedJob(JsonObject P, int Count, string What, Action<IReadOnlyList<SwarmResultItem>>? Done = null, byte[]? Poster = null);
     private readonly List<QueuedJob> _queue = new();
     private bool _running;
 
     /// <summary>Auftrag einreihen; die Parameter (Szene, Einstellungen) sind zu diesem Zeitpunkt festgehalten.</summary>
-    private void Enqueue(JsonObject p, int count, string what, Action<IReadOnlyList<SwarmResultItem>>? done = null)
+    /// <param name="poster">Bei Videos: Standbild für die Kachel (meist das Startbild).</param>
+    private void Enqueue(JsonObject p, int count, string what, Action<IReadOnlyList<SwarmResultItem>>? done = null, byte[]? poster = null)
     {
-        _queue.Add(new QueuedJob(p, count, what, done));
+        _queue.Add(new QueuedJob(p, count, what, done, poster));
         if (_running) StatusText.Text = $"Eingereiht ({_queue.Count} wartend): {what}";
         UpdateQueueUi();
         if (!_running) _ = PumpAsync();
@@ -668,7 +674,7 @@ public partial class SwarmWindow : Window
                 var job = _queue[0];
                 _queue.RemoveAt(0);
                 UpdateQueueUi();
-                var finished = await RunAsync(job.P, job.Count, job.What);
+                var finished = await RunAsync(job.P, job.Count, job.What, job.Poster);
                 try { job.Done?.Invoke(finished); } catch { }
             }
         }
@@ -861,7 +867,7 @@ public partial class SwarmWindow : Window
             if (_client == null) await ConnectAsync();
             if (_client == null) { done(Array.Empty<SwarmResultItem>()); return; }
             Enqueue(p, count, what, done);
-        }, _models, InpaintFamilyVae, note) { Owner = this };
+        }, _models.Where(m => VideoModels.FamilyOf(m) == null).ToList(), InpaintFamilyVae, note) { Owner = this };
         w.Show();
     }
 
@@ -932,7 +938,7 @@ public partial class SwarmWindow : Window
                       + (_s.RefineTurbo(sent, turbo) ? _s.RefineTurboNote(p) : "") + ")");
     }
 
-    private async Task<IReadOnlyList<SwarmResultItem>> RunAsync(JsonObject p, int count, string what)
+    private async Task<IReadOnlyList<SwarmResultItem>> RunAsync(JsonObject p, int count, string what, byte[]? poster = null)
     {
         var finished = new List<SwarmResultItem>();
         // Zufallsseed selbst würfeln: so ist der Seed jedes Bildes bekannt (Nachbessern braucht ihn)
@@ -966,7 +972,11 @@ public partial class SwarmWindow : Window
                 string ext = ResultStore.ExtensionOf(res[i].Path);
                 item.LocalPath = Path.Combine(OutputFolder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{i}{ext}");
                 await File.WriteAllBytesAsync(item.LocalPath, bytes);
-                item.Image = ThumbCache.Decode(bytes, 600);
+                if (ResultStore.IsVideo(item.LocalPath))
+                {
+                    if (poster != null) { await File.WriteAllBytesAsync(ResultStore.PosterOf(item.LocalPath), poster); item.Image = ThumbCache.Decode(poster, 600); }
+                }
+                else item.Image = ThumbCache.Decode(bytes, 600);
                 long? known = ResultStore.SeedFrom(res[i].Metadata);
                 if (known is null or < 0) known = await _client.LookupSeedAsync(res[i].Path);
                 item.Seed = known is >= 0 ? known.Value : baseSeed + i;
@@ -979,7 +989,7 @@ public partial class SwarmWindow : Window
             }
             foreach (var left in pending.Where(x => !x.Done)) _results.Remove(left);
             SaveResultIndex();
-            StatusText.Text = $"Fertig: {res.Count} Bild(er) in {sw.Elapsed.TotalSeconds:F0} s – auch in der SwarmUI-Historie.";
+            StatusText.Text = $"Fertig: {res.Count} {(res.Any(r => ResultStore.IsVideo(r.Path)) ? "Video(s)" : "Bild(er)")} in {sw.Elapsed.TotalSeconds:F0} s – auch in der SwarmUI-Historie.";
         }
         catch (OperationCanceledException)
         {
@@ -1083,7 +1093,8 @@ public partial class SwarmWindow : Window
     private void ResultImage_Click(object sender, MouseButtonEventArgs e)
     {
         if (((FrameworkElement)sender).Tag is not SwarmResultItem { LocalPath: { } } clicked) return;
-        var items = _results.Where(r => r.Done && r.LocalPath != null && File.Exists(r.LocalPath)).ToList();
+        if (clicked.IsVideo) { if (clicked.Done) ShowVideo(clicked); return; }
+        var items = _results.Where(r => r.Done && r.IsImage && File.Exists(r.LocalPath)).ToList();
         int index = items.IndexOf(clicked);
         if (index < 0) { items = new List<SwarmResultItem> { clicked }; index = 0; }
         ShowViewer(items, index);
@@ -1220,7 +1231,7 @@ public partial class SwarmWindow : Window
         int Work()
         {
             var victims = ResultPrune.FilesToPrune(folder, keepDays, keepStarred, now, keepPaths);
-            var all = victims.Concat(victims.Select(v => v + ".json").Where(File.Exists)).ToList();
+            var all = victims.Concat(victims.Select(v => v + ".json").Where(File.Exists)).Concat(victims.Select(ResultStore.PosterOf).Where(File.Exists)).ToList();
             if (all.Count == 0) return 0;
             if (recycle) RecycleBin.Delete(all);
             else foreach (var f in all) try { File.Delete(f); } catch { }

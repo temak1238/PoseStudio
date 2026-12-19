@@ -1,6 +1,17 @@
 # Plan: Videos aus fertigen Bildern (Image-to-Video über SwarmUI)
 
-Stand: 2026-12-19 · Status: Konzept, Entscheidungen offen (siehe unten) · Basis: Pose Studio 0.23.20
+Stand: 2026-12-19 · Status: Stufe 0 (Modelle, Probelauf, Start-/Endbild-Test) erledigt, **Stufe 1 (PC) umgesetzt** · Basis: Pose Studio 0.23.20
+
+### Umsetzung Stufe 1 (PC)
+- `SwarmCore/VideoGen.cs`: `VideoFamily` (fps, Bildraster, max. Länge, Schritte/CFG, Ton), `VideoModels` (Erkennung über Architektur,
+  passende LoRAs, Turbo-Schritte aus dem Namen, Standard-Turbo), `VideoSettings` (global in `SwarmSettings.Video`, bleibt beim
+  Profilwechsel), `VideoRequest` (Größe, Bildzahl, Prompt mit Ton und `<video> <lora:…>`, Parameter, Zeitschätzung).
+- `ResultStore`: `.mp4/.webm/.gif/.mov` als Ergebnis, Standbild `<video>.poster`; „Liste leeren“ räumt Videos und Standbilder mit auf.
+- PC: `Swarm/VideoWindow.cs` (Knopf „▶ Video“), `Swarm/VideoPlayerWindow.cs` (MediaElement, Schleife, Pause, Bild für Bild, extern öffnen),
+  `SwarmWindow.Video.cs`; Kachel mit ▶, Bildaktionen bei Videos aus; Videomodelle erscheinen nicht mehr in der Bild-Modellauswahl.
+  Vor dem ersten Lauf mit LoRA je Sitzung einmal `TriggerRefresh`.
+- Test: `PoseStudio.exe --video-test <ordner> <bild> [video.mp4] [live]` (Logik, Fenster-Bilder, Player; `live` = echter 2-s-Lauf).
+- Wiedergabe braucht Media Foundation – auf dieser VM läuft sie in der Konsolensitzung (bei getrennter RDP-Sitzung 0xC00D11BA, dann Hinweis + „Extern öffnen“).
 
 ## Ziel
 Ein fertiges Ergebnis aus der SwarmUI-Liste (PC und Tablet) mit wenigen Angaben in einen kurzen Clip
@@ -174,5 +185,5 @@ Folgerungen:
 - Modelle: Wan 2.2 TI2V 5B und MiniMax H3 (aus einem Reddit-Beitrag des Benutzers, dort per tela auf einer 3060).
 
 ## Offene Entscheidungen
-1. Wer installiert die Modelle am Server (Benutzer oder Claude über den SwarmUI-Downloader)?
-2. Gehören die Video-Einstellungen zum **Profil** (wie Modell/LoRAs) oder sind sie global?
+1. ~~Wer installiert die Modelle~~ – erledigt (Claude über den SwarmUI-Downloader).
+2. Video-Einstellungen sind vorerst **global** (nicht im Profil) – vom Benutzer noch zu bestätigen.

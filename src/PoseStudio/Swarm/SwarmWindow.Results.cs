@@ -24,7 +24,7 @@ public partial class SwarmWindow
     {
         string cur = RefModelCombo.SelectedIndex > 0 && RefModelCombo.SelectedItem is string s ? s : _s.RefinerModel;
         var items = new List<string> { SameModel };
-        items.AddRange(_models.Select(m => m.Id).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+        items.AddRange(_models.Where(m => VideoModels.FamilyOf(m) == null).Select(m => m.Id).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
         if (cur != "" && !items.Contains(cur)) items.Add(cur);
         RefModelCombo.ItemsSource = items;
         RefModelCombo.SelectedIndex = cur == "" ? 0 : items.IndexOf(cur);
@@ -94,7 +94,7 @@ public partial class SwarmWindow
     {
         if (it.Image != null || it.LocalPath == null || !it.Done || it.ImageRequested) return;
         it.ImageRequested = true;
-        string path = it.LocalPath;
-        try { it.Image = await Task.Run(() => ThumbCache.Decode(File.ReadAllBytes(path), 600)); } catch { }
+        string path = it.IsVideo ? ResultStore.PosterOf(it.LocalPath) : it.LocalPath;
+        try { if (File.Exists(path)) it.Image = await Task.Run(() => ThumbCache.Decode(File.ReadAllBytes(path), 600)); } catch { }
     }
 }
