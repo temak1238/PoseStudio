@@ -136,7 +136,7 @@ public partial class MainWindow
         {
             var player = sw.OpenPlayerForTest(sw.ResultForTest(1));
             player.WindowStartupLocation = WindowStartupLocation.Manual; player.Left = -20000;
-            await Task.Delay(4000);
+            for (int i = 0; i < 30 && !player.Opened && player.Failure == null; i++) await Task.Delay(500);   // Öffnen dauert unterschiedlich lange
             log.AppendLine($"       Player: geöffnet={player.Opened}, Fehler={player.Failure ?? "-"} (Windows Server ohne Media Foundation kann nicht abspielen)");
             Check("Player zeigt Video oder Hinweis", player.Opened || player.Failure != null);
             MainWindow.SaveWindowShot(player, Path.Combine(dir, "player.png"));
