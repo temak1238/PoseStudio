@@ -56,6 +56,13 @@ public sealed class SwarmClient : IDisposable
     public string UserId { get; private set; } = "local";
     public string? Version { get; private set; }
 
+    /// <summary>Vollständige Listen aus <see cref="ListModelsAsync"/> je Typ, mit den umgebauten Anima-Kopien (für <see cref="AnimaBlocks.Adapt"/>).</summary>
+    private readonly Dictionary<string, List<SwarmModel>> _allModels = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Blockzahl je Modell-Id, vom Benutzer festgelegt (<see cref="SwarmSettings.ModelBlocks"/>); fehlt = aus dem Dateinamen geschätzt.</summary>
+    public IReadOnlyDictionary<string, int>? ModelBlocks { get; set; }
+    /// <summary>Hinweise beim Senden, z. B. fehlende Anima-Kopien für ein 2.9B-Modell.</summary>
+    public event Action<string>? Notice;
+
     public SwarmClient(string baseUrl)
     {
         BaseUrl = baseUrl.TrimEnd('/');
@@ -123,7 +130,56 @@ public sealed class SwarmClient : IDisposable
             list.Add(new SwarmModel(name, o["title"]?.GetValue<string>() ?? "", prev, o["trigger_phrase"]?.GetValue<string>(), o["architecture"]?.GetValue<string>(), o["compat_class"]?.GetValue<string>(),
                 o["description"] is JsonValue dv && dv.TryGetValue<string>(out var desc) ? desc : null));
         }
-        return list.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        list = list.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        _allModels[subtype] = list;
+        // umgebaute Anima-Kopien (<name>-2.9B/-3.8B) nicht zur Auswahl anbieten – Pose Studio nimmt sie beim Senden selbst
+        return subtype is "LoRA" or "ControlNet" ? list.Where(m => !AnimaBlocks.IsCopy(m.Name)).ToList() : list;
+    }
+
+    /// <summary>Blockzahl des Modells (Anima 28/40/52): Einstellung, sonst ausgelesen (<see cref="DetectBlocksAsync"/>), sonst aus dem Namen geschätzt.</summary>
+    public int BlocksOf(string? model) => AnimaBlocks.Of(FindModel(model), ModelBlocks, Detected);
+
+    /// <summary>Beim Server ausgelesene Blockzahl; null = (noch) nicht bekannt.</summary>
+    public int? Detected(SwarmModel m) => _detectedBlocks.TryGetValue(m.Name, out var b) ? b : null;
+    /// <summary>Wurde die Blockzahl dieses Modells schon abgefragt (auch erfolglos)?</summary>
+    public bool BlocksQueried(SwarmModel m) => _detectedBlocks.ContainsKey(m.Name);
+
+    private SwarmModel? FindModel(string? model) => AnimaBlocks.Find(_allModels.GetValueOrDefault("Stable-Diffusion") ?? new(), model);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int?> _detectedBlocks = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Blockzahl eines Anima-Modells aus seinen Gewichtsnamen auslesen (SwarmUI GetModelHeaders, ~30 ms je Modell) und merken.
+    /// Fehler (ältere SwarmUI, fehlendes Recht) ergeben null – dann gilt die Schätzung aus dem Namen.</summary>
+    public async Task<int?> DetectBlocksAsync(string? model, CancellationToken ct = default)
+    {
+        if (FindModel(model) is not { } m || !AnimaBlocks.IsAnima(m)) return null;
+        if (_detectedBlocks.TryGetValue(m.Name, out var known)) return known;
+        int? blocks = null;
+        try
+        {
+            var r = await PostAsync("GetModelHeaders", new JsonObject { ["model"] = m.Name, ["subtype"] = "Stable-Diffusion" }, ct);
+            if (r["headers"] is JsonObject h) blocks = AnimaBlocks.FromKeys(h.Select(kv => kv.Key));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+        _detectedBlocks[m.Name] = blocks;
+        return blocks;
+    }
+
+    /// <summary>Blockzahl aller Anima-Modelle im Hintergrund auslesen (nach dem Verbinden).</summary>
+    public async Task DetectAllBlocksAsync(CancellationToken ct = default)
+    {
+        foreach (var m in (_allModels.GetValueOrDefault("Stable-Diffusion") ?? new()).Where(AnimaBlocks.IsAnima).ToList())
+            await DetectBlocksAsync(m.Name, ct);
+    }
+
+    /// <summary>LoRAs und ControlNets in den Parametern an die Blockzahl des Modells anpassen (in place); Hinweise über <see cref="Notice"/>.
+    /// Ohne geladene Listen passiert nichts.</summary>
+    public List<string> AdaptBlocks(JsonObject parameters)
+    {
+        if (!_allModels.ContainsKey("Stable-Diffusion")) return new();
+        var notes = AnimaBlocks.Adapt(parameters, BlocksOf(parameters["model"]?.ToString()),
+            _allModels.GetValueOrDefault("LoRA") ?? new(), _allModels.GetValueOrDefault("ControlNet") ?? new());
+        foreach (var n in notes) Notice?.Invoke(n);
+        return notes;
     }
 
     /// <summary>Auswahl für das VAE-Feld: None (im Modell enthaltene VAE) und die VAE-Dateien; „Automatic“ fehlt, weil die API es ablehnt.</summary>
@@ -197,6 +253,8 @@ public sealed class SwarmClient : IDisposable
     /// <summary>Bilder generieren (WebSocket mit Fortschritt). Parameter wie in SwarmUI (prompt, model, initimage …).</summary>
     public async Task<List<SwarmResult>> GenerateAsync(JsonObject parameters, IProgress<SwarmProgress>? progress, CancellationToken ct)
     {
+        await DetectBlocksAsync(parameters["model"]?.ToString(), ct);
+        AdaptBlocks(parameters);   // in place: gespeicherte Parameter zeigen die tatsächlich benutzten Kopien
         var body = (JsonObject)parameters.DeepClone();
         body["session_id"] = await SessionAsync(ct);
         var wsUrl = new Uri((BaseUrl.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws") + BaseUrl[BaseUrl.IndexOf(':')..] + "/API/GenerateText2ImageWS");

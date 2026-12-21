@@ -356,6 +356,7 @@ public partial class SwarmWindow : Window
         if (m != null && m.Family != "") ModelText.Text += $"  ({SwarmModel.FamilyLabel(m.Family)})";
         ModelImage.Source = null;
         if (m?.PreviewUrl != null) _ = SetImageAsync(ModelImage, m.PreviewUrl);
+        ShowBlocks(m);
         UpdateCnList();
         if (IsLoaded) BuildFiguresPanel();
     }
@@ -386,6 +387,36 @@ public partial class SwarmWindow : Window
 
     private async void Connect_Click(object sender, RoutedEventArgs e) => await ConnectAsync();
 
+    /// <summary>Hinweis unter dem Modell bei Anima-Modellen mit 40/52 Blöcken (beim Server ausgelesen).</summary>
+    private void ShowBlocks(SwarmModel? m)
+    {
+        BlocksText.Visibility = Visibility.Collapsed;
+        if (m == null || !AnimaBlocks.IsAnima(m)) return;
+        var client = _client;
+        int b = AnimaBlocks.Of(m, _s.ModelBlocks, client == null ? null : client.Detected);
+        string info = AnimaBlocks.Info(b, client?.Detected(m) != null || _s.ModelBlocks.ContainsKey(m.Id));
+        BlocksText.Text = info;
+        BlocksText.Visibility = info == "" ? Visibility.Collapsed : Visibility.Visible;
+        // noch nicht beim Server abgefragt: im Hintergrund auslesen, dann Anzeige erneuern
+        if (client != null && !client.BlocksQueried(m))
+            _ = client.DetectBlocksAsync(m.Name).ContinueWith(_ => Dispatcher.BeginInvoke(() => { if (FindModel(_s.Model) == m) ShowBlocks(m); }));
+    }
+
+    /// <summary>Testmodus --theme-shot: ein 40-Block-Modell zeigen (nur im Speicher). Liefert den Text der Auswahl.</summary>
+    internal async Task<string> ShowBlocksForShotAsync()
+    {
+        for (int i = 0; i < 40 && _models.Count == 0; i++) await Task.Delay(250);
+        var m = _models.FirstOrDefault(x => x.Name.Contains("Valkyr", StringComparison.OrdinalIgnoreCase)) ?? _models.FirstOrDefault(x => AnimaBlocks.Guess(x.Name) == 40);
+        if (m == null) return "kein 40-Block-Modell auf dem Server";
+        _s.ModelBlocks.Remove(m.Id);
+        _s.Model = m.Id; ShowModel();
+        if (_client != null) await _client.DetectBlocksAsync(m.Name);
+        ShowBlocks(m);
+        ModelImage.BringIntoView();
+        return $"{m.Id}: {BlocksText.Text}";
+    }
+
+
     /// <summary>SwarmUI die Modell-Ordner neu einlesen lassen (neue LoRAs/Modelle auf der Platte erscheinen sonst erst nach Neustart/Refresh in SwarmUI).</summary>
     private async void Rescan_Click(object sender, RoutedEventArgs e)
     {
@@ -409,7 +440,7 @@ public partial class SwarmWindow : Window
         Perf("Connect: Start");
         ReadUi();
         _client?.Dispose();
-        _client = new SwarmClient(_s.Url);
+        _client = new SwarmClient(_s.Url) { ModelBlocks = _s.ModelBlocks };
         ServerText.Text = "Verbinde …";
         try
         {
@@ -948,7 +979,11 @@ public partial class SwarmWindow : Window
         var pending = new List<SwarmResultItem>();
         for (int i = 0; i < count; i++) { var it = new SwarmResultItem { Caption = "Warte auf SwarmUI …" }; pending.Add(it); _results.Insert(i, it); }
         Progress.Value = 0;
-        StatusText.Text = "Generiere: " + what;
+        // Anima 2.9B/3.8B: LoRAs/ControlNets durch die umgebauten Kopien ersetzen (GenerateAsync macht es sonst selbst)
+        if (_client != null) await _client.DetectBlocksAsync(p["model"]?.ToString());
+        var blockNotes = _client?.AdaptBlocks(p) ?? new List<string>();
+        string blockNote = blockNotes.Count > 0 ? "  ⚠ " + string.Join(" ", blockNotes) : "";
+        StatusText.Text = "Generiere: " + what + blockNote;
         var sw = Stopwatch.StartNew();
         var progress = new Progress<SwarmProgress>(pr =>
         {
@@ -989,7 +1024,7 @@ public partial class SwarmWindow : Window
             }
             foreach (var left in pending.Where(x => !x.Done)) _results.Remove(left);
             SaveResultIndex();
-            StatusText.Text = $"Fertig: {res.Count} {(res.Any(r => ResultStore.IsVideo(r.Path)) ? "Video(s)" : "Bild(er)")} in {sw.Elapsed.TotalSeconds:F0} s – auch in der SwarmUI-Historie.";
+            StatusText.Text = $"Fertig: {res.Count} {(res.Any(r => ResultStore.IsVideo(r.Path)) ? "Video(s)" : "Bild(er)")} in {sw.Elapsed.TotalSeconds:F0} s – auch in der SwarmUI-Historie." + blockNote;
         }
         catch (OperationCanceledException)
         {

@@ -92,6 +92,8 @@ Dateiname: `<Präfix>_<Datum>_<Uhrzeit>_<Format>.jpg|png`
 
 **Modellfamilien (Anima, Illustrious/SDXL):** Das SwarmUI-Fenster und die Tablet-App merken sich VAE und ControlNet je Modellfamilie. Beim Wechsel z. B. von einem Anima- auf ein Illustrious-Modell werden die Werte der neuen Familie eingesetzt (beim ersten Mal VAE `None` = die im Modell enthaltene VAE). Die ControlNet-Liste zeigt nur passende Modelle. Gibt es kein `anima_3dpose`, wählt Pose Studio „Bild: Tiefe“ mit der Szene als Steuerbild. Für Illustrious/NoobAI eignen sich [Laxhar/noob_openpose](https://huggingface.co/Laxhar/noob_openpose) sowie die NoobAI-ControlNets von Eugeoter für Tiefe, Lineart und Scribble (`noob-sdxl-controlnet-*`), abgelegt im ControlNet-Ordner von SwarmUI. Die Modellauswahl lässt sich nach Ordner filtern.
 
+**Anima 2.9B/3.8B (40 bzw. 52 Blöcke):** Vertiefte Anima-Modelle (z. B. Anima-Gem-2.9B, Flat Delta Mix 3.8B) haben mehr Transformer-Blöcke als die üblichen 28. ControlNets (anima_3dpose, LLLite) und LoRAs wirken dort nur als umgebaute Kopie `<name>-2.9B` bzw. `<name>-3.8B`. Die Kopien legt `tools/anima-remap/Convert-AnimaBlocks.ps1` auf dem SwarmUI-Server an (siehe README dort). Pose Studio liest die Blockzahl des gewählten Modells beim Server aus (SwarmUI `GetModelHeaders`), zeigt sie unter dem Modell und tauscht LoRAs (auch `<lora:…>` in Refinern) und ControlNet beim Senden automatisch gegen die passende Kopie – bei normalen Anima-Modellen wieder gegen das Original. Fehlt eine Kopie, steht ein Hinweis in der Statuszeile. Die Kopien erscheinen nicht in den Auswahllisten; beim Übernehmen aus der Historie werden sie wieder zu Originalen.
+
 Einstellungen werden in `%APPDATA%\PoseStudio\settings.json` gespeichert.
 
 ## Tablet-App (Android): Pose Studio Swarm

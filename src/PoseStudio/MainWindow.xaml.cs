@@ -412,6 +412,9 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         sw.ShowLorasForShot();   // LoRAs mit Tag-Auswahl (nur im Speicher)
         await Task.Delay(1500);
         SaveWindowShot(sw, Path.Combine(dir, tag + "-swarm-loras.png"));
+        File.WriteAllText(Path.Combine(dir, tag + "-swarm-bloecke.txt"), await sw.ShowBlocksForShotAsync());   // Anima-Blockzahl (nur im Speicher)
+        await Task.Delay(1000);
+        SaveWindowShot(sw, Path.Combine(dir, tag + "-swarm-bloecke.png"));
     }
 
     internal static void SaveWindowShot(Window w, string path)

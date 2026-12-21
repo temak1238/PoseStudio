@@ -86,6 +86,8 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="ModelText" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <ToggleButton x:Name="ModelPickToggle" Content="Modell wählen…" HorizontalAlignment="Left" Margin="0,3,0,0" Click="ModelPick_Click" />
+                                    <TextBlock x:Name="BlocksText" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="{DynamicResource MutedText}"
+                                               ToolTip="Anima-Modelle mit 40 („2.9B“) oder 52 („3.8B“) statt 28 Blöcken: LoRAs und ControlNets wirken dort nur als umgebaute Kopie (&lt;name&gt;-2.9B/-3.8B, erzeugt mit tools\anima-remap\Convert-AnimaBlocks.ps1 auf dem Server). Die Blockzahl liest Pose Studio beim Server aus der Modelldatei." />
                                 </StackPanel>
                             </DockPanel>
                             <StackPanel x:Name="ModelPicker" Visibility="Collapsed" Margin="0,4,0,0">

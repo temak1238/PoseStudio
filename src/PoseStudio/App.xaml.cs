@@ -559,6 +559,88 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--anima-blocks-test")
+        {
+            // --anima-blocks-test <ausgabe.txt> [swarm-url]: Blockzahl-Schätzung und Tausch der Anima-Kopien prüfen; mit Adresse auch gegen die Listen des Servers (ohne zu generieren)
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () =>
+            {
+                var sb = new System.Text.StringBuilder(); bool ok = true;
+                try
+                {
+                    void Check(string what, string got, string want) { sb.AppendLine($"{(got == want ? "ok    " : "FEHLER")} {what}: {got}"); ok &= got == want; }
+                    Check("Gem-2.9B", Swarm.AnimaBlocks.Guess("Anima/Anima-Gem-2.9B-v3.safetensors").ToString(), "40");
+                    Check("flatDeltaMix38BQwen0", Swarm.AnimaBlocks.Guess("Anima/flatDeltaMix38BQwen0_deltaFlatv1.safetensors").ToString(), "52");
+                    Check("ASTX (2.9B nur im Titel)", Swarm.AnimaBlocks.Guess("Anima/ASTX Anima Flex-Turbo_4.2T.safetensors").ToString(), "28");
+                    Check("Ordner 2.9B zählt nicht", Swarm.AnimaBlocks.Guess("Anima-2.9B/IllustrijN").ToString(), "28");
+                    Check("v12.9beta", Swarm.AnimaBlocks.Guess("x_v12.9beta").ToString(), "28");
+                    Check("BaseName", Swarm.AnimaBlocks.BaseName("Anima-Styles/FauxRetro Anima V1-3.8B.safetensors"), "Anima-Styles/FauxRetro Anima V1.safetensors");
+                    Check("StripCopies", Swarm.AnimaBlocks.StripCopies("a <lora:Anima/x-2.9B:0.8> b <lora:y-3.8B>"), "a <lora:Anima/x:0.8> b <lora:y>");
+
+                    Swarm.SwarmModel M(string name, string fam = "anima") => new(name + ".safetensors", "", null, null, fam, fam);
+                    var loras = new List<Swarm.SwarmModel> { M("S/Retro"), M("S/Retro-2.9B"), M("S/Retro-3.8B"), M("S/Ohne"), M("Illu/Sdxl", "stable-diffusion-xl-v1-base") };
+                    var cns = new List<Swarm.SwarmModel> { M("anima_3dpose_6200"), M("anima_3dpose_6200-2.9B") };
+                    System.Text.Json.Nodes.JsonObject P() => new()
+                    {
+                        ["model"] = "Anima/Gem", ["loras"] = new System.Text.Json.Nodes.JsonArray("S/Retro", "S/Ohne", "Illu/Sdxl"),
+                        ["prompt"] = "x <segment:face> <lora:S/Retro:0.7> y", ["controlnetmodel"] = "anima_3dpose_6200.safetensors",
+                    };
+                    var p = P(); var notes = Swarm.AnimaBlocks.Adapt(p, 40, loras, cns);
+                    Check("40: loras", p["loras"]!.ToJsonString(), "[\"S/Retro-2.9B\",\"S/Ohne\",\"Illu/Sdxl\"]");
+                    Check("40: Prompt-LoRA", p["prompt"]!.ToString(), "x <segment:face> <lora:S/Retro-2.9B:0.7> y");
+                    Check("40: ControlNet", p["controlnetmodel"]!.ToString(), "anima_3dpose_6200-2.9B.safetensors");
+                    Check("40: Hinweis nur für Anima-LoRA ohne Kopie", notes.Count == 1 && notes[0].Contains("Ohne") && !notes[0].Contains("Sdxl") ? "ja" : string.Join(" | ", notes), "ja");
+                    var again = Swarm.AnimaBlocks.Adapt(p, 40, loras, cns);
+                    Check("40: zweimal angewandt unverändert", p["loras"]!.ToJsonString(), "[\"S/Retro-2.9B\",\"S/Ohne\",\"Illu/Sdxl\"]");
+                    p = P(); notes = Swarm.AnimaBlocks.Adapt(p, 52, loras, cns);
+                    Check("52: loras", p["loras"]!.ToJsonString(), "[\"S/Retro-3.8B\",\"S/Ohne\",\"Illu/Sdxl\"]");
+                    Check("52: ControlNet ohne Kopie bleibt + Hinweis", p["controlnetmodel"] + " " + notes.Count, "anima_3dpose_6200.safetensors 2");
+                    var back = new System.Text.Json.Nodes.JsonObject { ["loras"] = "S/Retro-2.9B, S/Ohne", ["controlnetmodel"] = "anima_3dpose_6200-2.9B", ["prompt"] = "<lora:S/Retro-3.8B:1>" };
+                    notes = Swarm.AnimaBlocks.Adapt(back, 28, loras, cns);
+                    Check("28: zurück zum Original", back["loras"] + " | " + back["controlnetmodel"] + " | " + back["prompt"] + " | " + notes.Count, "S/Retro,S/Ohne | anima_3dpose_6200 | <lora:S/Retro:1> | 0");
+                    var gem = M("Anima/Gem-Valkyr"); var ov = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["Anima/Gem-Valkyr"] = 40 };
+                    Check("Einstellung schlägt Schätzung", Swarm.AnimaBlocks.Of(gem, ov) + "/" + Swarm.AnimaBlocks.Of(gem, null), "40/28");
+                    Check("FromKeys Anima", Swarm.AnimaBlocks.FromKeys(new[] { "net.blocks.0.x.weight", "net.blocks.39.y.weight", "net.llm_adapter.blocks.5.z", "lllite_conditioning1.resblocks.3.w" }).ToString()!, "40");
+                    Check("FromKeys SDXL", (Swarm.AnimaBlocks.FromKeys(new[] { "model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn1.weight" }) ?? -1).ToString(), "-1");
+                    Check("ausgelesen schlägt Name, Einstellung schlägt beides", Swarm.AnimaBlocks.Of(gem, null, _ => 52) + "/" + Swarm.AnimaBlocks.Of(gem, ov, _ => 52), "52/40");
+                    Check("Nicht-Anima immer 28", Swarm.AnimaBlocks.Of(M("SDXL/x-2.9B", "stable-diffusion-xl-v1-base"), null).ToString(), "28");
+
+                    var st = new Swarm.SwarmSettings();
+                    st.ImportFrom(new System.Text.Json.Nodes.JsonObject { ["prompt"] = "a <lora:S/Retro-2.9B:0.5>", ["model"] = "Anima/Gem", ["loras"] = new System.Text.Json.Nodes.JsonArray("S/Retro-3.8B") }, null);
+                    Check("Übernehmen: Kopien als Original", st.Loras[0].Name + " | " + st.Prompt, "S/Retro | a <lora:S/Retro:0.5>");
+                    st.ModelBlocks["Anima/Valkyr"] = 40;
+                    var prof = st.CloneProfile(); prof.ModelBlocks["Anima/X"] = 52; st.ApplyProfile(prof);
+                    Check("Profil ändert Blöcke nicht", string.Join(",", st.ModelBlocks.Select(kv => kv.Key + "=" + kv.Value)), "Anima/Valkyr=40");
+
+                    if (e.Args.Length > 2)
+                    {
+                        using var c = new Swarm.SwarmClient(e.Args[2]);
+                        var models = await c.ListModelsAsync("Stable-Diffusion"); var ll = await c.ListModelsAsync("LoRA"); var cl = await c.ListModelsAsync("ControlNet");
+                        Check("Server: Kopien nicht in der LoRA-Auswahl", ll.Any(l => Swarm.AnimaBlocks.IsCopy(l.Name)) ? "ja" : "nein", "nein");
+                        Check("Server: Kopien nicht in der ControlNet-Auswahl", cl.Any(l => Swarm.AnimaBlocks.IsCopy(l.Name)) ? "ja" : "nein", "nein");
+                        var swd = System.Diagnostics.Stopwatch.StartNew();
+                        await c.DetectAllBlocksAsync();
+                        sb.AppendLine($"       Blockzahl ausgelesen in {swd.ElapsedMilliseconds} ms:");
+                        foreach (var m in models.Where(m => m.Family == "anima")) sb.AppendLine($"       {m.Name}: {c.BlocksOf(m.Id)} Blöcke (ausgelesen {c.Detected(m)?.ToString() ?? "-"}, Name {Swarm.AnimaBlocks.Guess(m.Name)})");
+                        Check("Server: Valkyr ausgelesen", c.BlocksOf("Anima/Valkyr-Anima-V0_02-B_00001_").ToString(), "40");
+                        Check("Server: ASTX ausgelesen", c.BlocksOf("Anima/ASTX Anima Flex-Turbo_4.2T").ToString(), "28");
+                        var lp = new System.Text.Json.Nodes.JsonObject { ["model"] = "Anima/Anima-Gem-2.9B-v3", ["loras"] = new System.Text.Json.Nodes.JsonArray("Anima-Styles/FauxRetro Anima V1"), ["controlnetmodel"] = "anima_3dpose_6200" };
+                        var ln = c.AdaptBlocks(lp);
+                        Check("Server: Gem → Kopien", lp["loras"]![0] + " | " + lp["controlnetmodel"], "Anima-Styles/FauxRetro Anima V1-2.9B | anima_3dpose_6200-2.9B");
+                        lp["model"] = "Anima/flatDeltaMix38BQwen0_deltaFlatv1"; c.AdaptBlocks(lp);
+                        Check("Server: Flat → 3.8B", lp["loras"]![0] + " | " + lp["controlnetmodel"], "Anima-Styles/FauxRetro Anima V1-3.8B | anima_3dpose_6200-3.8B");
+                        lp["model"] = "Anima/IllustrijN"; c.AdaptBlocks(lp);
+                        Check("Server: Illustrij → Original", lp["loras"]![0] + " | " + lp["controlnetmodel"], "Anima-Styles/FauxRetro Anima V1 | anima_3dpose_6200");
+                    }
+                }
+                catch (Exception ex) { sb.AppendLine("FEHLER " + ex); ok = false; }
+                sb.AppendLine(ok ? "ALLES OK" : "FEHLER");
+                File.WriteAllText(e.Args[1], sb.ToString());
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--turbo-test")
         {
             // --turbo-test <ausgabe.txt> [swarm-url]: Turbo-Erkennung und Nachbesser-Parameter prüfen; mit Adresse auch die Modelle des Servers

@@ -69,6 +69,8 @@ public sealed partial class MainPage : ContentPage
     private readonly Label _countText = new() { TextColor = Colors.White, VerticalOptions = LayoutOptions.Center, WidthRequest = 30 };
     private readonly Entry _seed = Num(), _steps = Num(), _cfg = Num();
     private readonly Picker _sampler = new(), _scheduler = new(), _vae = new();
+    /// <summary>Hinweis bei Anima-Modellen mit 40/52 Blöcken (beim Server ausgelesen).</summary>
+    private readonly Label _blocksInfo = new() { FontSize = 12, TextColor = Colors.Gray, IsVisible = false };
     private readonly Entry _refControl = Num(), _refUpscale = Num(), _refSteps = Num(), _refCfg = Num();
     private readonly Picker _refUpMethod = new(), _refMethod = new(), _refModel = new();
     private readonly Label _baseText = new() { TextColor = Ui.Muted, FontSize = 12 };
@@ -235,7 +237,7 @@ public sealed partial class MainPage : ContentPage
                     _charChips,
                     Row("Stil / Künstler", _style, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, true)), Btn("✕", () => { _style.Text = ""; return Task.CompletedTask; }))),
                     _prompt, _figuresBox, _negative, Btn("⤢ Groß bearbeiten", EditPromptLargeAsync), TagSuggestRow()), BuildSegmentSection());
-        Put(1, Plain("Modell", modelTile, Btn("Modell wählen …", PickModelAsync)), Plain("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
+        Put(1, Plain("Modell", modelTile, Btn("Modell wählen …", PickModelAsync), _blocksInfo), Plain("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
         Put(2, new VerticalStackLayout { Spacing = 10, Padding = new Thickness(0, 10, 0, 10), Children = { Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox } });
         Put(3, Section("Generierung",
                     Row("Seitenlänge", _side, _sizeText), Row("Anzahl", countRow), Row("Seed (-1 = zufällig)", _seed, dice),
@@ -546,7 +548,21 @@ public sealed partial class MainPage : ContentPage
         var m = FindModel(S.Model);
         _modelName.Text = string.IsNullOrWhiteSpace(S.Model) ? "(Standardmodell von SwarmUI)" : m != null ? Path.GetFileNameWithoutExtension(m.Name) : S.Model;
         _modelImg.Source = Ui.Web(m?.PreviewUrl);
+        ShowBlocks(m);
         BuildFiguresBox();
+    }
+
+    private void ShowBlocks(SwarmModel? m)
+    {
+        _blocksInfo.IsVisible = false;
+        if (m == null || !AnimaBlocks.IsAnima(m)) return;
+        var client = _client;
+        int b = AnimaBlocks.Of(m, S.ModelBlocks, client == null ? null : client.Detected);
+        _blocksInfo.Text = AnimaBlocks.Info(b, client?.Detected(m) != null || S.ModelBlocks.ContainsKey(m.Id));
+        _blocksInfo.IsVisible = _blocksInfo.Text != "";
+        // noch nicht beim Server abgefragt: im Hintergrund auslesen, dann Anzeige erneuern
+        if (client != null && !client.BlocksQueried(m))
+            _ = client.DetectBlocksAsync(m.Name).ContinueWith(_ => MainThread.BeginInvokeOnMainThread(() => { if (FindModel(S.Model) == m) ShowBlocks(m); }));
     }
 
     private SwarmModel? FindModel(string id) => _models.FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase) || x.Name.Equals(id, StringComparison.OrdinalIgnoreCase)
@@ -628,7 +644,7 @@ public sealed partial class MainPage : ContentPage
     {
         ReadUi();
         if (_running == null) _client?.Dispose();   // laufender Auftrag behält seine Verbindung
-        _client = new SwarmClient(S.Url);
+        _client = new SwarmClient(S.Url) { ModelBlocks = S.ModelBlocks };
         _server.Text = "Verbinde …";
         SetServerState(1);
         try
@@ -1223,7 +1239,11 @@ public sealed partial class MainPage : ContentPage
         foreach (var it in pending) it.Caption = "Warte auf SwarmUI …";
         _progress.Progress = 0;
         string Queued() => _queue.Count > 0 ? $" · {_queue.Count} in der Warteschlange" : "";
-        _status.Text = "Generiere: " + what + Queued();
+        // Anima 2.9B/3.8B: LoRAs/ControlNets durch die umgebauten Kopien ersetzen; fehlende Kopien melden
+        await client.DetectBlocksAsync(p["model"]?.ToString());
+        var blockNotes = client.AdaptBlocks(p);
+        string blockNote = blockNotes.Count > 0 ? "  ⚠ " + string.Join(" ", blockNotes) : "";
+        _status.Text = "Generiere: " + what + blockNote + Queued();
         var sw = Stopwatch.StartNew();
         var progress = new Progress<SwarmProgress>(pr =>
         {
@@ -1257,7 +1277,7 @@ public sealed partial class MainPage : ContentPage
             foreach (var left in pending.Where(x => !x.Done)) _results.Remove(left);
             SaveIndex();
             try { job.Done?.Invoke(pending.Where(x => x.Done).ToList()); } catch { }
-            _status.Text = $"Fertig: {res.Count} Bild(er) in {sw.Elapsed.TotalSeconds:F0} s – auch in der SwarmUI-Historie." + Queued();
+            _status.Text = $"Fertig: {res.Count} Bild(er) in {sw.Elapsed.TotalSeconds:F0} s – auch in der SwarmUI-Historie." + blockNote + Queued();
         }
         catch (Exception) when (cts.IsCancellationRequested)
         {

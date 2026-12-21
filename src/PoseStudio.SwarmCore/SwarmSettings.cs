@@ -41,6 +41,9 @@ public sealed class SwarmSettings
     /// danach gilt AutoTrigger = an, d. h. neu hinzugefügte LoRAs bekommen ihre Trigger-Wörter, bis man den Haken abwählt.</summary>
     /// <summary>Gewählte Trigger-Wörter je LoRA-Name (gilt überall, nicht Teil eines Profils).</summary>
     public Dictionary<string, LoraTagChoice> LoraTagChoices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Blockzahl je Anima-Modell (Modell-Id → 28/40/52) als Notbehelf, nur in settings.json; normal liest Pose Studio sie beim Server aus, sonst Schätzung aus dem Dateinamen
+    /// (<see cref="AnimaBlocks.Guess"/>). Global, gehört nicht zum Profil.</summary>
+    public Dictionary<string, int> ModelBlocks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Auswahl für eine LoRA (Groß-/Kleinschreibung egal); create = anlegen, wenn noch keine da ist.</summary>
     public LoraTagChoice? TagChoice(string lora, bool create = false)
@@ -314,6 +317,7 @@ public sealed class SwarmSettings
         c.CharacterTags = new(CharacterTags);
         c.FigurePrompts = FigurePrompts.Select(f => f.Clone()).ToList();
         c.LoraTagChoices = new(StringComparer.OrdinalIgnoreCase);   // gehört nicht zum Profil
+        c.ModelBlocks = new(StringComparer.OrdinalIgnoreCase);
         c.VaeByFamily = new(VaeByFamily);
         c.ControlModelByFamily = new(ControlModelByFamily);
         c.ImageControlModelByFamily = new(ImageControlModelByFamily);
@@ -323,10 +327,10 @@ public sealed class SwarmSettings
     /// <summary>Profil anwenden (Server-Adresse und Profilliste bleiben).</summary>
     public void ApplyProfile(SwarmSettings p)
     {
-        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest; var initFrom = InitFromFile; var initFile = InitFile; var keepDays = ClearKeepDays; var keepStar = ClearKeepStarred; var video = Video;
+        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest; var initFrom = InitFromFile; var initFile = InitFile; var keepDays = ClearKeepDays; var keepStar = ClearKeepStarred; var video = Video; var blocks = ModelBlocks;
         foreach (var prop in typeof(SwarmSettings).GetProperties().Where(x => x.CanWrite))
             prop.SetValue(this, prop.GetValue(p.CloneProfile()));
-        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest; InitFromFile = initFrom; InitFile = initFile; ClearKeepDays = keepDays; ClearKeepStarred = keepStar; Video = video;
+        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest; InitFromFile = initFrom; InitFile = initFile; ClearKeepDays = keepDays; ClearKeepStarred = keepStar; Video = video; ModelBlocks = blocks;
         TakeSegmentsFromPrompt();
     }
 
@@ -345,7 +349,7 @@ public sealed class SwarmSettings
     /// <summary>Nur Prompt und Negativ-Prompt aus einem Historienbild übernehmen, alles andere bleibt.</summary>
     public void ImportPromptsFrom(JsonObject p, string? originalPrompt)
     {
-        Prompt = originalPrompt ?? p["prompt"]?.ToString() ?? Prompt;
+        Prompt = AnimaBlocks.StripCopies(originalPrompt ?? p["prompt"]?.ToString() ?? Prompt);
         Negative = p["negativeprompt"]?.ToString() ?? "";
         TakeSegmentsFromPrompt();
         TakeHeadFromPrompt();
@@ -355,8 +359,9 @@ public sealed class SwarmSettings
     {
         string? S(string k) => p[k]?.ToString();
         double? D(string k) => double.TryParse(S(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
-        Prompt = originalPrompt ?? S("prompt") ?? Prompt;
-        Negative = S("negativeprompt") ?? "";
+        // umgebaute Anima-Kopien (<name>-2.9B/-3.8B) als Original übernehmen – beim Senden wählt Pose Studio passend zum Modell
+        Prompt = AnimaBlocks.StripCopies(originalPrompt ?? S("prompt") ?? Prompt);
+        Negative = AnimaBlocks.StripCopies(S("negativeprompt") ?? "");
         TakeSegmentsFromPrompt();
         TakeHeadFromPrompt();
         Model = S("model") ?? Model;
@@ -377,7 +382,7 @@ public sealed class SwarmSettings
                 if (c != "" && c != "0" && c != "-1") continue;
                 Loras.Add(new SwarmLora
                 {
-                    Name = la[i]?.ToString() ?? "",
+                    Name = AnimaBlocks.BaseName(la[i]?.ToString() ?? ""),
                     Weight = wa != null && i < wa.Count && double.TryParse(wa[i]?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ? w : 1
                 });
             }
