@@ -15,7 +15,8 @@ deshalb nicht. Die Kopien sind genauso groß wie die Originale und heißen so:
 - `<name>-2.9B.safetensors` für Modelle mit 40 Blöcken
 - `<name>-3.8B.safetensors` für Modelle mit 52 Blöcken
 
-Ein vorhandenes Vorschaubild `<name>.preview.*` wird mitkopiert. Die Originale bleiben unverändert.
+Nebendateien wie `<name>.preview.jpeg` und `<name>.cm-info.json` werden mitkopiert. Der Titel in den Metadaten bekommt den
+Zusatz „(2.9B)“ bzw. „(3.8B)“, damit die Kopie in SwarmUI vom Original zu unterscheiden ist. Die Originale bleiben unverändert.
 
 ## Verwendung (direkt auf dem SwarmUI-Server)
 
@@ -41,7 +42,7 @@ Skript mit `powershell -ExecutionPolicy Bypass -File .\Convert-AnimaBlocks.ps1 �
 Weitere Schalter:
 
 - `-Recurse` durchsucht auch Unterordner.
-- `-Force` überschreibt vorhandene Kopien.
+- `-Force` überschreibt vorhandene Kopien, zum Beispiel nach einer neuen Skriptversion.
 
 Das Skript bearbeitet nur Dateien mit genau 28 Anima-Blöcken. Illustrious-/SDXL-LoRAs, bereits umgebaute Kopien und
 Checkpoints überspringt es.

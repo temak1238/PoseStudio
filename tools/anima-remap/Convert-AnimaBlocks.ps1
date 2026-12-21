@@ -9,7 +9,8 @@
 
     Das Skript schreibt nur den Kopfteil der safetensors-Datei neu (Blocknummern umbenannt), die Gewichte werden unverändert kopiert.
     Die Kopie liegt neben dem Original als "<name>-2.9B.safetensors" bzw. "<name>-3.8B.safetensors"; ein Vorschaubild
-    (<name>.preview.*) wird mitkopiert. Originale werden nie verändert.
+    und die Infodatei (<name>.cm-info.json) werden mitkopiert, der Titel bekommt den Zusatz "(2.9B)" bzw. "(3.8B)".
+    Originale werden nie verändert.
 
     Zuordnung der 28 Original-Blöcke (aus ComfyUI-Anima52-LoRAPatch, anima52_maps.py):
       40 Blöcke: 0,1,3,4,6,7,9,10,12,13,15,16,18,19,20,22,23,25,26,28,29,31,32,34,35,37,38,39
@@ -101,7 +102,7 @@ function Get-Kind([string]$Json) {
     return 'Modell'
 }
 
-function Convert-Header([string]$Json, [int[]]$Map, [string]$Fam) {
+function Convert-Header([string]$Json, [int[]]$Map, [string]$Fam, [string]$Title) {
     $script:moved = 0
     $out = $KeyRegex.Replace($Json, {
         param($m)
@@ -118,6 +119,17 @@ function Convert-Header([string]$Json, [int[]]$Map, [string]$Fam) {
     $out = [regex]::Replace($out, ',?"(?:modelspec\.hash_sha256|sshs_model_hash)":"[^"]*"', '')
     $out = $out -replace '\{,', '{'
     $note = '"posestudio.remap":"28->' + $BlockCount[$Fam] + ' Bloecke (' + $Fam + ')"'
+    # Titel mit Größe kennzeichnen, damit die Kopie in SwarmUI vom Original unterscheidbar ist
+    $suffix = ' (' + $Fam + ')'
+    $titleRegex = [regex]'"modelspec\.title":"((?:[^"\\]|\\.)*)"'
+    $tm = $titleRegex.Match($out)
+    if ($tm.Success) {
+        if (-not $tm.Groups[1].Value.EndsWith($suffix)) {
+            $out = $out.Substring(0, $tm.Groups[1].Index + $tm.Groups[1].Length) + $suffix + $out.Substring($tm.Groups[1].Index + $tm.Groups[1].Length)
+        }
+    } else {
+        $note += ',"modelspec.title":"' + ($Title.Replace('\', '\\').Replace('"', '\"')) + $suffix + '"'
+    }
     if ($out -match '"__metadata__":\{') { $out = ([regex]'"__metadata__":\{').Replace($out, ('"__metadata__":{' + $note + ','), 1) -replace ',\}', '}' }
     else { $out = '{"__metadata__":{' + $note + '},' + $out.Substring(1) }
     return $out
@@ -173,13 +185,15 @@ foreach ($f in $files) {
         $dst = Join-Path $f.DirectoryName ($f.BaseName + '-' + $fam + '.safetensors')
         if ((Test-Path -LiteralPath $dst) -and -not $Force) { Write-Host "vorhanden: $([IO.Path]::GetFileName($dst))" -ForegroundColor DarkGray; continue }
         if (-not $PSCmdlet.ShouldProcess($dst, "$kind für $($BlockCount[$fam]) Blöcke anlegen")) { $made++; $bytes += $f.Length; continue }
-        $json = Convert-Header $h.Json $Maps[$fam] $fam
+        $json = Convert-Header $h.Json $Maps[$fam] $fam $f.BaseName
         Write-Converted $f.FullName $dst $json $h.DataStart
         # Kontrolle: neue Datei lesen, höchste Blocknummer muss passen
         $chk = Get-MaxBlock (Read-Header $dst).Json
         if ($chk -ne $Maps[$fam][-1]) { Remove-Item -LiteralPath $dst -Force; throw "Kontrolle fehlgeschlagen für $dst (höchster Block $chk)" }
-        foreach ($pv in Get-ChildItem -LiteralPath $f.DirectoryName -Filter ($f.BaseName + '.preview.*') -File) {
-            Copy-Item -LiteralPath $pv.FullName -Destination (Join-Path $f.DirectoryName ($f.BaseName + '-' + $fam + $pv.Name.Substring($f.BaseName.Length))) -Force
+        # Nebendateien (<name>.preview.jpeg, <name>.cm-info.json, …) mitkopieren
+        foreach ($side in Get-ChildItem -LiteralPath $f.DirectoryName -Filter ($f.BaseName + '.*') -File) {
+            if ($side.Extension -in '.safetensors', '.tmp' -or -not $side.Name.StartsWith($f.BaseName + '.')) { continue }
+            Copy-Item -LiteralPath $side.FullName -Destination (Join-Path $f.DirectoryName ($f.BaseName + '-' + $fam + $side.Name.Substring($f.BaseName.Length))) -Force
         }
         Write-Host ("angelegt: {0}  ({1}, {2} Schlüssel umbenannt)" -f [IO.Path]::GetFileName($dst), $kind, $script:moved) -ForegroundColor Green
         $made++; $bytes += $f.Length
