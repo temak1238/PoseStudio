@@ -28,7 +28,8 @@
     Unterordner mit durchsuchen.
 
 .PARAMETER Force
-    Vorhandene Kopien überschreiben (sonst übersprungen).
+    Vorhandene Kopien immer neu schreiben. Ohne -Force werden aktuelle Kopien übersprungen und Kopien einer älteren
+    Skriptversion (ohne Größenzusatz im Titel) erneuert.
 
 .PARAMETER Info
     Nichts schreiben, nur Blockzahl und Status je Datei anzeigen (auch für Checkpoints im Stable-Diffusion-Ordner).
@@ -97,9 +98,21 @@ function Get-MaxBlock([string]$Json) {
 }
 
 function Get-Kind([string]$Json) {
-    if ($Json.Contains('"lllite_dit_blocks_')) { return 'ControlNet (LLLite)' }
-    if ($Json -match '"(?:lora_unet_|lycoris_)|\.lora_(?:down|up|A|B)\.|\.alpha"') { return 'LoRA' }
+    # nur die Namen der Gewichte prüfen, nicht die Metadaten (Beschreibungen erwähnen oft „lora“)
+    $lora = $false
+    foreach ($m in $KeyRegex.Matches($Json)) {
+        $key = $m.Groups[1].Value
+        if ($key.StartsWith('lllite_dit_blocks_')) { return 'ControlNet (LLLite)' }
+        if (-not $lora -and $key -match '^(?:lora_unet_|lycoris_)|\.(?:lora_(?:down|up|A|B)|hada_w\d|lokr_w\d|oft_\w+)(?:\.|$)') { $lora = $true }
+    }
+    if ($lora) { return 'LoRA' }
     return 'Modell'
+}
+
+# Ist die vorhandene Kopie mit der aktuellen Skriptversion entstanden (Titel mit Größenzusatz)?
+function Test-Current([string]$Dst, [string]$Fam) {
+    try { $j = (Read-Header $Dst).Json } catch { return $false }
+    return $j.Contains('"posestudio.remap"') -and $j -match ('"modelspec\.title":"(?:[^"\\]|\\.)*\(' + [regex]::Escape($Fam) + '\)"')
 }
 
 function Convert-Header([string]$Json, [int[]]$Map, [string]$Fam, [string]$Title) {
@@ -154,8 +167,13 @@ function Write-Converted([string]$Src, [string]$Dst, [string]$Json, [long]$DataS
             [void]$in.Seek($DataStart, 'Begin'); $in.CopyTo($out, 4MB)
         } finally { $out.Dispose() }
     } finally { $in.Dispose() }
-    if (Test-Path -LiteralPath $Dst) { Remove-Item -LiteralPath $Dst -Force }
-    Move-Item -LiteralPath $tmp -Destination $Dst
+    try {
+        if (Test-Path -LiteralPath $Dst) { Remove-Item -LiteralPath $Dst -Force }
+        Move-Item -LiteralPath $tmp -Destination $Dst
+    } catch {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        throw "gesperrt (von SwarmUI/ComfyUI geladen?) – später erneut ausführen: $($_.Exception.Message)"
+    }
 }
 
 # Dateien einsammeln
@@ -168,7 +186,7 @@ $files = foreach ($p in $Path) {
 $files = @($files | Where-Object { $_.Name -notmatch '-(2\.9B|3\.8B)\.safetensors$' } | Sort-Object FullName -Unique)
 $fams = if ($Target -eq 'Beide') { @('2.9B', '3.8B') } else { @($Target) }
 
-$made = 0; $skipped = 0; $bytes = 0L
+$made = 0; $skipped = 0; $failed = 0; $bytes = 0L
 foreach ($f in $files) {
     try { $h = Read-Header $f.FullName } catch { Write-Warning "$($f.Name): $($_.Exception.Message)"; continue }
     $max = Get-MaxBlock $h.Json
@@ -183,10 +201,13 @@ foreach ($f in $files) {
     }
     foreach ($fam in $fams) {
         $dst = Join-Path $f.DirectoryName ($f.BaseName + '-' + $fam + '.safetensors')
-        if ((Test-Path -LiteralPath $dst) -and -not $Force) { Write-Host "vorhanden: $([IO.Path]::GetFileName($dst))" -ForegroundColor DarkGray; continue }
-        if (-not $PSCmdlet.ShouldProcess($dst, "$kind für $($BlockCount[$fam]) Blöcke anlegen")) { $made++; $bytes += $f.Length; continue }
+        $exists = Test-Path -LiteralPath $dst
+        if ($exists -and -not $Force -and (Test-Current $dst $fam)) { Write-Host "vorhanden: $([IO.Path]::GetFileName($dst))" -ForegroundColor DarkGray; continue }
+        $action = if ($exists) { 'erneuern' } else { 'anlegen' }
+        if (-not $PSCmdlet.ShouldProcess($dst, "$kind für $($BlockCount[$fam]) Blöcke $action")) { $made++; $bytes += $f.Length; continue }
         $json = Convert-Header $h.Json $Maps[$fam] $fam $f.BaseName
-        Write-Converted $f.FullName $dst $json $h.DataStart
+        try { Write-Converted $f.FullName $dst $json $h.DataStart }
+        catch { Write-Warning "$([IO.Path]::GetFileName($dst)): $($_.Exception.Message)"; $failed++; continue }
         # Kontrolle: neue Datei lesen, höchste Blocknummer muss passen
         $chk = Get-MaxBlock (Read-Header $dst).Json
         if ($chk -ne $Maps[$fam][-1]) { Remove-Item -LiteralPath $dst -Force; throw "Kontrolle fehlgeschlagen für $dst (höchster Block $chk)" }
@@ -195,12 +216,13 @@ foreach ($f in $files) {
             if ($side.Extension -in '.safetensors', '.tmp' -or -not $side.Name.StartsWith($f.BaseName + '.')) { continue }
             Copy-Item -LiteralPath $side.FullName -Destination (Join-Path $f.DirectoryName ($f.BaseName + '-' + $fam + $side.Name.Substring($f.BaseName.Length))) -Force
         }
-        Write-Host ("angelegt: {0}  ({1}, {2} Schlüssel umbenannt)" -f [IO.Path]::GetFileName($dst), $kind, $script:moved) -ForegroundColor Green
+        Write-Host ("{0}: {1}  ({2}, {3} Schlüssel umbenannt)" -f $(if ($exists) { 'erneuert' } else { 'angelegt' }), [IO.Path]::GetFileName($dst), $kind, $script:moved) -ForegroundColor Green
         $made++; $bytes += $f.Length
     }
 }
 if (-not $Info) {
     $verb = if ($WhatIfPreference) { 'würden entstehen' } else { 'angelegt' }
     Write-Host ("{0} Kopien {1} ({2:N1} GiB), {3} Dateien übersprungen (kein 28-Block-ControlNet/LoRA)." -f $made, $verb, ($bytes / 1GB), $skipped)
+    if ($failed -gt 0) { Write-Warning "$failed Kopien nicht geschrieben (siehe oben) – Skript später erneut starten, fertige Kopien werden übersprungen." }
     if ($made -gt 0 -and -not $WhatIfPreference) { Write-Host 'In SwarmUI die Modellliste aktualisieren (Refresh).' }
 }
