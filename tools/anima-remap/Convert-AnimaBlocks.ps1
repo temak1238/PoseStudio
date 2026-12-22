@@ -188,6 +188,17 @@ $fams = if ($Target -eq 'Beide') { @('2.9B', '3.8B') } else { @($Target) }
 
 $made = 0; $skipped = 0; $failed = 0; $bytes = 0L
 foreach ($f in $files) {
+    # Schnellweg: alle Kopien schon da und aktuell → Original gar nicht erst lesen
+    if (-not $Info -and -not $Force) {
+        $todo = @($fams | Where-Object {
+            $d = Join-Path $f.DirectoryName ($f.BaseName + '-' + $_ + '.safetensors')
+            -not ((Test-Path -LiteralPath $d) -and (Test-Current $d $_))
+        })
+        if ($todo.Count -eq 0) {
+            foreach ($fam in $fams) { Write-Host "vorhanden: $($f.BaseName)-$fam.safetensors" -ForegroundColor DarkGray }
+            continue
+        }
+    }
     try { $h = Read-Header $f.FullName } catch { Write-Warning "$($f.Name): $($_.Exception.Message)"; continue }
     $max = Get-MaxBlock $h.Json
     $kind = Get-Kind $h.Json
