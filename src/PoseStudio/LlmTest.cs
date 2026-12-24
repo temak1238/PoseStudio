@@ -43,6 +43,16 @@ internal static class LlmTest
             Check("Unbekannte entfernen", PromptAssist.Without("a, sparkly moon thing, b, sparkly moon thing", res.Unknown), "a, b");
             Check("Antwort ohne JSON", PromptAssist.Finish(new(AssistMode.TagsToText, "1girl"), PromptAssist.Mask("1girl"), "<think>{hm}</think>A girl.", db).Prompt, "A girl.");
             Check("Tags als Liste", PromptAssist.Finish(new(AssistMode.TextToTags, "a girl"), PromptAssist.Mask("a girl"), """{"tags":["1girl","solo"]}""", db).Prompt, "1girl, solo");
+            // --- Zurück/Vor
+            var h = new TextHistory("a"); var t0 = new DateTime(2026, 1, 1);
+            foreach (var (txt, ms) in new[] { ("ab", 0), ("abc", 300), ("abcd", 600), ("abcd, red dress", 700), ("abcd, red dress,", 5000) }) h.Changed(txt, t0.AddMilliseconds(ms));
+            Check("Zurück: Tippen = ein Schritt", string.Join("|", h.Undo("abcd, red dress,"), h.Undo("abcd, red dress"), h.Undo("abcd"), h.Undo("a") ?? "-"), "abcd, red dress|abcd|a|-");
+            Check("Vor", h.Redo() + "|" + h.Redo(), "abcd|abcd, red dress");
+            h.Changed("neu"); Check("Nach Änderung kein Vor mehr", h.CanRedo ? "doch" : "nein", "nein");
+            var h2 = new TextHistory("", true);
+            Check("Vorschlagsfeld anfangs leer", h2.CanUndo("") ? "doch" : "nein", "nein");
+            h2.Changed("eins"); h2.Changed(""); Check("Geleerter Vorschlag kommt zurück", h2.Undo("") + "|" + h2.CanUndo("eins"), "eins|False");
+            Check("Cursor hinter der Änderung", TextHistory.CaretAfter("a, b", "a, x, b").ToString(), "4");
             // --- Deutsch/Englisch gemischt
             var mix = new AssistRequest(AssistMode.Translate, "1girl, rotes Kleid, (blaue Augen:1.3), (smile:1.2), lange Haare, grüner Hut, she stands im Regen", "", "anima");
             var mm = PromptAssist.Mask(mix.Prompt);
@@ -140,6 +150,11 @@ internal static class LlmTest
             Check("Bild in der Anfrage", sent[1]!["image_url"]!["url"]!.ToString() == "data:image/jpeg;base64," + Convert.ToBase64String(jpg) ? "ja" : "nein", "ja");
             await Task.Delay(300);
             MainWindow.SaveWindowShot(w, Path.Combine(dir, "bild-zu-prompt.png"));
+            reply = """{"choices":[{"message":{"content":"{\"tags\":\"1boy, hat\",\"text\":\"\",\"notes\":\"\"}"}}]}""";
+            await w.TestImageAsync(jpg); w.TestBack();
+            Check("Vorheriger Vorschlag mit seinen Hinweisen", w.TestNew + " | " + w.TestChanges, "1girl, red dress, night, blorptag | ⚠ Keine Danbooru-Tags: blorptag");
+            w.TestForward(); Check("Nächster Vorschlag", w.TestNew + " | " + w.TestChanges, "1boy, hat | ");
+            w.TestBack();
             w.TestAppend();
             Check("Angehängt", cur, "1girl, red dress, night, blorptag");
             w.Close();

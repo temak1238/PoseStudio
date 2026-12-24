@@ -16,6 +16,7 @@ public sealed class PromptAssistPage : ContentPage
     private ImageParts _parts;
     private CancellationTokenSource? _cts;
     private AssistResult? _result;
+    private readonly Dictionary<string, AssistResult> _byText = new();   // Hinweise zu jedem Vorschlag (Zurück/Vor)
     private bool _filling;
     private static string? s_previous;   // vor der letzten Übernahme
 
@@ -86,7 +87,13 @@ public sealed class PromptAssistPage : ContentPage
             }), 0, 1);
             left = box;
         }
-        texts.Add(L(_imageMode ? "Bild" : "Bisher"), 0, 0); texts.Add(L("Vorschlag (änderbar)"), 1, 0); texts.Add(left, 0, 1); texts.Add(_new, 1, 1);
+        texts.Add(L(_imageMode ? "Bild" : "Bisher"), 0, 0); 
+        var undo = new UndoBar(_new, new TextHistory("", skipEmpty: true));
+        undo.Moved += t => { _result = _byText.GetValueOrDefault(TextHistory.Norm(t)); ShowChanges(); };
+        var newHead = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
+        var newTitle = L("Vorschlag (änderbar)"); newTitle.VerticalOptions = LayoutOptions.End;
+        newHead.Add(newTitle, 0); newHead.Add(undo, 1);
+        texts.Add(newHead, 1, 0); texts.Add(left, 0, 1); texts.Add(_new, 1, 1);
 
         var keyRow = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) }, ColumnSpacing = 8 };
         keyRow.Add(_key, 0); keyRow.Add(B("Löschen", false, async () => { _key.Text = ""; await LlmKeys.Save(_s.KeyName, null); await ShowKeyStateAsync(); }), 1);
@@ -169,6 +176,7 @@ public sealed class PromptAssistPage : ContentPage
         var l = new List<string>();
         if (_result is { } r)
         {
+            _byText[TextHistory.Norm(_new.Text)] = r;
             if (r.Added.Except(r.Unknown).ToList() is { Count: > 0 } add) l.Add("Neu: " + string.Join(", ", add));
             if (r.Removed.Count > 0) l.Add("Entfallen: " + string.Join(", ", r.Removed));
             if (r.Unknown.Count > 0) l.Add("⚠ Keine Danbooru-Tags: " + string.Join(", ", r.Unknown));

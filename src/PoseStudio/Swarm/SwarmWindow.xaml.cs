@@ -217,6 +217,7 @@ public partial class SwarmWindow : Window
         _s.TakeSegmentsFromPrompt();   // alte Prompts mit <segment:…> in Refiner-Zeilen umwandeln
         ShowSettings(); Perf("Fenster: Einstellungen gezeigt");
         RefreshProfiles();
+        PromptUndoHost.Content = _promptUndo = new UndoButtons(PromptBox);
         HookSegmentAutosave();
         Loaded += async (_, _) => await ConnectAsync();
         // erst nach ShowSettings anhängen (sonst feuert der Handler beim Füllen)

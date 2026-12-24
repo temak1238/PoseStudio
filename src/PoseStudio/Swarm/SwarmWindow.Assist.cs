@@ -6,6 +6,7 @@ namespace PoseStudio.Swarm;
 public partial class SwarmWindow
 {
     private PromptAssistWindow? _assist;
+    private UndoButtons _promptUndo = null!;   // Zurück/Vor am Prompt
 
     private void Assist_Click(object sender, RoutedEventArgs e) => OpenAssist().OpenText();
     private void AssistImage_Click(object sender, RoutedEventArgs e) => OpenAssist().OpenImage(null);
@@ -31,12 +32,11 @@ public partial class SwarmWindow
         return new(mode, _s.Prompt, instruction, family, _s.Character, _s.Style, _s.UseInitImage || _s.UseControlNet, _s.MainTriggerTags());
     }
 
-    /// <summary>Prompt ersetzen, sodass Strg+Z ihn zurückholt.</summary>
+    /// <summary>Prompt ersetzen (zurück geht es über die Knöpfe am Prompt oder Strg+Z).</summary>
     private void SetPrompt(string text)
     {
-        PromptBox.SelectAll();
-        PromptBox.SelectedText = text;
-        PromptBox.Select(text.Length, 0);
+        PromptBox.Text = text;
+        PromptBox.CaretIndex = text.Length;
         _promptSuggest?.Hide();
         _s.Prompt = PromptBox.Text;
     }
@@ -55,8 +55,11 @@ public partial class SwarmWindow
         var r = AssistRequestOf(AssistMode.Improve, "x");
         SetPrompt("1girl, night");
         string after = PromptBox.Text;
-        PromptBox.Undo();
+        _promptUndo.Undo();
+        string back = PromptBox.Text;
+        _promptUndo.Redo();
+        MainWindow.SaveWindowShot(this, png.Replace(".png", "-knoepfe.png"));
         _assist.Close();
-        return $"Familie „{r.Family}“, Pose aus Szene {r.PoseFromScene}, Trigger {r.Triggers?.Count}; {r.Prompt} → {after} → Rückgängig: {PromptBox.Text}";
+        return $"Familie „{r.Family}“, Pose aus Szene {r.PoseFromScene}, Trigger {r.Triggers?.Count}; {r.Prompt} → {after} → Zurück: {back} → Vor: {PromptBox.Text}";
     }
 }

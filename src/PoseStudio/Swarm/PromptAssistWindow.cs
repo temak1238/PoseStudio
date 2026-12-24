@@ -52,6 +52,8 @@ public sealed class PromptAssistWindow : Window
     private readonly Action<string> _apply;
     private CancellationTokenSource? _cts;
     private AssistResult? _result;
+    private readonly UndoButtons _history;                              // Zurück/Vor durch die Vorschläge
+    private readonly Dictionary<string, AssistResult> _byText = new();  // Hinweise (neu/entfallen/unbekannt) zu jedem Vorschlag
     private byte[]? _jpeg;
     private readonly RadioButton _tabText = new() { Content = "Prompt verbessern", IsChecked = true, Margin = new Thickness(0, 0, 16, 0) };
     private readonly RadioButton _tabImage = new() { Content = "Bild → Prompt" };
@@ -112,7 +114,13 @@ public sealed class PromptAssistWindow : Window
         texts.RowDefinitions.Add(new() { Height = GridLength.Auto }); texts.RowDefinitions.Add(new());
         void Cell(UIElement e, int c, int r) { Grid.SetColumn(e, c); Grid.SetRow(e, r); texts.Children.Add(e); }
         Cell(_leftTitle, 0, 0);
-        Cell(new TextBlock { Text = "Vorschlag (änderbar)", Margin = new Thickness(0, 0, 0, 3) }, 2, 0);
+        _history = new UndoButtons(_new, skipEmpty: true) { Margin = new Thickness(0, 0, 0, 3) };
+        _history.Moved += t => { _result = _byText.GetValueOrDefault(TextHistory.Norm(t)); ShowChanges(); };
+        var newHead = new DockPanel();
+        AddTo(newHead, _history, Dock.Right);
+        newHead.Children.Add(new TextBlock { Text = "Vorschlag (änderbar)", VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 3) });
+        _leftTitle.VerticalAlignment = VerticalAlignment.Bottom;
+        Cell(newHead, 2, 0);
         Cell(_old, 0, 1); Cell(BuildImagePane(), 0, 1); Cell(_new, 2, 1);
 
         _setup.Content = BuildSetup();
@@ -285,6 +293,7 @@ public sealed class PromptAssistWindow : Window
         var l = new List<string>();
         if (_result is { } r)
         {
+            _byText[TextHistory.Norm(_new.Text)] = r;
             if (r.Added.Except(r.Unknown).ToList() is { Count: > 0 } add) l.Add("Neu: " + string.Join(", ", add));
             if (r.Removed.Count > 0) l.Add("Entfallen: " + string.Join(", ", r.Removed));
             if (r.Unknown.Count > 0) l.Add("⚠ Keine Danbooru-Tags: " + string.Join(", ", r.Unknown));
@@ -393,6 +402,10 @@ public sealed class PromptAssistWindow : Window
         await RunAsync();
         return _status.Text + " | " + _new.Text.Replace("\n", "⏎");
     }
+    internal void TestBack() => _history.Undo();
+    internal void TestForward() => _history.Redo();
+    internal string TestChanges => _changes.Text;
+    internal string TestNew => _new.Text;
     internal void TestAppend() => _append.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     internal void TestTake() => _take.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     internal void TestUndo() => _undo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));

@@ -143,6 +143,7 @@
                                         ToolTip="Prompt mit einem Sprachmodell (OpenAI oder eigener Server) ergänzen, umwandeln oder aufräumen. Übernommen wird erst nach deiner Prüfung." />
                                 <Button DockPanel.Dock="Right" Content="Bild → Prompt …" FontSize="11" Padding="8,0" Margin="6,0,0,0" Click="AssistImage_Click"
                                         ToolTip="Ein Bild vom Sprachmodell als Prompt beschreiben lassen (Datei, Zwischenablage oder Ergebnis)" />
+                                <ContentControl x:Name="PromptUndoHost" DockPanel.Dock="Right" Focusable="False" />
                                 <TextBlock Text="Prompt" ToolTip="Szene, Pose, Kleidung …" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
                             <TextBox x:Name="PromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="110" VerticalScrollBarVisibility="Auto" />

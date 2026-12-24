@@ -120,6 +120,7 @@ public sealed partial class MainPage : ContentPage
         page.Add(_root, 0, 0); page.Add(_suggest, 0, 1);
         Content = page;
         ShowSettings();
+        _promptUndo.Reset();
         RefreshProfiles();
         LoadResults();
         ShowResultFolder();
@@ -155,6 +156,17 @@ public sealed partial class MainPage : ContentPage
 
     /// <summary>Fehler aus Knopf-Aktionen in die Statuszeile (statt sie still zu verschlucken).</summary>
     private static Action<string>? s_report;
+
+    private UndoBar _promptUndo = null!;   // Zurück/Vor am Prompt
+
+    private Grid PromptHead()
+    {
+        _promptUndo = new UndoBar(_prompt);
+        var g = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } };
+        g.Add(new Label { Text = "Prompt", TextColor = Ui.Muted, FontSize = 13, VerticalOptions = LayoutOptions.End }, 0);
+        g.Add(_promptUndo, 1);
+        return g;
+    }
 
     private View BuildSettings()
     {
@@ -236,7 +248,7 @@ public sealed partial class MainPage : ContentPage
                     Row("Charakter", _character, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, false)), Btn("✕", () => { S.Character = ""; S.CharacterTrigger = ""; S.CharacterTags = new(); _character.Text = ""; ShowCharacterChips(); return Task.CompletedTask; }))),
                     _charChips,
                     Row("Stil / Künstler", _style, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, true)), Btn("✕", () => { _style.Text = ""; return Task.CompletedTask; }))),
-                    _prompt, _figuresBox, _negative, Cols(Btn("✨ Verbessern …", () => AssistAsync()), Btn("Bild → Prompt …", ImageToPromptAsync)), Cols(Btn("⤢ Groß bearbeiten", EditPromptLargeAsync)), TagSuggestRow()), BuildSegmentSection());
+                    PromptHead(), _prompt, _figuresBox, _negative, Cols(Btn("✨ Verbessern …", () => AssistAsync()), Btn("Bild → Prompt …", ImageToPromptAsync)), Cols(Btn("⤢ Groß bearbeiten", EditPromptLargeAsync)), TagSuggestRow()), BuildSegmentSection());
         Put(1, Plain("Modell", modelTile, Btn("Modell wählen …", PickModelAsync), _blocksInfo), Plain("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
         Put(2, new VerticalStackLayout { Spacing = 10, Padding = new Thickness(0, 10, 0, 10), Children = { Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox } });
         Put(3, Section("Generierung",
@@ -622,7 +634,7 @@ public sealed partial class MainPage : ContentPage
 
     private async Task EditPromptLargeAsync()
     {
-        if (await PromptEditorPage.ShowAsync(Navigation, _prompt.Text ?? "", _negative.Text ?? "", () => S.TagSuggest) is { } r)
+        if (await PromptEditorPage.ShowAsync(Navigation, _prompt.Text ?? "", _negative.Text ?? "", () => S.TagSuggest, _promptUndo.History.Clone()) is { } r)
         {
             _prompt.Text = r.Prompt; _negative.Text = r.Negative;
             ReadUi(); _t.Save();
