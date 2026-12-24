@@ -719,6 +719,14 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 3 && e.Args[0] == "--inpaint-res-test")
+        {
+            // --inpaint-res-test <bild> <ordner> [swarm-url] [modell]: Auswahl „Auflösung“ im Bearbeiter; mit Adresse ein echter 2×-Lauf
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () => { await InpaintResolutionTest.RunAsync(e.Args[1], e.Args[2], e.Args.Length > 3 ? e.Args[3] : null, e.Args.Length > 4 ? e.Args[4] : null); Environment.Exit(0); });
+            return;
+        }
+
         if (e.Args.Length >= 3 && e.Args[0] == "--inpaint-test")
         {
             // --inpaint-test <bild> <ausgabe.txt> [swarm-url] [modell]: Inpaint-Fenster bedienen (Maske, Rahmen, Parameter, Rückgängig);

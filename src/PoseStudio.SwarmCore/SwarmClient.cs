@@ -252,12 +252,96 @@ public sealed class SwarmClient : IDisposable
         return await _http.GetByteArrayAsync(urlOrPath.StartsWith("http") ? urlOrPath : ImageUrl(urlOrPath), ct);
     }
 
+    // ------------------------------------------------------------------ Bild vergrößern
+
+    private List<string>? _upscalers;
+
+    /// <summary>Upscale-Modelle des Servers (Dateinamen wie in ComfyUI).</summary>
+    public async Task<List<string>> ListUpscalersAsync(CancellationToken ct = default)
+    {
+        if (_upscalers != null) return _upscalers;
+        var o = JsonNode.Parse(await _http.GetStringAsync(BaseUrl + "/ComfyBackendDirect/object_info/UpscaleModelLoader", ct));
+        var spec = o?["UpscaleModelLoader"]?["input"]?["required"]?["model_name"] as JsonArray;
+        // neuere ComfyUI: ["COMBO", {options: […]}], ältere: [[…]]
+        var names = spec?.Count > 1 && spec[1]?["options"] is JsonArray a ? a : spec?.Count > 0 ? spec[0] as JsonArray : null;
+        return _upscalers = (names ?? new()).Select(x => x?.ToString() ?? "").Where(x => x != "").ToList();
+    }
+
+    /// <summary>Upscale-Modell: das gewünschte, sonst eines für Anime, sonst das erste; null = keins installiert.</summary>
+    public static string? PickUpscaler(IReadOnlyList<string> names, string? wanted) =>
+        names.FirstOrDefault(n => n.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+        ?? names.FirstOrDefault(n => n.Contains("esrgan", StringComparison.OrdinalIgnoreCase) && n.Contains("anime", StringComparison.OrdinalIgnoreCase))
+        ?? names.FirstOrDefault(n => n.Contains("anime", StringComparison.OrdinalIgnoreCase))
+        ?? names.FirstOrDefault();
+
+    /// <summary>Verlangt der Auftrag ein vergrößertes Init-Bild (<see cref="Inpaint.UpscaleKey"/>), das Bild vorher hochskalieren. Läuft direkt
+    /// über ComfyUI: nur Pixel, ohne VAE und ohne Bildmodell – was nicht markiert ist, bleibt so, wie es ist.</summary>
+    private async Task UpscaleInitAsync(JsonObject body, IProgress<SwarmProgress>? progress, CancellationToken ct)
+    {
+        bool wanted = body.ContainsKey(Inpaint.UpscaleKey);
+        string? model = body[Inpaint.UpscaleModelKey]?.ToString();
+        body.Remove(Inpaint.UpscaleKey); body.Remove(Inpaint.UpscaleModelKey);
+        if (!wanted || body["initimage"]?.ToString() is not { } init) return;
+        progress?.Report(new SwarmProgress(0, 0, null, "Vergrößere das Bild …"));
+        int w = int.Parse(body["width"]!.ToString()), h = int.Parse(body["height"]!.ToString());
+        try { body["initimage"] = "data:image/png;base64," + Convert.ToBase64String(await UpscaleAsync(init[(init.IndexOf(',') + 1)..], w, h, model, ct)); }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { throw new InvalidOperationException("Bild vergrößern fehlgeschlagen: " + ex.Message, ex); }
+    }
+
+    /// <summary>Bild (Base64) auf w×h vergrößern; liefert ein PNG.</summary>
+    public async Task<byte[]> UpscaleAsync(string base64, int w, int h, string? wanted, CancellationToken ct = default)
+    {
+        static JsonObject Node(string type, JsonObject inputs) => new() { ["class_type"] = type, ["inputs"] = inputs };
+        var wf = new JsonObject { ["1"] = Node("SwarmLoadImageB64", new() { ["image_base64"] = base64 }) };
+        string src = "1";
+        if (PickUpscaler(await ListUpscalersAsync(ct), wanted) is { } model)
+        {
+            wf["2"] = Node("UpscaleModelLoader", new() { ["model_name"] = model });
+            wf["3"] = Node("ImageUpscaleWithModel", new() { ["upscale_model"] = new JsonArray("2", 0), ["image"] = new JsonArray("1", 0) });
+            src = "3";
+        }
+        wf["4"] = Node("ImageScale", new() { ["image"] = new JsonArray(src, 0), ["upscale_method"] = "lanczos", ["width"] = w, ["height"] = h, ["crop"] = "disabled" });
+        wf["5"] = Node("PreviewImage", new() { ["images"] = new JsonArray("4", 0) });   // nur temporär, landet nicht in der Historie
+        const string direct = "/ComfyBackendDirect/";
+        using var content = new StringContent(new JsonObject { ["prompt"] = wf, ["client_id"] = "posestudio-" + Guid.NewGuid().ToString("N") }.ToJsonString(), Encoding.UTF8, "application/json");
+        using var resp = await _http.PostAsync(BaseUrl + direct + "prompt", content, ct);
+        string text = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"HTTP {(int)resp.StatusCode} {(text.Length > 300 ? text[..300] : text)}");
+        string id = JsonNode.Parse(text)?["prompt_id"]?.ToString() ?? throw new InvalidOperationException("ComfyUI hat den Auftrag nicht angenommen.");
+        // wartet auch hinter anderen Aufträgen in der ComfyUI-Warteschlange
+        var until = DateTime.UtcNow.AddMinutes(15);
+        while (DateTime.UtcNow < until)
+        {
+            try { await Task.Delay(400, ct); }
+            catch (OperationCanceledException)
+            {
+                // abgebrochen: nicht in der ComfyUI-Warteschlange liegen lassen (läuft es schon, ist es in Sekunden fertig)
+                try
+                {
+                    using var del = new StringContent(new JsonObject { ["delete"] = new JsonArray(id) }.ToJsonString(), Encoding.UTF8, "application/json");
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    using var _ = await _http.PostAsync(BaseUrl + direct + "queue", del, cts.Token);
+                }
+                catch { }
+                throw;
+            }
+            var e = JsonNode.Parse(await _http.GetStringAsync(BaseUrl + direct + "history/" + id, ct))?[id];
+            if (e == null) continue;
+            if (e["status"]?["status_str"]?.ToString() == "error") throw new InvalidOperationException("ComfyUI meldet einen Fehler (Grafikspeicher voll?).");
+            if ((e["outputs"]?["5"]?["images"] as JsonArray)?.FirstOrDefault() is not { } im) continue;
+            string q(string k) => Uri.EscapeDataString(im[k]?.ToString() ?? "");
+            return await _http.GetByteArrayAsync($"{BaseUrl}{direct}view?filename={q("filename")}&subfolder={q("subfolder")}&type={q("type")}", ct);
+        }
+        throw new TimeoutException("keine Antwort von ComfyUI.");
+    }
+
     /// <summary>Bilder generieren (WebSocket mit Fortschritt). Parameter wie in SwarmUI (prompt, model, initimage …).</summary>
     public async Task<List<SwarmResult>> GenerateAsync(JsonObject parameters, IProgress<SwarmProgress>? progress, CancellationToken ct)
     {
         await DetectBlocksAsync(parameters["model"]?.ToString(), ct);
         AdaptBlocks(parameters);   // in place: gespeicherte Parameter zeigen die tatsächlich benutzten Kopien
         var body = (JsonObject)parameters.DeepClone();
+        await UpscaleInitAsync(body, progress, ct);
         body["session_id"] = await SessionAsync(ct);
         var wsUrl = new Uri((BaseUrl.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws") + BaseUrl[BaseUrl.IndexOf(':')..] + "/API/GenerateText2ImageWS");
         using var ws = new ClientWebSocket();

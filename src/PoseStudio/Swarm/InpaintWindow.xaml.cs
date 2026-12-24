@@ -99,6 +99,27 @@ public partial class InpaintWindow : Window
     private string ImageModel => _baseParams["model"]?.ToString() ?? "";
     private string ChosenModel => ModelCombo.SelectedIndex > 0 ? _modelIds[ModelCombo.SelectedIndex] : "";
     private string? ChosenFamilyVae => ChosenModel == "" ? null : _familyVae?.Invoke(ImageModel, ChosenModel);
+    /// <summary>Gewählte Auflösung (Index in <see cref="Inpaint.Resolutions"/>).</summary>
+    private int Resolution
+    {
+        get => Res3.IsChecked == true ? 3 : Res2.IsChecked == true ? 2 : Res1.IsChecked == true ? 1 : 0;
+        set => (value switch { 3 => Res3, 2 => Res2, 1 => Res1, _ => Res0 }).IsChecked = true;
+    }
+
+    /// <summary>Weiter auf einem vergrößerten Ergebnis: Maske und Skizze (auch die Rückgängig-Schritte) mitwachsen lassen.</summary>
+    private void ScaleStrokes(double k)
+    {
+        var strokes = new HashSet<Stroke>(Ink.Strokes.Concat(_history.SelectMany(h => h)), ReferenceEqualityComparer.Instance);
+        var attrs = new HashSet<DrawingAttributes>(ReferenceEqualityComparer.Instance);
+        var m = new Matrix(); m.Scale(k, k);
+        foreach (var s in strokes)
+        {
+            s.Transform(m, false);
+            if (!attrs.Add(s.DrawingAttributes)) continue;   // gemeinsam benutzte Stiftbreite nur einmal ändern
+            s.DrawingAttributes.Width *= k; s.DrawingAttributes.Height *= k;
+        }
+    }
+
     private int Variants => Var4.IsChecked == true ? 4 : Var3.IsChecked == true ? 3 : Var2.IsChecked == true ? 2 : 1;
 
     private void Model_Changed(object sender, SelectionChangedEventArgs e)
@@ -116,7 +137,12 @@ public partial class InpaintWindow : Window
         bmp.UriSource = new Uri(path);
         bmp.EndInit();
         bmp.Freeze();
-        if (_image != null && (bmp.PixelWidth != _image.PixelWidth || bmp.PixelHeight != _image.PixelHeight)) SetExtendMask(null);
+        if (_image != null && (bmp.PixelWidth != _image.PixelWidth || bmp.PixelHeight != _image.PixelHeight))
+        {
+            SetExtendMask(null);
+            double k = bmp.PixelWidth / (double)_image.PixelWidth;
+            if (Math.Abs(bmp.PixelHeight - _image.PixelHeight * k) <= 2) ScaleStrokes(k);   // gleiches Format, nur größer/kleiner
+        }
         _imagePath = path;
         _image = bmp;
         BaseImage.Source = bmp;
@@ -577,7 +603,10 @@ public partial class InpaintWindow : Window
             Extend = _extendKeep != null ? _extendLabel : null,
             NoExtraPeople = NoPeopleCheck.IsChecked == true,
             Pasted = _extendMaskBmp != null ? _pasteLabel : null,
+            Fine = Inpaint.Resolutions[Resolution].Fine,
+            Scale = Inpaint.Resolutions[Resolution].Scale,
         };
+        if (Inpaint.ScaleProblem(_image.PixelWidth, _image.PixelHeight, o.Scale) is { } big) { problem = big; return null; }
         bool sketch = Ink.Strokes.Any(s => s.DrawingAttributes.ContainsPropertyData(ColorStroke));
         string init = sketch ? PngDataUrl(RenderInit()) : FileDataUrl(_imagePath);
         var p = Inpaint.Build(_baseParams, init, PngDataUrl(mask), _image.PixelWidth, _image.PixelHeight, box.Value, o);
@@ -592,7 +621,7 @@ public partial class InpaintWindow : Window
         var job = BuildJob(out var problem);
         if (job is not { } j) { StatusText.Text = problem; return; }
         s_variants = j.O.Count;
-        StatusText.Text = "Eingereiht – Fortschritt im SwarmUI-Fenster.";
+        StatusText.Text = "Eingereiht – Fortschritt im SwarmUI-Fenster." + Inpaint.FineNote(j.P, j.O);
         _enqueue(j.P, j.O.Count, Inpaint.Caption(j.O) + (j.O.Model != "" ? ", Modell " + Path.GetFileName(j.O.Model) : ""), items =>
         {
             foreach (var it in items.Where(i => i.LocalPath != null && i.Image != null)) _strip.Insert(0, new StripItem(it.LocalPath!, it.Image!));
@@ -602,8 +631,14 @@ public partial class InpaintWindow : Window
 
     private void Result_Click(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).Tag is not StripItem s || !File.Exists(s.Path)) return;
-        LoadImage(s.Path);
+        if (((FrameworkElement)sender).Tag is StripItem s && File.Exists(s.Path)) UseResult(s.Path);
+    }
+
+    private void UseResult(string path)
+    {
+        int oldW = _image.PixelWidth;
+        LoadImage(path);
+        if (_image.PixelWidth > oldW && Resolution > 1) Resolution = 1;   // sonst würde das nächste Mal noch einmal vergrößert
         StatusText.Text = "Weiter auf diesem Ergebnis – die Maske ist geblieben (Leeren für eine neue).";
     }
 
@@ -863,6 +898,15 @@ public partial class InpaintWindow : Window
         return true;
     }
 
+    internal int TestResolution { get => Resolution; set => Resolution = value; }
+    internal void TestUse(string path) => UseResult(path);
+    internal void TestStrokeAt(double x0, double y0, double x1, double y1, double size)
+    {
+        int w = _image.PixelWidth, h = _image.PixelHeight;
+        SizeSlider.Value = size; ToolMask.IsChecked = true; SetTool();
+        Ink.Strokes.Add(new Stroke(new StylusPointCollection { new StylusPoint(w * x0, h * y0), new StylusPoint(w * x1, h * y1) }, Ink.DefaultDrawingAttributes.Clone()));
+        Snapshot();
+    }
     internal void TestGo() => Go_Click(this, new RoutedEventArgs());
     internal int TestStripCount() => _strip.Count;
 

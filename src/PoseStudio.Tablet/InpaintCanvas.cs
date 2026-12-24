@@ -106,9 +106,15 @@ public sealed class InpaintCanvas : GraphicsView, IDrawable
         if (!same)
         {
             ClearExtend();
+            // gleiches Format, nur größer/kleiner (vergrößertes Ergebnis): Maske und Skizze mitwachsen lassen
+            float k = ImageWidth > 0 ? bmp.Width / (float)ImageWidth : 0;
+            bool scaled = k > 0 && Math.Abs(bmp.Height - ImageHeight * k) <= 2;
             ImageWidth = bmp.Width; ImageHeight = bmp.Height;
             _work = Math.Min(1f, MaxWork / (float)Math.Max(ImageWidth, ImageHeight));
-            _strokes.Clear(); _redo.Clear();
+            if (scaled)
+                foreach (var list in new[] { _strokes, _redo })
+                    for (int i = 0; i < list.Count; i++) list[i] = list[i] with { Width = list[i].Width * k, Points = list[i].Points.Select(p => (p.X * k, p.Y * k)).ToList() };
+            else { _strokes.Clear(); _redo.Clear(); }
             Replay();
             ResetView();
         }

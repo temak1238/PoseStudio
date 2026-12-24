@@ -155,6 +155,22 @@ public sealed class InpaintPage : ContentPage
             StrokeShape = new RoundRectangle { CornerRadius = 12 }, Content = varGrid });
         ShowVariants();
 
+        // Auflösung: gilt nur für diese Bearbeitung, wird nicht gemerkt
+        var resGrid = new Grid { ColumnSpacing = 3 };
+        for (int i = 0; i < Inpaint.Resolutions.Length; i++)
+        {
+            int n = i;
+            resGrid.ColumnDefinitions.Add(new(GridLength.Star));
+            var b = new Button { Text = Inpaint.Resolutions[n].Label, FontSize = 13, CornerRadius = 9, HeightRequest = 38, Padding = new Thickness(4, 0), BorderWidth = 0 };
+            b.Clicked += (_, _) => { _resolution = n; ShowResolution(); };
+            _resButtons.Add(b);
+            resGrid.Add(b, i);
+        }
+        _resRow = Labeled("Auflösung", new VerticalStackLayout { Spacing = 4, Children = {
+            new Border { BackgroundColor = Ui.PanelLight, StrokeThickness = 0, Padding = 3, StrokeShape = new RoundRectangle { CornerRadius = 12 }, Content = resGrid },
+            new Label { Text = "Fein: große Stellen schärfer, dauert länger · 1,5×/2×: Bild wird vergrößert, neue Details nur in der Markierung", TextColor = Ui.Muted, FontSize = 12 } } });
+        ShowResolution();
+
         // Modell: wie das Bild oder ein anderes (z. B. realistisch für Fotos)
         _modelButton = new Button { BackgroundColor = Ui.PanelLight, TextColor = Ui.Text, CornerRadius = 10, HeightRequest = 42, FontSize = 14, Padding = new Thickness(12, 0),
             LineBreakMode = LineBreakMode.TailTruncation };
@@ -540,9 +556,22 @@ public sealed class InpaintPage : ContentPage
         ApplyLayout(land);
     }
 
+    private int _resolution;
+    private readonly List<Button> _resButtons = new();
+    private readonly View _resRow;
+
+    private void ShowResolution()
+    {
+        for (int i = 0; i < _resButtons.Count; i++)
+        {
+            _resButtons[i].BackgroundColor = i == _resolution ? Ui.AccentSoft : Colors.Transparent;
+            _resButtons[i].TextColor = i == _resolution ? Ui.AccentText : Ui.Text;
+        }
+    }
+
     private void ApplyLayout(bool land)
     {
-        foreach (var v in new View[] { _canvas, _hint, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _variantRow, _modelRow, _moreToggle, _more, _resultsHead, _status, _progress, _extendToggle, _extendBox, _pasteToggle, _pasteBox })
+        foreach (var v in new View[] { _canvas, _hint, _toolRow, _swatches, _sizeRow, _clear, _prompt, _prependRow, _strengthRow, _contextRow, _resRow, _variantRow, _modelRow, _moreToggle, _more, _resultsHead, _status, _progress, _extendToggle, _extendBox, _pasteToggle, _pasteBox })
             Detach(v);
         Detach(_resultsScroll);
         foreach (var v in _more.Children.OfType<View>().Where(v => v == _prependRow || v == _contextRow).ToList()) _more.Remove(v);
@@ -570,7 +599,7 @@ public sealed class InpaintPage : ContentPage
             panel.Add(new BoxView { HeightRequest = 1, Color = Ui.Line });
             panel.Add(_extendToggle); panel.Add(_extendBox); panel.Add(_pasteToggle); panel.Add(_pasteBox);
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
-            panel.Add(_prependRow); panel.Add(_strengthRow); panel.Add(_contextRow); panel.Add(_variantRow); panel.Add(_modelRow);
+            panel.Add(_prependRow); panel.Add(_strengthRow); panel.Add(_contextRow); panel.Add(_resRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
             panel.Add(_progress); panel.Add(_status);
             panel.Add(_resultsHead); panel.Add(_resultsScroll);
@@ -591,7 +620,7 @@ public sealed class InpaintPage : ContentPage
             var panel = new VerticalStackLayout { Spacing = 12, Padding = new Thickness(14, 10) };
             panel.Add(_extendToggle); panel.Add(_extendBox); panel.Add(_pasteToggle); panel.Add(_pasteBox);
             panel.Add(Labeled("Was soll hier entstehen?", _prompt));
-            panel.Add(_strengthRow); panel.Add(_variantRow); panel.Add(_modelRow);
+            panel.Add(_strengthRow); panel.Add(_resRow); panel.Add(_variantRow); panel.Add(_modelRow);
             panel.Add(_moreToggle); panel.Add(_more);
             panel.Add(_progress); panel.Add(_status);
             panel.Add(_resultsHead); panel.Add(_resultsScroll);
@@ -625,7 +654,10 @@ public sealed class InpaintPage : ContentPage
             Extend = _canvas.Extended ? _extendLabel ?? "Rand" : null,
             NoExtraPeople = _noPeople.IsChecked,
             Pasted = _canvas.PastedMask ? _pasteLabel : null,
+            Fine = Inpaint.Resolutions[_resolution].Fine,
+            Scale = Inpaint.Resolutions[_resolution].Scale,
         };
+        if (Inpaint.ScaleProblem(_canvas.ImageWidth, _canvas.ImageHeight, o.Scale) is { } big) { _status.Text = big; return; }
         Preferences.Set("ip_davor", o.PrependImagePrompt);
         if (!_canvas.Extended && !_canvas.PastedMask) Preferences.Set("ip_staerke", _strength.Value);
         Preferences.Set("ip_umgebung", _context.Value);
@@ -638,7 +670,7 @@ public sealed class InpaintPage : ContentPage
             var p = Inpaint.Build(_baseParams, Ui.DataUrl(img), Ui.DataUrl(mask), w, h, box, o);
             _pending += o.Count;
             await _enqueue(p, o.Count, Inpaint.Caption(o) + (_model.Id != "" ? ", Modell " + _model.Label : ""), OnResults);
-            _status.Text = $"Eingereiht ({o.Count} Bild{(o.Count > 1 ? "er" : "")}). Ergebnisse erscheinen hier und in der Liste.";
+            _status.Text = $"Eingereiht ({o.Count} Bild{(o.Count > 1 ? "er" : "")}). Ergebnisse erscheinen hier und in der Liste." + Inpaint.FineNote(p, o);
             StartTimer();
         }
         catch (Exception ex) { _status.Text = "Fehler: " + ex.Message; }
@@ -666,7 +698,9 @@ public sealed class InpaintPage : ContentPage
     {
         try
         {
+            int oldW = _canvas.ImageWidth;
             _canvas.Load(r.LocalPath!);
+            if (_canvas.ImageWidth > oldW && _resolution > 1) { _resolution = 1; ShowResolution(); }   // sonst würde das nächste Mal noch einmal vergrößert
             ShowExtend();
             foreach (var b in _results.Children.OfType<Border>()) b.Stroke = b == tile ? Ui.Accent : Ui.Stroke;
             _status.Text = "Arbeite auf diesem Ergebnis weiter – die Maske bleibt stehen.";

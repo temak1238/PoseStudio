@@ -37,7 +37,46 @@ public static class Inpaint
         public bool NoExtraPeople { get; set; } = true;
         /// <summary>Bild eingefügt (weiche Maske): Beschriftung, sonst null.</summary>
         public string? Pasted { get; set; }
+        /// <summary>Ausschnitt nicht auf Modellgröße verkleinern, sondern in seiner echten Größe rechnen (bis <see cref="MaxTarget"/>).</summary>
+        public bool Fine { get; set; }
+        /// <summary>Bild vorher mit einem Upscale-Modell vergrößern (1 = nein); neu gezeichnet wird nur die Maske, dann immer „fein“.</summary>
+        public double Scale { get; set; } = 1;
     }
+
+    /// <summary>Auswahl „Auflösung“ im Bearbeiter.</summary>
+    public static readonly (string Label, bool Fine, double Scale)[] Resolutions = { ("Normal", false, 1), ("Fein", true, 1), ("Bild 1,5×", true, 1.5), ("Bild 2×", true, 2) };
+
+    /// <summary>Größe, in der Modelle den Ausschnitt ohne Vorgabe rechnen (lange × kurze Seite im Mittel).</summary>
+    private const int ModelSide = 1024;
+    /// <summary>Höchste Rechengröße des Ausschnitts: darüber neigen Modelle zu Doppelungen, und 12 GB Grafikspeicher werden knapp.</summary>
+    public const int MaxTarget = 1536;
+    /// <summary>Längste Seite eines vergrößerten Bildes.</summary>
+    public const int MaxSide = 4096;
+    /// <summary>Eigene Angaben für <see cref="SwarmClient.GenerateAsync"/>; gehen nicht an SwarmUI.</summary>
+    public const string UpscaleKey = "posestudio_upscale", UpscaleModelKey = "posestudio_upscalemodel";
+
+    /// <summary>Warum das Bild nicht so weit vergrößert werden kann, sonst null.</summary>
+    public static string? ScaleProblem(int width, int height, double scale) =>
+        scale > 1 && Math.Max(width, height) * scale > MaxSide
+            ? $"Das Bild würde {Math.Round(width * scale)}×{Math.Round(height * scale)} px groß – höchstens {MaxSide} px sind möglich. „Fein“ rechnet die Markierung in der vorhandenen Größe." : null;
+
+    /// <summary>Rechengröße für den Ausschnitt um die Maske (Vielfache von 64, gleiches Seitenverhältnis), so nah wie möglich an 1:1.
+    /// Null, wenn der Ausschnitt nicht größer als die Modellgröße ist – dann vergrößert SwarmUI ihn ohnehin.</summary>
+    public static (int W, int H)? TargetResolution((int X, int Y, int W, int H) box, int width, int height, int grow)
+    {
+        double w = Math.Min(width, box.X + box.W + grow) - Math.Max(0, box.X - grow);
+        double h = Math.Min(height, box.Y + box.H + grow) - Math.Max(0, box.Y - grow);
+        double side = Math.Sqrt(w * h);
+        if (side <= ModelSide * 1.05) return null;
+        double f = Math.Min(1, MaxTarget / side);
+        int R(double v) => Math.Max(64, (int)Math.Round(v * f / 64) * 64);
+        return (R(w), R(h));
+    }
+
+    /// <summary>Hinweis, wenn „Fein“ bei dieser Maske nichts ändert, sonst leer.</summary>
+    public static string FineNote(JsonObject p, Options o) =>
+        o.Fine && o.Scale <= 1 && !p.ContainsKey("segmenttargetresolution")
+            ? " „Fein“ ändert hier nichts: Die Stelle ist klein und wird ohnehin vergrößert gerechnet. Mehr Details bringt „Bild 1,5×“ oder „2×“." : "";
 
     /// <summary>Höchster Wert, den SwarmUI für <c>maskshrinkgrow</c> annimmt.</summary>
     public const int MaxGrow = 512;
@@ -66,14 +105,23 @@ public static class Inpaint
         return x1 < 0 ? null : (x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 
-    private static readonly string[] DropPrefixes = { "initimage", "maskimage", "controlnet", "refiner", "maskshrinkgrow", "maskblur", "maskgrow" };
+    private static readonly string[] DropPrefixes = { "initimage", "maskimage", "controlnet", "refiner", "maskshrinkgrow", "maskblur", "maskgrow", "segmenttargetresolution", "posestudio" };
 
     /// <summary>Parameter für SwarmUI. <paramref name="baseParams"/> sind die Parameter, mit denen das Bild entstand (Modell, LoRAs,
     /// Sampler …); ohne sie die aktuellen Einstellungen. Bild und Maske als data-URL in Originalgröße.</summary>
     public static JsonObject Build(JsonObject baseParams, string imageDataUrl, string maskDataUrl, int width, int height,
                                    (int X, int Y, int W, int H) maskBox, Options o)
     {
+        if (ScaleProblem(width, height, o.Scale) is { } tooBig) throw new InvalidOperationException(tooBig);
         var p = (JsonObject)baseParams.DeepClone();
+        string upscaler = p["refinerupscalemethod"]?.ToString() ?? "";
+        double k = Math.Max(1, o.Scale);
+        if (k > 1)
+        {
+            int S(double v) => (int)Math.Round(v * k);
+            width = S(width); height = S(height);
+            maskBox = (S(maskBox.X), S(maskBox.Y), S(maskBox.W), S(maskBox.H));
+        }
         foreach (var key in p.Select(kv => kv.Key).Where(k => DropPrefixes.Any(k.StartsWith)).ToList()) p.Remove(key);
         string basePrompt = StripSegments(p["prompt"]?.ToString() ?? "");
         if (o.FamilyVae != null) basePrompt = StripLoraTags(basePrompt);
@@ -89,8 +137,16 @@ public static class Inpaint
         p["initimage"] = imageDataUrl;
         p["maskimage"] = maskDataUrl;
         p["initimagecreativity"] = Math.Clamp(o.Strength, 0.05, 1);
-        p["maskblur"] = Math.Clamp(o.Blur, 0, 64);
-        p["maskshrinkgrow"] = ContextGrow(maskBox.W, maskBox.H, o.Context);
+        p["maskblur"] = Math.Clamp((int)Math.Round(o.Blur * k), 0, 64);
+        int grow = ContextGrow(maskBox.W, maskBox.H, o.Context);
+        p["maskshrinkgrow"] = grow;
+        if ((o.Fine || k > 1) && TargetResolution(maskBox, width, height, grow) is { } t) p["segmenttargetresolution"] = $"{t.W}x{t.H}";
+        if (k > 1)
+        {
+            // Bild bleibt hier in Originalgröße; vergrößert wird erst beim Senden (die Maske skaliert SwarmUI selbst mit)
+            p[UpscaleKey] = k;
+            if (upscaler.StartsWith("model-", StringComparison.OrdinalIgnoreCase)) p[UpscaleModelKey] = upscaler[6..];
+        }
         if (o.Steps > 0) p["steps"] = o.Steps;
         if (o.Cfg > 0) p["cfgscale"] = o.Cfg;
         if (o.Extend != null && o.NoExtraPeople)
@@ -188,7 +244,9 @@ public static class Inpaint
     }
 
     /// <summary>Kurztext für die Bildunterschrift.</summary>
-    public static string Caption(Options o)
+    public static string Caption(Options o) => CaptionBase(o) + (o.Scale > 1 ? $", Bild {o.Scale.ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))}×" : o.Fine ? ", fein" : "");
+
+    private static string CaptionBase(Options o)
     {
         var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
         if (o.Pasted != null) return $"Eingefügt ({o.Pasted}){(o.Prompt.Trim() != "" ? $" „{Short(o.Prompt.Trim())}“" : "")}, Stärke {o.Strength.ToString("0.##", de)}";

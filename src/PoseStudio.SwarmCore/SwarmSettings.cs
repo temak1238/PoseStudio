@@ -500,7 +500,7 @@ public sealed class SwarmSettings
         if (Inpaint.IsInpaint(sent))
         {
             if (resultImage == null) throw new InvalidOperationException("Zum Nachbessern eines bearbeiteten Bildes fehlt die Bilddatei.");
-            foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("mask")).ToList()) p.Remove(key);
+            foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("mask") || k.StartsWith("posestudio") || k == "segmenttargetresolution").ToList()) p.Remove(key);
             p["initimage"] = resultImage;
             p["initimagecreativity"] = 0;
         }

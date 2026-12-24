@@ -165,6 +165,18 @@
                         <TextBlock Text="So viel größer als die Maske sieht das Modell den Ausschnitt (gestrichelter Rahmen). Kleiner = mehr Details, größer = passt besser ins Bild."
                                    FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" />
 
+                        <TextBlock Text="Auflösung" Margin="0,16,0,0" />
+                        <Border Background="{DynamicResource FieldBg}" CornerRadius="9" Padding="3" Margin="0,6,0,0" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="Res0" Style="{StaticResource Seg}" GroupName="Res" Content="Normal" IsChecked="True" ToolTip="Die markierte Stelle wird in Modellgröße (rund 1024 px) gerechnet" />
+                                <RadioButton x:Name="Res1" Style="{StaticResource Seg}" GroupName="Res" Content="Fein" ToolTip="Große Markierungen in ihrer echten Größe rechnen (bis 1536 px) statt verkleinert; das Bild bleibt gleich groß" />
+                                <RadioButton x:Name="Res2" Style="{StaticResource Seg}" GroupName="Res" Content="Bild 1,5×" ToolTip="Ganzes Bild hochskalieren, neu gezeichnet wird nur die Markierung" />
+                                <RadioButton x:Name="Res3" Style="{StaticResource Seg}" GroupName="Res" Content="2×" ToolTip="Ganzes Bild hochskalieren, neu gezeichnet wird nur die Markierung" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="Fein: große Stellen schärfer, dauert länger · 1,5×/2×: Bild wird vergrößert, neue Details entstehen nur in der Markierung"
+                                   FontSize="11" Foreground="{DynamicResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+
                         <TextBlock Text="Varianten (mehrere Versionen auf einmal)" Margin="0,16,0,0" />
                         <Border Background="{DynamicResource FieldBg}" CornerRadius="9" Padding="3" Margin="0,6,0,0" HorizontalAlignment="Left">
                             <StackPanel Orientation="Horizontal">
