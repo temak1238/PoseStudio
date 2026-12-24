@@ -139,9 +139,11 @@
                             <DockPanel Margin="0,2,0,1">
                                 <CheckBox x:Name="TagSuggestCheck" DockPanel.Dock="Right" Content="Tag-Vorschläge" FontSize="11" VerticalAlignment="Center" Click="TagSuggestCheck_Click"
                                           ToolTip="Beim Tippen passende Danbooru-Tags anbieten (Klick übernimmt, Tab = erster, Esc blendet aus). Natürliche Sprache geht weiter wie gewohnt." />
-                                <Button DockPanel.Dock="Right" Content="✨ Verbessern …" FontSize="11" Padding="8,0" Margin="6,0,10,0" Click="Assist_Click"
+                                <Button DockPanel.Dock="Right" Content="✨ Verbessern …" FontSize="11" Padding="8,0" Margin="6,0,8,0" Click="Assist_Click"
                                         ToolTip="Prompt mit einem Sprachmodell (OpenAI oder eigener Server) ergänzen, umwandeln oder aufräumen. Übernommen wird erst nach deiner Prüfung." />
-                                <TextBlock Text="Prompt (Szene, Pose, Kleidung …)" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <Button DockPanel.Dock="Right" Content="Bild → Prompt …" FontSize="11" Padding="8,0" Margin="6,0,0,0" Click="AssistImage_Click"
+                                        ToolTip="Ein Bild vom Sprachmodell als Prompt beschreiben lassen (Datei, Zwischenablage oder Ergebnis)" />
+                                <TextBlock Text="Prompt" ToolTip="Szene, Pose, Kleidung …" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
                             <TextBox x:Name="PromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="110" VerticalScrollBarVisibility="Auto" />
                             <WrapPanel x:Name="PromptSuggest" Margin="0,3,0,0" />
@@ -379,6 +381,7 @@
                                         <Button Content="Nachbessern" Margin="0,0,4,2" Click="Refine_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Gleiches Bild mit Refiner und Hochskalierung" />
                                         <Button Content="✎ Bearbeiten" Margin="0,0,4,2" Click="Inpaint_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Bereich übermalen und neu zeichnen lassen (Inpaint)" />
                                         <Button Content="▶ Video" Margin="0,0,4,2" Click="Video_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Aus diesem Bild ein kurzes Video erzeugen (Bewegung per Prompt, optional mit Endbild)" />
+                                        <Button Content="→ Prompt" Margin="0,0,4,2" Click="ResultToPrompt_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Dieses Bild vom Sprachmodell als Prompt beschreiben lassen" />
                                         <Button Content="Seed übernehmen" Margin="0,0,4,2" Click="UseSeed_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" />
                                         <Button Content="{Binding StarText}" IsEnabled="{Binding CanStar}" Margin="0,0,4,2" Click="Star_Click" Tag="{Binding}" Foreground="{DynamicResource GoldText}" ToolTip="Stern in SwarmUI setzen/entfernen – SwarmUI legt das Bild dann zusätzlich unter „Starred“ ab" />
                                         <Button Content="Als Referenzbild" Margin="0,0,4,2" Click="UseAsReference_Click" Tag="{Binding}" IsEnabled="{Binding IsImage}" ToolTip="Im Hauptfenster als Referenzfoto der aktiven Figur einblenden" />

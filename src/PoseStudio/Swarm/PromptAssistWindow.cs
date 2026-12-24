@@ -4,6 +4,9 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace PoseStudio.Swarm;
 
@@ -41,7 +44,7 @@ internal static class LlmKeyFile
     }
 }
 
-/// <summary>„✨ Verbessern …“: Prompt mit einem Sprachmodell überarbeiten – alt und neu nebeneinander, übernommen wird erst per Klick.</summary>
+/// <summary>„✨ Verbessern …“ und „Bild → Prompt …“: Prompt mit einem Sprachmodell überarbeiten oder aus einem Bild schreiben lassen – alt und neu nebeneinander, übernommen wird erst per Klick.</summary>
 public sealed class PromptAssistWindow : Window
 {
     private readonly LlmSettings _s;
@@ -49,6 +52,17 @@ public sealed class PromptAssistWindow : Window
     private readonly Action<string> _apply;
     private CancellationTokenSource? _cts;
     private AssistResult? _result;
+    private byte[]? _jpeg;
+    private readonly RadioButton _tabText = new() { Content = "Prompt verbessern", IsChecked = true, Margin = new Thickness(0, 0, 16, 0) };
+    private readonly RadioButton _tabImage = new() { Content = "Bild → Prompt" };
+    private readonly ComboBox _format = new() { Width = 200, ToolTip = "Form des Vorschlags. „Passend zum Modell“: Illustrious/SDXL = Tags, Anima = Tags + Beschreibung." };
+    private readonly WrapPanel _partsRow = new() { Margin = new Thickness(0, 8, 0, 0) };
+    private readonly CheckBox[] _parts = PromptAssist.PartNames.Select(n => new CheckBox { Content = n, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center }).ToArray();
+    private readonly Image _image = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
+    private readonly TextBlock _imageHint = new() { Text = "Bild hierher ziehen, mit Strg+V einfügen\noder eine Datei wählen", TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly DockPanel _imagePane = new() { AllowDrop = true, Background = Brushes.Transparent };
+    private readonly TextBlock _leftTitle = new() { Margin = new Thickness(0, 0, 0, 3) };
+    private readonly Button _append = new() { Content = "An Prompt anhängen", Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(6, 0, 0, 0), IsEnabled = false, ToolTip = "Den bisherigen Prompt behalten und nur ergänzen, was noch fehlt" };
     private static string? s_previous;   // vor der letzten Übernahme
 
     private readonly ComboBox _mode = new() { Width = 200 };
@@ -80,7 +94,7 @@ public sealed class PromptAssistWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "WindowBg"); SetResourceReference(ForegroundProperty, "WindowFg");
         FontSize = 12;
-        foreach (var t in new[] { _keyState, _changes }) t.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
+        foreach (var t in new[] { _keyState, _changes, _imageHint }) t.SetResourceReference(TextBlock.ForegroundProperty, "MutedText");
 
         _mode.ItemsSource = PromptAssist.Modes;
         _mode.SelectedIndex = Math.Clamp((int)_s.Mode, 0, PromptAssist.Modes.Length - 1);
@@ -88,7 +102,7 @@ public sealed class PromptAssistWindow : Window
 
         var top = new DockPanel();
         void AddTo(DockPanel p, UIElement e, Dock d) { DockPanel.SetDock(e, d); p.Children.Add(e); }
-        AddTo(top, _mode, Dock.Left);
+        AddTo(top, _mode, Dock.Left); AddTo(top, _format, Dock.Left);
         AddTo(top, _run, Dock.Right);
         AddTo(top, new TextBlock { Text = "Anweisung", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) }, Dock.Left);
         top.Children.Add(_instruction);
@@ -97,22 +111,41 @@ public sealed class PromptAssistWindow : Window
         texts.ColumnDefinitions.Add(new()); texts.ColumnDefinitions.Add(new() { Width = new GridLength(10) }); texts.ColumnDefinitions.Add(new());
         texts.RowDefinitions.Add(new() { Height = GridLength.Auto }); texts.RowDefinitions.Add(new());
         void Cell(UIElement e, int c, int r) { Grid.SetColumn(e, c); Grid.SetRow(e, r); texts.Children.Add(e); }
-        Cell(new TextBlock { Text = "Bisher", Margin = new Thickness(0, 0, 0, 3) }, 0, 0);
+        Cell(_leftTitle, 0, 0);
         Cell(new TextBlock { Text = "Vorschlag (änderbar)", Margin = new Thickness(0, 0, 0, 3) }, 2, 0);
-        Cell(_old, 0, 1); Cell(_new, 2, 1);
+        Cell(_old, 0, 1); Cell(BuildImagePane(), 0, 1); Cell(_new, 2, 1);
 
         _setup.Content = BuildSetup();
         var bottom = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-        AddTo(bottom, _take, Dock.Right); AddTo(bottom, _undo, Dock.Right);
+        AddTo(bottom, _take, Dock.Right); AddTo(bottom, _append, Dock.Right); AddTo(bottom, _undo, Dock.Right);
         bottom.Children.Add(_status);
 
         var root = new DockPanel { Margin = new Thickness(10) };
-        AddTo(root, top, Dock.Top); AddTo(root, bottom, Dock.Bottom); AddTo(root, _setup, Dock.Bottom); AddTo(root, _dropUnknown, Dock.Bottom); AddTo(root, _changes, Dock.Bottom);
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        tabs.Children.Add(_tabText); tabs.Children.Add(_tabImage);
+        _partsRow.Children.Add(new TextBlock { Text = "Beschreiben:", Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+        for (int i = 0; i < _parts.Length; i++) { _parts[i].IsChecked = ((int)_s.Parts & (1 << i)) != 0; _partsRow.Children.Add(_parts[i]); }
+        _format.ItemsSource = PromptAssist.FormatNames;
+        _format.SelectedIndex = Math.Clamp((int)_s.Format, 0, PromptAssist.FormatNames.Length - 1);
+        AddTo(root, tabs, Dock.Top); AddTo(root, top, Dock.Top); AddTo(root, _partsRow, Dock.Top);
+        AddTo(root, bottom, Dock.Bottom); AddTo(root, _setup, Dock.Bottom); AddTo(root, _dropUnknown, Dock.Bottom); AddTo(root, _changes, Dock.Bottom);
         root.Children.Add(texts);
         Content = root;
 
         _run.Click += async (_, _) => { if (_cts != null) _cts.Cancel(); else await RunAsync(); };
-        _new.TextChanged += (_, _) => _take.IsEnabled = _new.Text.Trim() != "";
+        _new.TextChanged += (_, _) => _take.IsEnabled = _append.IsEnabled = _new.Text.Trim() != "";
+        _tabImage.Checked += (_, _) => ShowTab(); _tabText.Checked += (_, _) => ShowTab();
+        _append.Click += (_, _) =>
+        {
+            string old = s_previous = _request(Mode, "").Prompt;
+            _apply(PromptAssist.Append(old, _new.Text)); ShowOld(); _status.Text = "Angehängt.";
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            // Strg+V mit einem Bild in der Zwischenablage; Text landet weiter im Textfeld
+            if (ImageTab && e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && !Clipboard.ContainsText() && PasteImage()) e.Handled = true;
+        };
+        ShowTab();
         _take.Click += (_, _) => { s_previous = _request(Mode, "").Prompt; _apply(_new.Text); ShowOld(); _status.Text = "Übernommen."; };
         _undo.Click += (_, _) => { if (s_previous is not { } p) return; s_previous = null; _apply(p); ShowOld(); _status.Text = "Vorheriger Prompt ist zurück."; };
         _dropUnknown.Click += (_, _) =>
@@ -127,7 +160,82 @@ public sealed class PromptAssistWindow : Window
         Loaded += async (_, _) => { ShowOld(); await ShowProviderAsync(true); };
     }
 
-    private AssistMode Mode => (AssistMode)Math.Max(0, _mode.SelectedIndex);
+    private bool ImageTab => _tabImage.IsChecked == true;
+    private AssistMode Mode => ImageTab ? AssistMode.Image : (AssistMode)Math.Max(0, _mode.SelectedIndex);
+
+    // ------------------------------------------------------------------ Bild
+
+    private void ShowTab()
+    {
+        if (_cts != null) _cts.Cancel();
+        static Visibility V(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        bool img = ImageTab;
+        _mode.Visibility = _old.Visibility = V(!img);
+        _format.Visibility = _partsRow.Visibility = _imagePane.Visibility = _append.Visibility = V(img);
+        _leftTitle.Text = img ? "Bild" : "Bisher";
+        _take.Content = img ? "Prompt ersetzen" : "Übernehmen";
+        _result = null; _new.Text = ""; _status.Text = ""; ShowChanges();
+        if (IsLoaded) ShowOld();
+    }
+
+    private DockPanel BuildImagePane()
+    {
+        var file = new Button { Content = "Datei wählen …", Padding = new Thickness(10, 1, 10, 1) };
+        file.Click += (_, _) =>
+        {
+            var d = new Microsoft.Win32.OpenFileDialog { Title = "Bild wählen", Filter = "Bilder|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff|Alle Dateien|*.*" };
+            if (d.ShowDialog(this) == true) LoadFile(d.FileName);
+        };
+        var paste = new Button { Content = "Einfügen", Padding = new Thickness(10, 1, 10, 1), Margin = new Thickness(6, 0, 0, 0), ToolTip = "Bild aus der Zwischenablage (Strg+V)" };
+        paste.Click += (_, _) => { if (!PasteImage()) _status.Text = "In der Zwischenablage ist kein Bild."; };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        row.Children.Add(file); row.Children.Add(paste);
+        DockPanel.SetDock(row, Dock.Bottom); _imagePane.Children.Add(row);
+        var frame = new Border { BorderThickness = new Thickness(1), Child = new Grid { Children = { _imageHint, _image } } };
+        frame.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        frame.SetResourceReference(Border.BackgroundProperty, "ResultBg");
+        _imagePane.Children.Add(frame);
+        _imagePane.DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+        _imagePane.Drop += (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } f) LoadFile(f[0]); };
+        return _imagePane;
+    }
+
+    /// <summary>Auf „Bild → Prompt“ wechseln, wenn angegeben gleich mit diesem Bild.</summary>
+    internal void OpenImage(string? file)
+    {
+        _tabImage.IsChecked = true;
+        if (file != null) LoadFile(file);
+    }
+
+    internal void OpenText() => _tabText.IsChecked = true;
+
+    private void LoadFile(string file)
+    {
+        try { SetImage(ForeignImage.ToJpeg(File.ReadAllBytes(file))); }
+        catch (Exception ex) { _status.Text = "Bild lässt sich nicht lesen: " + ex.Message; }
+    }
+
+    private bool PasteImage()
+    {
+        try
+        {
+            if (Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList() is { Count: > 0 } files) { LoadFile(files[0]!); return true; }
+            if (Clipboard.GetImage() is not { } bmp) return false;
+            SetImage(ForeignImage.ToJpeg(bmp, 0));
+            return true;
+        }
+        catch (Exception ex) { _status.Text = "Einfügen fehlgeschlagen: " + ex.Message; return true; }
+    }
+
+    private void SetImage(byte[] jpeg)
+    {
+        _cts?.Cancel();   // läuft noch eine Anfrage zum vorigen Bild?
+        _jpeg = jpeg;
+        _image.Source = ThumbCache.Decode(jpeg, 1024);
+        _imageHint.Visibility = Visibility.Collapsed;
+        _result = null; _new.Text = ""; ShowChanges();
+        _status.Text = "Bild geladen.";
+    }
 
     private void ShowOld()
     {
@@ -137,7 +245,9 @@ public sealed class PromptAssistWindow : Window
 
     private void ReadUi()
     {
-        _s.Mode = Mode;
+        if (!ImageTab) _s.Mode = Mode;
+        _s.Format = (AssistFormat)Math.Max(0, _format.SelectedIndex);
+        _s.Parts = (ImageParts)_parts.Select((c, i) => c.IsChecked == true ? 1 << i : 0).Sum();
         _s.Instruction = _instruction.Text.Trim();
         _s.LocalUrl = _url.Text.Trim();
         _s.Model = _model.Text.Trim();
@@ -150,11 +260,12 @@ public sealed class PromptAssistWindow : Window
         ReadUi();
         await SaveKeyAsync();
         var r = _request(Mode, _s.Instruction);
+        if (ImageTab) r = r with { Jpeg = _jpeg, Parts = _s.Parts, Format = _s.Format };
         _old.Text = r.Prompt;
         _result = null; _new.Text = ""; ShowChanges();
         var cts = _cts = new CancellationTokenSource();
         _run.Content = "Abbrechen";
-        _status.Text = $"{_s.Model} schreibt …";
+        _status.Text = $"{_s.Model} {(ImageTab ? "sieht sich das Bild an" : "schreibt")} …";
         try
         {
             var res = await PromptAssist.RunAsync(_s, r, cts.Token);
@@ -236,7 +347,7 @@ public sealed class PromptAssistWindow : Window
     {
         bool has = !string.IsNullOrEmpty(await LlmKeys.Load(_s.KeyName));
         _keyState.Text = (has ? "Schlüssel ist gespeichert (verschlüsselt, nur für diesen Windows-Benutzer). " : _s.Local ? "Ein Schlüssel ist meist nicht nötig. " : "Schlüssel unter platform.openai.com → API keys anlegen; das Guthaben dafür ist unabhängig vom ChatGPT-Abo. ")
-                       + (_s.Local ? "" : "Prompt, Charakter, Stil und Anweisung werden an OpenAI geschickt.");
+                       + (_s.Local ? "" : "Prompt, Charakter, Stil, Anweisung und gewählte Bilder werden an OpenAI geschickt.");
         return has;
     }
 
@@ -276,6 +387,13 @@ public sealed class PromptAssistWindow : Window
         await RunAsync();
         return s + " | " + _status.Text + " | " + _new.Text.Replace("\n", "⏎");
     }
+    internal async Task<string> TestImageAsync(byte[] jpeg)
+    {
+        OpenImage(null); SetImage(jpeg);
+        await RunAsync();
+        return _status.Text + " | " + _new.Text.Replace("\n", "⏎");
+    }
+    internal void TestAppend() => _append.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     internal void TestTake() => _take.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     internal void TestUndo() => _undo.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     internal void TestDrop() => _dropUnknown.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));

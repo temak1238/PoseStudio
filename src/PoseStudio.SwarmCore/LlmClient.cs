@@ -20,6 +20,9 @@ public sealed class LlmSettings
     /// <summary>Zuletzt gewählte Aufgabe (<see cref="AssistMode"/>) und Anweisung.</summary>
     public AssistMode Mode { get; set; }
     public string Instruction { get; set; } = "";
+    /// <summary>Bild → Prompt: was beschrieben wird und in welcher Form (zuletzt gewählt).</summary>
+    public ImageParts Parts { get; set; } = ImageParts.Default;
+    public AssistFormat Format { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string Model { get => Local ? LocalModel : OpenAiModel; set { if (Local) LocalModel = value; else OpenAiModel = value; } }
@@ -82,14 +85,17 @@ public sealed class LlmClient : IDisposable
                       : list.Where(x => !NotChat.Any(n => x.Id.Contains(n, StringComparison.OrdinalIgnoreCase))).OrderByDescending(x => x.Created).Select(x => x.Id).ToList();
     }
 
-    /// <summary>Eine Frage stellen und die Antwort als Text holen.</summary>
-    public async Task<string> AskAsync(string model, string system, string user, CancellationToken ct = default)
+    /// <summary>Eine Frage stellen (optional mit einem JPEG-Bild) und die Antwort als Text holen.</summary>
+    public async Task<string> AskAsync(string model, string system, string user, byte[]? jpeg = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(model)) throw new LlmException("Kein Modell gewählt (unter „Anbindung“).");
+        JsonNode content = jpeg == null ? JsonValue.Create(user)! : new JsonArray(
+            new JsonObject { ["type"] = "text", ["text"] = user },
+            new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) } });
         var body = new JsonObject
         {
             ["model"] = model.Trim(),
-            ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system }, new JsonObject { ["role"] = "user", ["content"] = user }),
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system }, new JsonObject { ["role"] = "user", ["content"] = content }),
             ["stream"] = false,
         };
         try

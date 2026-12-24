@@ -23,8 +23,16 @@ eigene Anweisung (auch deutsch). Ergebnis neben dem alten Prompt, übernommen wi
 - **Zielformat nach Modellfamilie:** SDXL/Illustrious = Tags, Anima = Tags + kurze Beschreibung, andere = Beschreibung.
 - **Pose:** kommt sie aus der Szene (Init Image/ControlNet), soll das Modell keine Pose oder Kamera dazuerfinden.
 
+- **Sprache:** Deutsch und Englisch dürfen gemischt sein, das Ergebnis ist englisch – auch in Gewichtungen (`(rotes Kleid:1.2)` → `(red dress:1.2)`).
+  Eigene Aufgabe „Nur ins Englische übersetzen“ lässt alles andere stehen. Bleibt ein Tag mit Umlaut übrig, wird er markiert.
+
+## Stufe 2: Bild → Prompt
+
+Gleiches Fenster, zweiter Reiter; Knöpfe am Prompt und an den Ergebnissen. Quelle: Datei, Zwischenablage, Ziehen, Ergebnis (Tablet: Galerie/Dateien, Ergebnis).
+Teile zum Ankreuzen (Stil und Pose anfangs aus: kommen aus Modell/LoRA bzw. Szene), Form wählbar, ersetzen oder anhängen.
+Bild als JPEG, höchstens 1024 px, ohne Metadaten. Tags, die schon im Charakter- oder Stilfeld stehen, fallen weg.
+
 ## Später
 
-2. Bild → Prompt (Ergebnis, Datei, Zwischenablage; wählbar: Kleidung, Hintergrund, Licht, Stil).
 3. Ollama im Alltag erproben, sobald stärkere Hardware da ist.
 4. Optional: WD14-Tagger für Bilder. Prompts je Figur und Negativ-Prompt mit verbessern.

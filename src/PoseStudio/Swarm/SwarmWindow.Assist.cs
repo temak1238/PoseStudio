@@ -7,7 +7,14 @@ public partial class SwarmWindow
 {
     private PromptAssistWindow? _assist;
 
-    private void Assist_Click(object sender, RoutedEventArgs e) => OpenAssist();
+    private void Assist_Click(object sender, RoutedEventArgs e) => OpenAssist().OpenText();
+    private void AssistImage_Click(object sender, RoutedEventArgs e) => OpenAssist().OpenImage(null);
+
+    /// <summary>Knopf „→ Prompt“ unter einem Ergebnis.</summary>
+    private void ResultToPrompt_Click(object sender, RoutedEventArgs e)
+    {
+        if (((System.Windows.Controls.Button)sender).Tag is SwarmResultItem { LocalPath: { } path, IsVideo: false } && System.IO.File.Exists(path)) OpenAssist().OpenImage(path);
+    }
 
     internal PromptAssistWindow OpenAssist()
     {
@@ -42,6 +49,9 @@ public partial class SwarmWindow
         _assist!.Left = -20000;
         await Task.Delay(1000);
         MainWindow.SaveWindowShot(_assist, png);
+        AssistImage_Click(this, new RoutedEventArgs());
+        await Task.Delay(500);
+        MainWindow.SaveWindowShot(_assist, png.Replace(".png", "-bild.png"));
         var r = AssistRequestOf(AssistMode.Improve, "x");
         SetPrompt("1girl, night");
         string after = PromptBox.Text;

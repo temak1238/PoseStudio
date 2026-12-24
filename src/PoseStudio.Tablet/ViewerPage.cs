@@ -1,6 +1,6 @@
 namespace PoseStudio.Tablet;
 
-public enum ViewerAction { None, Refine, Inpaint, UseSeed, UseAsImage, ToggleStar, Remove }
+public enum ViewerAction { None, Refine, Inpaint, UseSeed, UseAsImage, ToPrompt, ToggleStar, Remove }
 
 /// <summary>Ergebnis groß anzeigen; mit Wischen oder den Pfeilen am Rand zwischen den Ergebnissen wechseln.
 /// Aktionen Nachbessern, Seed, als Bild verwenden, Galerie, Teilen, aus Liste entfernen beziehen sich auf das gerade angezeigte Bild.</summary>
@@ -43,6 +43,7 @@ public sealed class ViewerPage : ContentPage
                 B("Seed übernehmen", () => CloseAsync(ViewerAction.UseSeed)),
                 _star,
                 B("Als Bild verwenden", () => CloseAsync(ViewerAction.UseAsImage)),
+                B("→ Prompt", () => CloseAsync(ViewerAction.ToPrompt)),
                 B("In Galerie", async () =>
                 {
                     try

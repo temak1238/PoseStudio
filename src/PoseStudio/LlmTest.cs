@@ -43,6 +43,24 @@ internal static class LlmTest
             Check("Unbekannte entfernen", PromptAssist.Without("a, sparkly moon thing, b, sparkly moon thing", res.Unknown), "a, b");
             Check("Antwort ohne JSON", PromptAssist.Finish(new(AssistMode.TagsToText, "1girl"), PromptAssist.Mask("1girl"), "<think>{hm}</think>A girl.", db).Prompt, "A girl.");
             Check("Tags als Liste", PromptAssist.Finish(new(AssistMode.TextToTags, "a girl"), PromptAssist.Mask("a girl"), """{"tags":["1girl","solo"]}""", db).Prompt, "1girl, solo");
+            // --- Deutsch/Englisch gemischt
+            var mix = new AssistRequest(AssistMode.Translate, "1girl, rotes Kleid, (blaue Augen:1.3), (smile:1.2), lange Haare, grüner Hut, she stands im Regen", "", "anima");
+            var mm = PromptAssist.Mask(mix.Prompt);
+            var (msys, _) = PromptAssist.Messages(mix, mm);
+            Check("Übersetzen: Regeln", msys.Contains("English only") && msys.Contains("translations") && msys.Contains("Keep the form and order") ? "ja" : "nein", "ja");
+            var mr = PromptAssist.Finish(mix, mm, """{"tags":"1girl, red dress, [[1]], [[2]], long hair, grüner Hut","text":"She stands in the rain.","notes":"","translations":{"1":"blue eyes","2":"grin"}}""", db);
+            Check("Übersetzt", mr.Prompt, "1girl, red dress, (blue eyes:1.3), (smile:1.2), long hair, grüner Hut,\nShe stands in the rain.");
+            Check("Übersetzt: Entfallen", string.Join("|", mr.Removed), "rotes Kleid|lange Haare|she stands im Regen|(blaue Augen:1.3)");
+            Check("Deutscher Rest gemeldet", string.Join("|", mr.Unknown), "grüner Hut");
+            // --- Bild → Prompt
+            var ir = new AssistRequest(AssistMode.Image, "alt", "", "stable-diffusion-xl-v1", "frieren, white hair", Jpeg: new byte[] { 1 }, Parts: ImageParts.Clothing | ImageParts.Light);
+            var (isys, iuser) = PromptAssist.Messages(ir, PromptAssist.Mask(""));
+            Check("Bild: Regeln", isys.Contains("Describe only: clothing, shoes and accessories; light") && isys.Contains("Leave out completely, even if clearly visible: the people") && isys.Contains("leave \"text\" empty") && !iuser.Contains("alt") ? "ja" : "nein", "ja");
+            var ires = PromptAssist.Finish(ir, PromptAssist.Mask(""), """{"tags":"red_dress, white hair, sunset, blorptag","text":"","notes":""}""", db);
+            Check("Bild: Ergebnis ohne Charakter-Tags", ires.Prompt + " | " + string.Join("|", ires.Added), "red dress, sunset, blorptag | blorptag");
+            Check("Anhängen", PromptAssist.Append("1girl, red dress, ", "red dress, sunset,\nWarm light."), "1girl, red dress, sunset,\nWarm light.");
+            Check("Anhängen an Satz / leer", PromptAssist.Append("A girl.", "sunset") + "|" + PromptAssist.Append("", "sunset"), "A girl.\nsunset|sunset");
+            Check("Profil/Datei: Einstellungen bleiben", System.Text.Json.JsonSerializer.Deserialize<LlmSettings>(System.Text.Json.JsonSerializer.Serialize(new LlmSettings { Parts = ImageParts.Pose, Format = AssistFormat.Text }))! is { Parts: ImageParts.Pose, Format: AssistFormat.Text } ? "ja" : "nein", "ja");
             // --- Adresse
             Check("Adresse", string.Join(" ", new[] { "192.168.1.2", "http://pc:1234/", "https://x.de/api/v1", "ftp://x", "" }.Select(LlmClient.Normalize)), "http://192.168.1.2:11434/v1 http://pc:1234/v1 https://x.de/api/v1  ");
             // --- Einstellungen
@@ -109,6 +127,21 @@ internal static class LlmTest
             Check("Übernommen ohne Unbekannte", cur, "1girl, red dress, night");
             w.TestUndo();
             Check("Vorheriger Prompt", cur, "1girl, red dress");
+            // Bild → Prompt im Fenster: Testbild 1600×800 wird auf 1024×512 verkleinert
+            var bmp = new System.Windows.Media.Imaging.WriteableBitmap(1600, 800, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null);
+            var px = new byte[1600 * 800 * 3]; for (int i = 0; i < px.Length; i++) px[i] = (byte)(i / 1600 / 3 * 255 / 800); bmp.WritePixels(new Int32Rect(0, 0, 1600, 800), px, 4800, 0);
+            var jpg = ForeignImage.ToJpeg(bmp, 0);
+            var dec = System.Windows.Media.Imaging.BitmapDecoder.Create(new MemoryStream(jpg), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+            Check("Bildgröße", dec.PixelWidth + "x" + dec.PixelHeight, "1024x512");
+            Check("Hochkant-Foto gedreht", System.Windows.Media.Imaging.BitmapDecoder.Create(new MemoryStream(ForeignImage.ToJpeg(bmp, 90)), 0, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0].PixelHeight.ToString(), "1024");
+            lock (calls) calls.Clear();
+            Check("Fenster Bild", await w.TestImageAsync(jpg), "Nacht ergänzt. | 1girl, red dress, night, blorptag");
+            var sent = JsonNode.Parse(calls[0].Body)!["messages"]![1]!["content"]!;
+            Check("Bild in der Anfrage", sent[1]!["image_url"]!["url"]!.ToString() == "data:image/jpeg;base64," + Convert.ToBase64String(jpg) ? "ja" : "nein", "ja");
+            await Task.Delay(300);
+            MainWindow.SaveWindowShot(w, Path.Combine(dir, "bild-zu-prompt.png"));
+            w.TestAppend();
+            Check("Angehängt", cur, "1girl, red dress, night, blorptag");
             w.Close();
         }
         catch (Exception ex) { sb.AppendLine("FEHLER " + ex); ok = false; }

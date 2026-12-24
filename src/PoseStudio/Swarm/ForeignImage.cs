@@ -50,6 +50,25 @@ public static class ForeignImage
         return (path, string.Join(", ", notes));
     }
 
+    /// <summary>Bild fürs Sprachmodell: gedreht, höchstens 1024 px lange Seite, JPEG ohne Metadaten (spart Übertragung und Kosten).</summary>
+    public static byte[] ToJpeg(byte[] data)
+    {
+        var frame = BitmapDecoder.Create(new MemoryStream(data), BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0];
+        return ToJpeg(frame, Rotation(frame.Metadata as BitmapMetadata));
+    }
+
+    public static byte[] ToJpeg(BitmapSource src, int rot, int max = 1024)
+    {
+        double f = Math.Min(1.0, max / (double)Math.Max(src.PixelWidth, src.PixelHeight));
+        var tg = new TransformGroup();
+        tg.Children.Add(new ScaleTransform(f, f)); tg.Children.Add(new RotateTransform(rot));
+        var enc = new JpegBitmapEncoder { QualityLevel = 90 };
+        enc.Frames.Add(BitmapFrame.Create(new FormatConvertedBitmap(new TransformedBitmap(src, tg), PixelFormats.Bgr24, null, 0)));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        return ms.ToArray();
+    }
+
     private static int Rotation(BitmapMetadata? m)
     {
         try

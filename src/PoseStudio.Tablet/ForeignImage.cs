@@ -112,6 +112,24 @@ public static class ForeignImage
         return (path, string.Join(", ", notes));
     }
 
+    /// <summary>Bild fürs Sprachmodell: gedreht, höchstens 1024 px lange Seite, JPEG ohne Metadaten.</summary>
+    public static byte[] ToJpeg(byte[] data, int max = 1024)
+    {
+        var bounds = new ABitmapFactory.Options { InJustDecodeBounds = true };
+        ABitmapFactory.DecodeByteArray(data, 0, data.Length, bounds);
+        int sample = 1;
+        while (Math.Max(bounds.OutWidth, bounds.OutHeight) / (sample * 2) >= max) sample *= 2;
+        using var raw = ABitmapFactory.DecodeByteArray(data, 0, data.Length, new ABitmapFactory.Options { InSampleSize = sample })
+                        ?? throw new InvalidOperationException("Das Bild lässt sich nicht lesen.");
+        float f = Math.Min(1f, max / (float)Math.Max(raw.Width, raw.Height));
+        var m = new Android.Graphics.Matrix();
+        m.PostScale(f, f); m.PostRotate(Rotation(data));
+        using var outBmp = ABitmap.CreateBitmap(raw, 0, 0, raw.Width, raw.Height, m, true)!;
+        using var ms = new MemoryStream();
+        outBmp.Compress(ABitmap.CompressFormat.Jpeg!, 90, ms);
+        return ms.ToArray();
+    }
+
     private static int Rotation(byte[] data)
     {
         try

@@ -236,7 +236,7 @@ public sealed partial class MainPage : ContentPage
                     Row("Charakter", _character, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, false)), Btn("✕", () => { S.Character = ""; S.CharacterTrigger = ""; S.CharacterTags = new(); _character.Text = ""; ShowCharacterChips(); return Task.CompletedTask; }))),
                     _charChips,
                     Row("Stil / Künstler", _style, Cols(Btn("Suchen …", () => AnimaDexPage.ShowAsync(Navigation, S, ApplyAnimaDex, true)), Btn("✕", () => { _style.Text = ""; return Task.CompletedTask; }))),
-                    _prompt, _figuresBox, _negative, Cols(Btn("✨ Verbessern …", AssistAsync), Btn("⤢ Groß bearbeiten", EditPromptLargeAsync)), TagSuggestRow()), BuildSegmentSection());
+                    _prompt, _figuresBox, _negative, Cols(Btn("✨ Verbessern …", () => AssistAsync()), Btn("Bild → Prompt …", ImageToPromptAsync)), Cols(Btn("⤢ Groß bearbeiten", EditPromptLargeAsync)), TagSuggestRow()), BuildSegmentSection());
         Put(1, Plain("Modell", modelTile, Btn("Modell wählen …", PickModelAsync), _blocksInfo), Plain("LoRAs", _loraRows, Btn("LoRA hinzufügen …", PickLorasAsync)));
         Put(2, new VerticalStackLayout { Spacing = 10, Padding = new Thickness(0, 10, 0, 10), Children = { Row("Quelle", _source), _templateBox, _imageBox, _initBox, _cnBox, _aspectBox } });
         Put(3, Section("Generierung",
@@ -629,13 +629,21 @@ public sealed partial class MainPage : ContentPage
         }
     }
 
-    /// <summary>Prompt mit einem Sprachmodell überarbeiten.</summary>
-    private async Task AssistAsync()
+    /// <summary>Bild wählen und vom Sprachmodell als Prompt beschreiben lassen.</summary>
+    private async Task ImageToPromptAsync()
+    {
+        if (await PickImageFileAsync("Bild für den Prompt wählen") is not { } file) return;
+        var data = await ReadAllAsync(file);
+        await AssistAsync(await Task.Run(() => ForeignImage.ToJpeg(data)));
+    }
+
+    /// <summary>Prompt mit einem Sprachmodell überarbeiten; mit Bild: aus dem Bild schreiben lassen.</summary>
+    private async Task AssistAsync(byte[]? jpeg = null)
     {
         ReadUi();
         bool pose = _t.Source != 0 && (S.UseInitImage || S.UseControlNet);
-        var r = new AssistRequest(AssistMode.Improve, S.Prompt, "", _client?.FamilyOf(S.Model) ?? "", S.Character, S.Style, pose, S.MainTriggerTags());
-        if (await PromptAssistPage.ShowAsync(Navigation, S.Llm, r) is { } text) { _prompt.Text = text; ReadUi(); }
+        var r = new AssistRequest(jpeg == null ? AssistMode.Improve : AssistMode.Image, S.Prompt, "", _client?.FamilyOf(S.Model) ?? "", S.Character, S.Style, pose, S.MainTriggerTags(), jpeg);
+        if (await PromptAssistPage.ShowAsync(Navigation, S.Llm, r, async () => await PickImageFileAsync("Bild wählen") is { } f ? await ReadAllAsync(f) : null) is { } text) { _prompt.Text = text; ReadUi(); }
         _t.Save();
     }
 
@@ -1693,6 +1701,7 @@ public sealed partial class MainPage : ContentPage
             case ViewerAction.Inpaint: await InpaintAsync(r); break;
             case ViewerAction.UseSeed: _seed.Text = r.Seed.ToString(); _status.Text = $"Seed {r.Seed} übernommen."; break;
             case ViewerAction.UseAsImage: await UseImageAsync(await File.ReadAllBytesAsync(r.LocalPath!)); _status.Text = "Ergebnis als eigenes Bild gesetzt."; break;
+            case ViewerAction.ToPrompt: { var data = await File.ReadAllBytesAsync(r.LocalPath!); await AssistAsync(await Task.Run(() => ForeignImage.ToJpeg(data))); break; }
             case ViewerAction.ToggleStar: await ToggleStarAsync(r); break;
             case ViewerAction.Remove:
                 _results.Remove(r);
