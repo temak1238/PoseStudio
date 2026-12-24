@@ -415,6 +415,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         File.WriteAllText(Path.Combine(dir, tag + "-swarm-bloecke.txt"), await sw.ShowBlocksForShotAsync());   // Anima-Blockzahl (nur im Speicher)
         await Task.Delay(1000);
         SaveWindowShot(sw, Path.Combine(dir, tag + "-swarm-bloecke.png"));
+        File.WriteAllText(Path.Combine(dir, tag + "-swarm-verbessern.txt"), await sw.AssistForShotAsync(Path.Combine(dir, tag + "-swarm-verbessern.png")));
     }
 
     internal static void SaveWindowShot(Window w, string path)

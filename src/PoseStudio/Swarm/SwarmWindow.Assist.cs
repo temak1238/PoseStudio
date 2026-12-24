@@ -34,5 +34,19 @@ public partial class SwarmWindow
         _s.Prompt = PromptBox.Text;
     }
 
-    internal string TestPromptText { get => PromptBox.Text; set => PromptBox.Text = value; }
+    /// <summary>Für den Fenstertest: Knopf drücken, Fenster fotografieren, Prompt ersetzen und mit Rückgängig zurückholen (nur im Speicher, ohne Anfrage).</summary>
+    internal async Task<string> AssistForShotAsync(string png)
+    {
+        PromptBox.Text = "1girl, red dress";
+        Assist_Click(this, new RoutedEventArgs());
+        _assist!.Left = -20000;
+        await Task.Delay(1000);
+        MainWindow.SaveWindowShot(_assist, png);
+        var r = AssistRequestOf(AssistMode.Improve, "x");
+        SetPrompt("1girl, night");
+        string after = PromptBox.Text;
+        PromptBox.Undo();
+        _assist.Close();
+        return $"Familie „{r.Family}“, Pose aus Szene {r.PoseFromScene}, Trigger {r.Triggers?.Count}; {r.Prompt} → {after} → Rückgängig: {PromptBox.Text}";
+    }
 }
