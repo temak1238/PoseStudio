@@ -144,6 +144,8 @@ public sealed class SwarmClient : IDisposable
     /// <summary>Wurde die Blockzahl dieses Modells schon abgefragt (auch erfolglos)?</summary>
     public bool BlocksQueried(SwarmModel m) => _detectedBlocks.ContainsKey(m.Name);
 
+    /// <summary>Modellfamilie eines Modells aus der zuletzt geladenen Liste („“ = unbekannt).</summary>
+    public string FamilyOf(string? model) => FindModel(model)?.Family ?? "";
     private SwarmModel? FindModel(string? model) => AnimaBlocks.Find(_allModels.GetValueOrDefault("Stable-Diffusion") ?? new(), model);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int?> _detectedBlocks = new(StringComparer.OrdinalIgnoreCase);
 

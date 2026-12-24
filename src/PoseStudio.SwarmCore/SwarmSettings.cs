@@ -302,6 +302,8 @@ public sealed class SwarmSettings
     public bool RefineTurboAuto { get; set; }
     /// <summary>Video aus einem Ergebnis (global, gehört nicht zum Profil).</summary>
     public VideoSettings Video { get; set; } = new();
+    /// <summary>Sprachmodell für „Prompt verbessern“ (global, gehört nicht zum Profil; der API-Schlüssel liegt getrennt, siehe <see cref="LlmKeys"/>).</summary>
+    public LlmSettings Llm { get; set; } = new();
     public Dictionary<string, SwarmSettings> Profiles { get; set; } = new();
     public string? WindowPlacement { get; set; }
 
@@ -318,6 +320,7 @@ public sealed class SwarmSettings
         c.FigurePrompts = FigurePrompts.Select(f => f.Clone()).ToList();
         c.LoraTagChoices = new(StringComparer.OrdinalIgnoreCase);   // gehört nicht zum Profil
         c.ModelBlocks = new(StringComparer.OrdinalIgnoreCase);
+        c.Llm = new();
         c.VaeByFamily = new(VaeByFamily);
         c.ControlModelByFamily = new(ControlModelByFamily);
         c.ImageControlModelByFamily = new(ImageControlModelByFamily);
@@ -327,10 +330,10 @@ public sealed class SwarmSettings
     /// <summary>Profil anwenden (Server-Adresse und Profilliste bleiben).</summary>
     public void ApplyProfile(SwarmSettings p)
     {
-        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest; var initFrom = InitFromFile; var initFile = InitFile; var keepDays = ClearKeepDays; var keepStar = ClearKeepStarred; var video = Video; var blocks = ModelBlocks;
+        var url = Url; var profiles = Profiles; var place = WindowPlacement; var dex = AnimaDexUrl; var dexTags = AnimaDexWithTags; var custom = CustomSegments; var tagChoices = LoraTagChoices; var suggest = TagSuggest; var initFrom = InitFromFile; var initFile = InitFile; var keepDays = ClearKeepDays; var keepStar = ClearKeepStarred; var video = Video; var blocks = ModelBlocks; var llm = Llm;
         foreach (var prop in typeof(SwarmSettings).GetProperties().Where(x => x.CanWrite))
             prop.SetValue(this, prop.GetValue(p.CloneProfile()));
-        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest; InitFromFile = initFrom; InitFile = initFile; ClearKeepDays = keepDays; ClearKeepStarred = keepStar; Video = video; ModelBlocks = blocks;
+        Url = url; Profiles = profiles; WindowPlacement = place; AnimaDexUrl = dex; AnimaDexWithTags = dexTags; CustomSegments = custom; LoraTagChoices = tagChoices; TagSuggest = suggest; InitFromFile = initFrom; InitFile = initFile; ClearKeepDays = keepDays; ClearKeepStarred = keepStar; Video = video; ModelBlocks = blocks; Llm = llm;
         TakeSegmentsFromPrompt();
     }
 

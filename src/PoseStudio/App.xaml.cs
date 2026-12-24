@@ -21,6 +21,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         PowerThrottling.OptOut();
+        Swarm.LlmKeyFile.Register();
         DispatcherUnhandledException += (_, args) =>
         {
             MessageBox.Show(args.Exception.Message, "Pose Studio – Fehler", MessageBoxButton.OK, MessageBoxImage.Error);
@@ -556,6 +557,14 @@ public partial class App : Application
                 File.WriteAllText(e.Args[2], r);
                 Environment.Exit(0);
             });
+            return;
+        }
+
+        if (e.Args.Length >= 2 && e.Args[0] == "--llm-test")
+        {
+            // --llm-test <ordner>: „Prompt verbessern“ gegen einen nachgebauten Server prüfen (ohne Internet, ohne Benutzerprofil)
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Dispatcher.InvokeAsync(async () => { await LlmTest.RunAsync(e.Args[1]); Environment.Exit(0); });
             return;
         }
 

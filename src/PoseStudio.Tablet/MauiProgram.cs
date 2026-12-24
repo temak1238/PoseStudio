@@ -23,6 +23,7 @@ public static class MauiProgram
 		builder.Logging.AddDebug();
 #endif
 
+		PromptAssistPage.RegisterKeys();
 		return builder.Build();
 	}
 }
