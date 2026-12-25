@@ -54,7 +54,7 @@ public partial class MainActivity
         var s = Styles[Math.Clamp(sp.Style, 0, Styles.Length - 1)];
         var m = new Mannequin();
         if (s.Face != null) m.SetFace(s.Face);
-        m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, sp.Body.Clone());
+        m.SetFigure(s.Style, true, sp.Body.Clone());
         m.BodyColor = BodyColorFor(s.Style, sp.BodyColor, s.Face);
         m.SetClothing(sp.Clothes.Clone());
         m.SetHair(sp.Hair.Clone());

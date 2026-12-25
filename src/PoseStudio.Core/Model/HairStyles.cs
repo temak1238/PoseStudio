@@ -21,10 +21,12 @@ public sealed class HairSettings
     public double Lift { get; set; }
     /// <summary>Unordnung in %: Strähnen unterschiedlich lang und unterschiedlich stark bewegt.</summary>
     public double Messiness { get; set; } = 35;
+    /// <summary>Wellen in %: 0 = glatt, 100 = kräftige Locken.</summary>
+    public double Wave { get; set; }
     /// <summary>Zufallsvariante der Strähnen.</summary>
     public int Seed { get; set; } = 1;
-    /// <summary>Realistische Figur: Frisur aus dem MakeHuman-Pack Hair 01 (Id), "auto" = nach Figur, "none" = eigene Zöpfe
-    /// (Pferdeschwanz, Twintails, Dutt aus <see cref="Style"/> auf einer Haarkappe).</summary>
+    /// <summary>Realistische Figur: Frisur aus dem MakeHuman-Pack Hair 01 (Id), "auto" = nach Figur, "none" = eigene
+    /// Strähnen-Frisur aus <see cref="Style"/> (mit Pony, Länge, Wind …).</summary>
     public string MhHair { get; set; } = "auto";
 
     public HairSettings Clone() => (HairSettings)MemberwiseClone();
@@ -36,6 +38,7 @@ public sealed class HairSettings
         Wind = Math.Clamp(Wind, 0, 100);
         Lift = Math.Clamp(Lift, 0, 100);
         Messiness = Math.Clamp(Messiness, 0, 100);
+        Wave = Math.Clamp(Wave, 0, 100);
         if (HairStyleDef.Find(Style) == null && Style != "auto") Style = "auto";
         if (BangsDef.Find(Bangs) == null) Bangs = "gerade";
     }
@@ -71,6 +74,12 @@ public sealed record StrandGroup
     public (double Phi, double Theta)? Tie { get; init; }
     /// <summary>Austrittsrichtung am Haargummi (Kopf-System, wird normiert).</summary>
     public Vector3D TieDirection { get; init; } = new(0, -0.3, -1);
+    /// <summary>Zusammengebundene Haare als Zopf geflochten statt als offener Schweif.</summary>
+    public bool Braid { get; init; }
+    /// <summary>Wie weit die Strähne am Ansatz absteht (0 = liegt an).</summary>
+    public double Spread { get; init; } = 0.25;
+    /// <summary>Zufällige Drehung der Kämmrichtung (± Grad).</summary>
+    public double Scatter { get; init; }
     public int Segments { get; init; } = 10;
     /// <summary>Liegt auf ganzer Länge am Kopf an (Kurzhaar).</summary>
     public bool HugAll { get; init; }
@@ -85,24 +94,29 @@ public sealed record HairStyleDef(string Id, string Name, double CapBack, IReadO
     public double SideLocks { get; init; }
 
     // Deckhaar: Seiten und Hinterkopf, Ansätze verteilt; vorne bleibt das Gesicht frei (Pony kommt extra)
-    private static StrandGroup Cover(double length, int segments = 10, double stiffness = 3, double width = 0.072) => new()
+    private static StrandGroup Cover(double length, int segments = 10, double stiffness = 3, double width = 0.058) => new()
     {
-        PhiFrom = 20, PhiTo = 78, ThetaFrom = 66, ThetaTo = 294, Rows = 3, Cols = 15,
+        PhiFrom = 20, PhiTo = 78, ThetaFrom = 66, ThetaTo = 294, Rows = 4, Cols = 17,
         Length = length, Width = width, Stiffness = stiffness, Segments = segments
     };
     // Oberkopf vorne nach hinten gekämmt (unter dem Pony bzw. bei offener Stirn sichtbar)
     private static StrandGroup Top(double length, int segments = 10) => new()
     {
-        PhiFrom = 8, PhiTo = 26, ThetaFrom = -50, ThetaTo = 50, Rows = 1, Cols = 5,
-        Length = length, Width = 0.075, Stiffness = 4, Sweep = 180, Segments = segments
+        PhiFrom = 8, PhiTo = 26, ThetaFrom = -60, ThetaTo = 60, Rows = 2, Cols = 8,
+        Length = length, Width = 0.055, Stiffness = 4, Sweep = 180, Segments = segments
     };
 
     public static readonly IReadOnlyList<HairStyleDef> All = new[]
     {
         new HairStyleDef("kurz", "Kurz", 118, new[]
         {
-            Cover(0.075, 4, 5, 0.06) with { Rows = 4, Cols = 15, FixedLength = true, HugAll = true },
-            Top(0.11, 5) with { Stiffness = 5, FixedLength = true, HugAll = true },
+            Cover(0.125, 7, 5, 0.034) with { PhiFrom = 14, PhiTo = 74, Rows = 4, Cols = 21, HugAll = true, FixedLength = true, Scatter = 9 },
+            Top(0.13, 7) with { Stiffness = 5, FixedLength = true, HugAll = true, Width = 0.036, Scatter = 9 },
+        }),
+        new HairStyleDef("strubbel", "Strubbelig", 118, new[]
+        {
+            Cover(0.115, 6, 7, 0.030) with { PhiFrom = 10, PhiTo = 80, Rows = 5, Cols = 18, FixedLength = true, Spread = 0.42, Scatter = 32 },
+            Top(0.10, 6) with { Stiffness = 7, FixedLength = true, Spread = 0.40, Width = 0.030, Scatter = 45 },
         }),
         new HairStyleDef("bob", "Bob (Kinnlänge)", 125, new[] { Cover(0.10, 8, 3.5), Top(0.12, 8) }) { SideLocks = 0.12 },
         new HairStyleDef("schulter", "Schulterlang", 128, new[] { Cover(0.20), Top(0.22) }) { SideLocks = 0.2 },
@@ -110,33 +124,47 @@ public sealed record HairStyleDef(string Id, string Name, double CapBack, IReadO
         new HairStyleDef("sehrlang", "Sehr lang (Hüfte)", 128, new[] { Cover(0.58, 14), Top(0.6, 14) }) { SideLocks = 0.42 },
         new HairStyleDef("zopf", "Pferdeschwanz", 132, new[]
         {
-            new StrandGroup { Tie = (62, 180), TieDirection = new Vector3D(0, 0.15, -1), Cols = 11, Length = 0.32, Width = 0.05, Stiffness = 4, Segments = 12 },
+            new StrandGroup { Tie = (58, 180), TieDirection = new Vector3D(0, 0.15, -1), Cols = 15, Length = 0.36, Width = 0.032, Stiffness = 4, Segments = 12 },
         }) { SideLocks = 0.14 },
         new HairStyleDef("zoepfe", "Zwei Zöpfe (Twintails)", 132, new[]
         {
-            new StrandGroup { Tie = (58, 105), TieDirection = new Vector3D(1, 0.1, -0.35), Cols = 9, Length = 0.34, Width = 0.046, Stiffness = 4, Segments = 12 },
-            new StrandGroup { Tie = (58, -105), TieDirection = new Vector3D(-1, 0.1, -0.35), Cols = 9, Length = 0.34, Width = 0.046, Stiffness = 4, Segments = 12 },
+            new StrandGroup { Tie = (58, 112), TieDirection = new Vector3D(1, 0.1, -0.35), Cols = 13, Length = 0.38, Width = 0.028, Stiffness = 4, Segments = 12 },
+            new StrandGroup { Tie = (58, -112), TieDirection = new Vector3D(-1, 0.1, -0.35), Cols = 13, Length = 0.38, Width = 0.028, Stiffness = 4, Segments = 12 },
         }) { SideLocks = 0.14 },
-        new HairStyleDef("dutt", "Dutt", 132, Array.Empty<StrandGroup>()) { Bun = (48, 180, 0.048), SideLocks = 0.12 },
+        new HairStyleDef("geflochten", "Geflochtener Zopf", 132, new[]
+        {
+            new StrandGroup { Tie = (92, 180), TieDirection = new Vector3D(0, -0.6, -1), Braid = true, Length = 0.42, Width = 0.034, Stiffness = 2.5, Segments = 14 },
+        }) { SideLocks = 0.14 },
+        new HairStyleDef("zoepfegefl", "Zwei geflochtene Zöpfe", 132, new[]
+        {
+            new StrandGroup { Tie = (98, 128), TieDirection = new Vector3D(0.8, -0.8, -0.3), Braid = true, Length = 0.36, Width = 0.028, Stiffness = 2, Segments = 14 },
+            new StrandGroup { Tie = (98, -128), TieDirection = new Vector3D(-0.8, -0.8, -0.3), Braid = true, Length = 0.36, Width = 0.028, Stiffness = 2, Segments = 14 },
+        }) { SideLocks = 0.12 },
+        new HairStyleDef("halboffen", "Halboffen", 128, new[]
+        {
+            Cover(0.36, 12) with { PhiFrom = 52, Rows = 3 },
+            new StrandGroup { Tie = (46, 180), TieDirection = new Vector3D(0, 0.1, -1), Cols = 11, Length = 0.26, Width = 0.030, Stiffness = 3, Segments = 10 },
+        }) { SideLocks = 0.28 },
+        new HairStyleDef("dutt", "Dutt", 132, Array.Empty<StrandGroup>()) { Bun = (46, 180, 0.050), SideLocks = 0.12 },
     };
 
     public static HairStyleDef? Find(string id) => All.FirstOrDefault(s => s.Id == id);
 }
 
-/// <summary>Pony-Varianten (unabhängig von der Frisur kombinierbar).</summary>
+/// <summary>Pony-Varianten (unabhängig von der Frisur kombinierbar). Länge 1 = bis knapp über die Augenbrauen.</summary>
 public sealed record BangsDef(string Id, string Name, double CapFront, IReadOnlyList<StrandGroup> Groups)
 {
     private static StrandGroup Fringe(double from, double to, int cols, double length, double sweep) => new()
     {
-        PhiFrom = 14, PhiTo = 34, ThetaFrom = from, ThetaTo = to, Rows = 2, Cols = cols,
-        Length = length, Width = 0.05, Stiffness = 5, WindFactor = 0.3, Sweep = sweep, FixedLength = true, Scales = false, Segments = 6
+        PhiFrom = 8, PhiTo = 36, ThetaFrom = from, ThetaTo = to, Rows = 3, Cols = cols,
+        Length = length, Width = 0.036, Stiffness = 5, WindFactor = 0.3, Sweep = sweep, Spread = 0.16, Scatter = 5, FixedLength = true, Scales = false, Segments = 6
     };
 
     public static readonly IReadOnlyList<BangsDef> All = new[]
     {
-        new BangsDef("gerade", "Gerader Pony", 40, new[] { Fringe(-52, 52, 8, 0.105, 0) }),
-        new BangsDef("seitlich", "Seitlicher Pony", 40, new[] { Fringe(-52, 52, 8, 0.12, 38) }),
-        new BangsDef("scheitel", "Mittelscheitel", 40, new[] { Fringe(-55, -6, 4, 0.13, 32), Fringe(6, 55, 4, 0.13, -32) }),
+        new BangsDef("gerade", "Gerader Pony", 40, new[] { Fringe(-60, 60, 11, 1.0, 0) }),
+        new BangsDef("seitlich", "Seitlicher Pony", 40, new[] { Fringe(-60, 54, 11, 1.06, 38) }),
+        new BangsDef("scheitel", "Mittelscheitel", 40, new[] { Fringe(-60, -5, 6, 1.15, 42), Fringe(5, 60, 6, 1.15, -42) }),
         new BangsDef("offen", "Stirn frei", 58, Array.Empty<StrandGroup>()),
     };
 

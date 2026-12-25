@@ -365,6 +365,14 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--hair-sheet")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            FigureSheetTest.Hair(e.Args[1], e.Args[2..]);
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--figure-sheet")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

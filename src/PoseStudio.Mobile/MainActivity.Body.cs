@@ -66,7 +66,7 @@ public partial class MainActivity
             var pose = m.GetPose();
             var sel = m.Selected?.Id;
             m.SetFace(s.Face ?? FaceKinds.Real);
-            m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, props);
+            m.SetFigure(s.Style, true, props);
             ApplyColors(m, s.Style);
             ApplyLook(m);
             m.SetPose(pose);

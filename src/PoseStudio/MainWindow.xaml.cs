@@ -952,6 +952,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             _hairAxes.Add(new AxisViewModel(label, min, max, get, v => { set(v); HairChanged(); }));
         Add("Länge (%)", 40, 180, () => _hair.Length, v => _hair.Length = v);
         Add("Fülle (%)", 50, 200, () => _hair.Volume, v => _hair.Volume = v);
+        Add("Wellen (%)", 0, 100, () => _hair.Wave, v => _hair.Wave = v);
         Add("Wind (%)", 0, 100, () => _hair.Wind, v => _hair.Wind = v);
         Add("Wehrichtung (°)", -180, 180, () => _hair.WindDirection, v => _hair.WindDirection = v);
         Add("Schwung (%)", 0, 100, () => _hair.Lift, v => _hair.Lift = v);
@@ -972,20 +973,25 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     /// <summary>Frisuren passend zum Figurenstil (Liste im Bedienfeld und im Frisuren-Fenster).</summary>
     private List<HairChoice> _hairChoices = new();
-    private bool _hairReal = true;
+    private FigureStyle? _hairListFor;
 
-    private void SetHairLists(bool real)
+    private void SetHairLists(FigureStyle style)
     {
-        if (_hairReal == real && _hairChoices.Count > 0) return;
-        _hairReal = real;
-        _hairChoices = HairChoice.For(real ? FigureStyle.RealFemale : FigureStyle.Female);
+        // drei Listen: Realistisch (mit MakeHuman-Frisuren), Gliederpuppe (Standard = keine Haare), alle übrigen
+        var kind = style.IsReal() ? FigureStyle.RealFemale : style == FigureStyle.Mannequin ? FigureStyle.Mannequin : FigureStyle.Female;
+        if (_hairListFor == kind && _hairChoices.Count > 0) return;
+        _hairListFor = kind;
+        _hairChoices = HairChoice.For(kind);
         _suppressHair = true;
         HairStyleCombo.ItemsSource = _hairChoices.Select(c => c.Name).ToList();
         HairStyleCombo.SelectedIndex = HairChoice.IndexOf(_hairChoices, _hair, CurrentStyle);
-        BangsCombo.IsEnabled = !real; // realistisch: Pony nur über die MakeHuman-Frisuren
+        UpdateBangsEnabled();
         _suppressHair = false;
         _hairLibrary?.Reload();
     }
+
+    /// <summary>Pony gibt es bei allen eigenen Strähnen-Frisuren (nicht bei den festen MakeHuman-Frisuren).</summary>
+    private void UpdateBangsEnabled() => BangsCombo.IsEnabled = CurrentStyle.IsReal() ? _hair.MhHair == "none" && _hair.Style != "auto" : CurrentStyle != FigureStyle.Mannequin || _hair.Style != "auto";
 
     private void ApplyHairChoice(HairChoice c, bool updateCombo)
     {
@@ -1018,6 +1024,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void HairChanged()
     {
         if (_suppressHair || !_ready) return;
+        UpdateBangsEnabled();
         _figure.SetHair(_hair);
         PoseChanged();
     }
@@ -1375,11 +1382,11 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _figure.SetHair(_hair);
         _figure.SetClothing(_clothes);
         _figure.SetSeatBlock(SeatCheck.IsChecked == true);
-        HairCheck.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
-        HairExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin; // Wind gilt auch für Röcke und Kleider
+        HairCheck.IsEnabled = true;
+        HairExpander.IsEnabled = true; // Wind gilt auch für Röcke und Kleider
         ClothesExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
         SetClothLists(CurrentStyle.IsReal());
-        SetHairLists(CurrentStyle.IsReal());
+        SetHairLists(CurrentStyle);
         FaceRow.Visibility = CurrentStyle.IsReal() || CurrentStyle.IsAnime() ? Visibility.Visible : Visibility.Collapsed;
         PoseChanged();
         if (_ready) RefreshFigureList();

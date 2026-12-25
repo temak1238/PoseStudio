@@ -119,6 +119,44 @@ internal static class FigureSheetTest
         File.WriteAllText(Path.Combine(folder, $"{string.Join("-", list)}.txt"), log.ToString());
     }
 
+    /// <summary>Testmodus --hair-sheet: alle Frisuren aus der Nähe (vorne, schräg, hinten; normal und Cel-Shading).</summary>
+    public static void Hair(string folder, string[] styles)
+    {
+        Directory.CreateDirectory(folder);
+        foreach (var st in (styles.Length > 0 ? styles : new[] { "AnimeFemale" }).Select(Enum.Parse<FigureStyle>))
+        {
+            var all = HairStyleDef.All.Where(h => h.Id != "none").ToList();
+            var time = System.Diagnostics.Stopwatch.StartNew(); var log = new System.Text.StringBuilder();
+            for (int part = 0; part * 6 < all.Count; part++)
+            {
+            var s = new Sheet(6, 4);
+            for (int i = 0; i < 6 && part * 6 + i < all.Count; i++)
+            {
+                var def = all[part * 6 + i];
+                var m = Fig(st, "Neutral stehen (A-Pose)", null, x => x.SetHair(new HairSettings { Style = def.Id, MhHair = "none" }), true);
+                var t = Head(m) + new V3(0, -0.07, 0);
+                time.Restart(); for (int k = 0; k < 10; k++) m.Update(); log.AppendLine($"{st} {def.Id}: Update {time.ElapsedMilliseconds / 10.0:F1} ms");
+                
+                s.Put(i, 0, Shot(m, 20, 3, 1.15, t)); s.Put(i, 1, Shot(m, 90, 3, 1.15, t)); s.Put(i, 2, Shot(m, 200, 8, 1.15, t));
+                s.Put(i, 3, Shot(m, 20, 3, 1.15, t, new LightSettings { Toon = true }));
+            }
+            s.Save(Path.Combine(folder, $"frisuren-{st}-{part + 1}.jpg"));
+            }
+            // Regler: Wellen, Pony, Fülle, Länge, Wind
+            var v = new Sheet(6, 2); int n = 0;
+            void Var(string style, Action<HairSettings> set, double yaw = 25)
+            {
+                var h = new HairSettings { Style = style, MhHair = "none", Wind = 0 }; set(h);
+                var m = Fig(st, "Neutral stehen (A-Pose)", null, x => x.SetHair(h), true);
+                v.Put(n % 6, n / 6, Shot(m, yaw, 3, 1.25, Head(m) + new V3(0, -0.08, 0))); n++;
+            }
+            Var("lang", h => h.Wave = 40); Var("lang", h => h.Wave = 100); Var("zopf", h => h.Wave = 80, 70); Var("bob", h => h.Wave = 60); Var("schulter", h => h.Volume = 200); Var("schulter", h => h.Volume = 50);
+            Var("bob", h => h.Bangs = "seitlich"); Var("lang", h => h.Bangs = "scheitel"); Var("zopf", h => h.Bangs = "offen"); Var("kurz", h => h.Bangs = "offen"); Var("lang", h => h.Wind = 100); Var("zoepfegefl", h => h.Lift = 75);
+            v.Save(Path.Combine(folder, $"varianten-{st}.jpg"));
+            File.WriteAllText(Path.Combine(folder, $"{st}.txt"), log.ToString());
+        }
+    }
+
     private static P3 Head(Mannequin m) => m["head"].World.Transform(new P3(0, 0.05, 0));
 
     private static Mannequin Fig(FigureStyle st, string pose, Proportions? p = null, Action<Mannequin>? setup = null, bool hair = false)

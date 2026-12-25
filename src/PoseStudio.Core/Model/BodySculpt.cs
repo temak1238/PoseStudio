@@ -552,7 +552,7 @@ internal sealed class BodySculpt
     }
 
     /// <summary>Anime-Kopf (Maße vor AnimeK): runder Schädel, flächiges Gesicht, weiche Wangen, schmales Kinn, kleine Stupsnase.</summary>
-    private float AnimeHead(Vector3 q)
+    private float AnimeHead(Vector3 q, bool ears)
     {
         var a = new Vector3(Math.Abs(q.X), q.Y, q.Z);
         var (c, r) = AnimeSkull(_female);
@@ -561,14 +561,16 @@ internal sealed class BodySculpt
         d += 0.0022f * Gauss((a - new Vector3(0.034f, 0.096f, 0.074f)).Length(), 0.017f);                       // Augenpartie leicht zurück
         d = Uni(d, Cap(q, new(0, 0.089f, 0.0730f), new(0, 0.0725f, 0.0800f), 0.0022f, 0.0032f), 0.016f);         // Nase
         d = Uni(d, Ell(q - new Vector3(0, 0.0235f, 0.0520f), new Vector3(0.0120f, 0.0100f, 0.0130f) * (_female ? 1f : 1.25f)), 0.030f); // Kinn
-        return Uni(d, Ear(a - new Vector3(0.0765f, 0.088f, -0.008f)), 0.010f);
+        return !ears ? d : Uni(d, Ear(a - new Vector3(0.0765f, 0.088f, -0.008f)), 0.010f);
     }
 
-    private float HeadShape(Vector3 p)
+    private float HeadShape(Vector3 p) => HeadShape(p, true);
+
+    private float HeadShape(Vector3 p, bool ears)
     {
         var q = p - new Vector3(0, HeadY, 0); // Kopf-System
         var a = new Vector3(Math.Abs(q.X), q.Y, q.Z);
-        if (_anime) return AnimeHead(q / AnimeK(_female)) * AnimeK(_female);
+        if (_anime) return AnimeHead(q / AnimeK(_female), ears) * AnimeK(_female);
         var (c, r) = SkullOf(_female);
         float d = Ell(q - c, r);
         d = Uni(d, _jaw.D(q), 0.035f);
@@ -592,7 +594,7 @@ internal sealed class BodySculpt
             d = Uni(d, Ell(q - new Vector3(0, 0.0480f, 0.0755f), new Vector3(0.0210f, 0.0055f, 0.0080f)), 0.014f);     // Oberlippe
             d = Uni(d, Ell(q - new Vector3(0, 0.0400f, 0.0745f), new Vector3(0.0180f, 0.0058f, 0.0080f)), 0.012f);     // Unterlippe
             d = Uni(d, Ell(q - new Vector3(0, 0.0130f, 0.0660f), new Vector3(0.0210f, 0.0130f, 0.0140f)), 0.018f);     // Kinn
-            d = Uni(d, Ear(a - new Vector3(0.0790f, 0.098f, -0.010f)), 0.009f);
+            if (ears) d = Uni(d, Ear(a - new Vector3(0.0790f, 0.098f, -0.010f)), 0.009f);
         }
         else
         {
@@ -606,7 +608,7 @@ internal sealed class BodySculpt
             d = Uni(d, Ell(q - new Vector3(0, 0.0495f, 0.0775f), new Vector3(0.0210f, 0.0062f, 0.0085f)), 0.010f);     // Oberlippe
             d = Uni(d, Ell(q - new Vector3(0, 0.0400f, 0.0760f), new Vector3(0.0180f, 0.0064f, 0.0085f)), 0.008f);     // Unterlippe
             d = Uni(d, Ell(q - new Vector3(0, 0.0165f, 0.0635f), new Vector3(0.0150f, 0.0110f, 0.0130f)), 0.020f);     // Kinn
-            d = Uni(d, Ear(a - new Vector3(0.0755f, 0.098f, -0.010f)), 0.009f);
+            if (ears) d = Uni(d, Ear(a - new Vector3(0.0755f, 0.098f, -0.010f)), 0.009f);
         }
         return d;
     }
@@ -622,6 +624,30 @@ internal sealed class BodySculpt
         bool an = kind == SculptKind.Anime; float k = an ? AnimeK(female) : 1;
         var (c, r) = an ? AnimeSkull(female) : SkullOf(female);
         return (new Point3D(0, c.Y * k - Drop(an), c.Z * k), new Vector3D(r.X * k, r.Y * k, r.Z * k));
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(bool, bool), HairBase> HairBases = new();
+
+    /// <summary>Kopfoberfläche unter den Haaren (ohne Ohren) bis zum Haaransatz, im Gelenk-System des Kopfs.</summary>
+    public HairBase HairSurface()
+    {
+        float k = _anime ? AnimeK(_female) : 1, drop = Drop(_anime);
+        return HairBases.GetOrAdd((_female, _anime), _ =>
+        {
+            var (c0, _) = _anime ? AnimeSkull(_female) : SkullOf(_female); var c = c0 * k;
+            float m = _female ? 0 : 0.003f;
+            var line = _anime
+                ? new[] { (0f, 0.171f), (28f, 0.168f), (50f, 0.150f), (66f, 0.104f), (74f, 0.106f), (80f, 0.120f), (100f, 0.120f), (108f, 0.100f), (120f, 0.078f), (150f, 0.064f), (180f, 0.062f) }
+                : new[] { (0f, 0.177f + m), (28f, 0.176f + m), (50f, 0.156f + m), (66f, 0.106f), (74f, 0.110f), (80f, 0.129f), (100f, 0.129f), (109f, 0.106f), (121f, 0.082f), (150f, 0.067f), (180f, 0.064f) };
+            float up = 0.63f - drop;
+            Vector3 Hit(Vector3 dir)
+            {
+                float t = 0.17f * k;
+                for (int i = 0; i < 40; i++) { float d = HeadShape(c + dir * t + new Vector3(0, up, 0), false); if (Math.Abs(d) < 0.00005f) break; t -= d * 0.85f; }
+                return c + dir * t;
+            }
+            return HairBase.Build(Hit, th => HairBase.Lerp(line, th) * k, new Vector3(0, -drop, 0), c - new Vector3(0, drop, 0), (_anime ? 0.121f : 0.1285f) * k - drop);
+        });
     }
 
     /// <summary>Nasenspitze im Gelenk-System des Kopfs.</summary>

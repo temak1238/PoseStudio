@@ -106,7 +106,6 @@ public partial class MainActivity
     {
         _hairBox.RemoveAllViews();
         var st = CurrentStyle;
-        if (st == FigureStyle.Mannequin) { _hairBox.AddView(Note("Die Gliederpuppe hat keine Haare.")); return; }
         var opts = HairOption.For(st);
         _hairBox.AddView(Label("Frisur"));
         _hairBox.AddView(MakeSpinner(opts.Select(o => o.Name).ToList(), HairOption.IndexOf(opts, _hair, st), i =>
@@ -119,11 +118,10 @@ public partial class MainActivity
         var line = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         line.AddView(ColorButton(() => _hairColor, c => { _hairColor = c; ApplyHair(); }), new LinearLayout.LayoutParams(Dp(56), Dp(48)));
         _hairBox.AddView(line);
-        // Eigene Strähnen-Frisuren (alle Stile außer realistisch, dort nur die beweglichen Zöpfe): Pony, Länge, Fülle, Wind
-        bool strands = !st.IsReal() || _hair.MhHair == "none";
+        // Eigene Strähnen-Frisuren (alle Figuren): Pony, Länge, Fülle, Wellen, Wind
+        bool strands = st.IsReal() ? _hair.MhHair == "none" && _hair.Style != "auto" : st != FigureStyle.Mannequin || _hair.Style != "auto";
         if (strands)
         {
-            if (!st.IsReal())
             {
                 _hairBox.AddView(Label("Pony"));
                 var bangs = BangsDef.All.ToList();
@@ -131,9 +129,10 @@ public partial class MainActivity
             }
             Slider(_hairBox, "Länge (%)", 40, 180, () => _hair.Length, v => { _hair.Length = v; ApplyHair(); });
             Slider(_hairBox, "Fülle (%)", 50, 200, () => _hair.Volume, v => { _hair.Volume = v; ApplyHair(); });
+            Slider(_hairBox, "Wellen (%)", 0, 100, () => _hair.Wave, v => { _hair.Wave = v; ApplyHair(); });
             Slider(_hairBox, "Wind (%)", 0, 100, () => _hair.Wind, v => { _hair.Wind = v; ApplyHair(); });
         }
-        else _hairBox.AddView(Note("Frisuren aus dem MakeHuman-Pack Hair 01 (CC0). Pferdeschwanz, Zöpfe und Dutt sind beweglich."));
+        else if (st.IsReal()) _hairBox.AddView(Note("Feste Frisur aus dem MakeHuman-Pack Hair 01 (CC0). Die Strähnen-Frisuren am Ende der Liste sind einstellbar und bewegen sich."));
     }
 
     private void ApplyHair()

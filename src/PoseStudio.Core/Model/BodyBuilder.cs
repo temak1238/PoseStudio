@@ -74,7 +74,7 @@ internal sealed class BodyBuilder
         }
 
         /// <summary>Nächster Schnittpunkt eines Strahls mit dem Mesh (Möller-Trumbore).</summary>
-        private Point3D? Cast(Point3D o, Vector3D dir)
+        internal Point3D? Cast(Point3D o, Vector3D dir)
         {
             double best = double.MaxValue;
             for (int i = 0; i + 2 < _t.Length; i += 3)

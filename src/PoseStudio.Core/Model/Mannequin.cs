@@ -357,7 +357,7 @@ public sealed partial class Mannequin
         _propJoint.Parts.Clear();
 
         var builder = new BodyBuilder((id, m, k, u) => AddPart(id, m, k, u));
-        _styleOffsets = null; _mhScalp = null; _sculpt = null;
+        _styleOffsets = null; _mhScalp = null; _mhHairBase = null; _sculpt = null;
         if (Style.IsReal()) BuildMakeHuman();
         else if (Style.IsSculpted()) BuildSculpt();
         else builder.BuildMannequin();

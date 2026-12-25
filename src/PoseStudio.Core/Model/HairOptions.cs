@@ -6,17 +6,17 @@ public sealed record HairOption(string Name, string Category, string MhHair, str
 {
     public const string Standard = "Standard (nach Figur)";
 
-    /// <summary>Frisuren für einen Figurenstil. Realistisch: MakeHuman-Frisuren und bewegliche Zöpfe; sonst eigene Frisuren.</summary>
+    /// <summary>Frisuren für einen Figurenstil: eigene Strähnen-Frisuren für alle, dazu bei Realistisch die MakeHuman-Frisuren.
+    /// Die Gliederpuppe hat ohne Auswahl keine Haare.</summary>
     public static List<HairOption> For(FigureStyle style)
     {
-        var list = new List<HairOption> { new(Standard, "Standard", "auto", "auto") };
+        var list = new List<HairOption> { new(style == FigureStyle.Mannequin ? "Keine Haare" : Standard, "Standard", "auto", "auto") };
         if (style.IsReal())
         {
             foreach (var c in MhCloth.All.Where(c => c.Slot == "hair").OrderBy(c => c.Name))
                 list.Add(new HairOption(c.Name, "MakeHuman", c.Id, "auto"));
-            foreach (var id in Mannequin.TiedStyles)
-                if (HairStyleDef.Find(id) is { } d)
-                    list.Add(new HairOption(d.Name + " (beweglich)", "Zöpfe (beweglich)", "none", id));
+            foreach (var d in HairStyleDef.All)
+                list.Add(new HairOption(d.Name, "Strähnen (einstellbar)", "none", d.Id));
         }
         else
             foreach (var d in HairStyleDef.All)
