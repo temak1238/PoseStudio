@@ -4,7 +4,7 @@ namespace PoseStudio.Tablet;
 
 /// <summary>Tag-Vorschläge wie die Wortvorschläge einer Handy-Tastatur: eine Zeile ganz unten auf der Seite – bei offener Tastatur
 /// schiebt sie sich selbst direkt darüber (Android verkleinert die Seite nicht, die Tastatur liegt darüber). Gilt für mehrere Textfelder; es zählt das, in dem gerade
-/// getippt wird. Antippen ersetzt das angefangene Wort; nicht antippen = es passiert nichts.</summary>
+/// getippt wird. Solange die Tastatur offen ist, rückt auch der übrige Seiteninhalt so weit hoch, dass das Textfeld über der Zeile steht. Antippen ersetzt das angefangene Wort; nicht antippen = es passiert nichts.</summary>
 public sealed class TagSuggestBar : ContentView
 {
     private readonly Func<bool> _enabled;
@@ -50,6 +50,7 @@ public sealed class TagSuggestBar : ContentView
                 if (gap > decor.RootView.Height / 5) ime = gap;
             }
             float shift = 0;
+            ShiftContent(v, decor, ime);
             if (ime > 0 && IsVisible)
             {
                 var loc = new int[2];
@@ -63,11 +64,55 @@ public sealed class TagSuggestBar : ContentView
         catch { /* nur Komfort – nie abstürzen */ }
     }
 
+    private float _shift;   // aktuelle Verschiebung des Seiteninhalts nach oben (Pixel)
+
+    /// <summary>Alles außer der Vorschlagszeile so weit hochschieben, dass das Textfeld über ihr steht. Der Platz für die Zeile bleibt
+    /// auch frei, wenn gerade nichts vorgeschlagen wird – sonst springt die Seite beim Tippen.</summary>
+    private void ShiftContent(Android.Views.View bar, Android.Views.View decor, int ime)
+    {
+        if (bar.Parent is not Android.Views.ViewGroup page) return;
+        float shift = 0;
+        if (ime > 0 && _box is { IsFocused: true } && _box.Handler?.PlatformView is Android.Widget.EditText box)
+        {
+            float dp = box.Resources?.DisplayMetrics?.Density ?? 1;
+            float barHeight = !_enabled() ? 0 : IsVisible && bar.Height > 0 ? bar.Height : 50 * dp;
+            var loc = new int[2];
+            box.GetLocationOnScreen(loc);
+            float top = loc[1] + _shift, caretTop = top, caretBottom = top + box.Height;
+            if (box.Layout is { } l)
+            {
+                int line = l.GetLineForOffset(Math.Max(0, box.SelectionEnd));
+                float text = top + box.TotalPaddingTop - box.ScrollY;
+                caretTop = text + l.GetLineTop(line); caretBottom = text + l.GetLineBottom(line);
+            }
+            int status = AndroidX.Core.View.ViewCompat.GetRootWindowInsets(decor)?.GetInsets(AndroidX.Core.View.WindowInsetsCompat.Type.SystemBars()).Top ?? 0;
+            shift = KeyboardShift.Compute(top, top + box.Height, caretTop, caretBottom, status + 8 * dp, decor.RootView!.Height - ime - barHeight, 6 * dp);
+        }
+        if (Math.Abs(shift - _shift) <= 1 && (shift != 0 || _shift == 0)) return;
+        _shift = shift;
+        for (int i = 0; i < page.ChildCount; i++)
+            if (page.GetChildAt(i) is { } c && c != bar) c.TranslationY = -shift;
+    }
+
+    private IDispatcherTimer? _follow;
+
+    /// <summary>Solange ein Feld den Fokus hat, der Tastatur folgen: Nicht jedes Auf- und Zuklappen löst ein neues Layout aus.</summary>
+    private void Follow()
+    {
+        if (_follow == null)
+        {
+            _follow = Dispatcher.CreateTimer();
+            _follow.Interval = TimeSpan.FromMilliseconds(150);
+            _follow.Tick += (_, _) => { Reposition(); if (_box == null || Handler == null) _follow.Stop(); };
+        }
+        if (!_follow.IsRunning) _follow.Start();
+    }
+
     /// <summary>Textfeld anmelden.</summary>
     public TagSuggestBar Attach(Editor box)
     {
-        box.Focused += (_, _) => { _box = box; Update(); };
-        box.Unfocused += (_, _) => Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400), () => { if (_box == box && !box.IsFocused) { _box = null; Hide(); } });
+        box.Focused += (_, _) => { _box = box; Update(); Follow(); };
+        box.Unfocused += (_, _) => Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400), () => { if (_box == box && !box.IsFocused) { _box = null; Hide(); Reposition(); } });
         box.TextChanged += (_, _) => { if (box.IsFocused) { _box = box; Dispatcher.Dispatch(Update); } };   // Cursorstelle ist erst danach aktuell
         box.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Editor.CursorPosition) && box.IsFocused) { _box = box; Update(); } };
         return this;

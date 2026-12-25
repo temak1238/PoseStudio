@@ -43,6 +43,13 @@ internal static class LlmTest
             Check("Unbekannte entfernen", PromptAssist.Without("a, sparkly moon thing, b, sparkly moon thing", res.Unknown), "a, b");
             Check("Antwort ohne JSON", PromptAssist.Finish(new(AssistMode.TagsToText, "1girl"), PromptAssist.Mask("1girl"), "<think>{hm}</think>A girl.", db).Prompt, "A girl.");
             Check("Tags als Liste", PromptAssist.Finish(new(AssistMode.TextToTags, "a girl"), PromptAssist.Mask("a girl"), """{"tags":["1girl","solo"]}""", db).Prompt, "1girl, solo");
+            // --- Tablet: Textfeld über Tastatur und Vorschlagszeile (Maße aus einem Bildschirmfoto im Hochformat, 1250×2000)
+            Check("Feld halb verdeckt: ganz zeigen", KeyboardShift.Compute(1058, 1346, 1235, 1267, 46, 1238, 10).ToString(), "118");
+            Check("Feld passt schon", KeyboardShift.Compute(500, 788, 600, 632, 46, 1238, 10).ToString(), "0");
+            Check("Großer Editor: nur bis zur Schreibzeile", KeyboardShift.Compute(100, 1700, 1280, 1312, 46, 1238, 10).ToString(), "84");
+            Check("Großer Editor, Schreibzeile oben", KeyboardShift.Compute(100, 1700, 110, 142, 46, 1238, 10).ToString(), "0");
+            Check("Querformat, wenig Platz: Schreibzeile bleibt sichtbar", KeyboardShift.Compute(300, 588, 310, 342, 46, 380, 10).ToString(), "218");
+            Check("Querformat, sehr wenig Platz", KeyboardShift.Compute(300, 588, 310, 342, 46, 200, 10).ToString(), "152");
             // --- Zurück/Vor
             var h = new TextHistory("a"); var t0 = new DateTime(2026, 1, 1);
             foreach (var (txt, ms) in new[] { ("ab", 0), ("abc", 300), ("abcd", 600), ("abcd, red dress", 700), ("abcd, red dress,", 5000) }) h.Changed(txt, t0.AddMilliseconds(ms));
