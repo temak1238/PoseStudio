@@ -73,7 +73,9 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     };
     private static readonly Color MannequinColor = Color.FromRgb(0xC9, 0xB2, 0x92);
     private static readonly Color SkinColor = Color.FromRgb(0xE3, 0xBE, 0xA2);
-    private static readonly Color AnimeSkinColor = Color.FromRgb(0xF8, 0xE2, 0xD4);
+    private static readonly Color AnimeSkinColor = Color.FromRgb(0xF2, 0xD4, 0xC2);
+    /// <summary>Anime-Haut bis 0.23.32 (überstrahlte im 3D-Look zu Weiß); gilt beim Stilwechsel noch als Standardfarbe.</summary>
+    private static readonly Color OldAnimeSkinColor = Color.FromRgb(0xF8, 0xE2, 0xD4);
     /// <summary>Anime ohne Gesicht: helles, leicht kühles Grau-Weiß wie ein Ganzkörperanzug.</summary>
     private static readonly Color SuitColor = Color.FromRgb(0xE4, 0xE3, 0xE9);
     private static readonly string[] HairPresets = { "#3A2A20", "#151515", "#7A4A25", "#D9B866", "#A33A1E", "#9C9C9C" };
@@ -522,7 +524,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private static void DataToFigure(Mannequin m, PoseData d)
     {
-        if (d.Figure != null) { m.SetFace(d.Figure.Face); m.SetFigure(d.Figure.Style, d.Figure.Hair, d.Figure.Proportions); }
+        if (d.Figure != null) { m.SetFace(d.Figure.Face); m.SetEyeColor(d.Figure.EyeColor); m.SetFigure(d.Figure.Style, d.Figure.Hair, d.Figure.Proportions); }
         if (d.BodyColor != null) m.BodyColor = ParseColor(d.BodyColor, m.BodyColor.ToWpf()).ToCore();
         if (d.HairColor != null) m.HairColor = ParseColor(d.HairColor, m.HairColor.ToWpf()).ToCore();
         m.SetPose(d);
@@ -1367,7 +1369,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void StandardBodyColor()
     {
         var c = _figure.BodyColor.ToWpf();
-        if (c != MannequinColor && c != SkinColor && c != AnimeSkinColor && c != SuitColor) return;
+        if (c != MannequinColor && c != SkinColor && c != AnimeSkinColor && c != OldAnimeSkinColor && c != SuitColor) return;
         SetBodyColor(CurrentStyle == FigureStyle.Mannequin ? MannequinColor : !CurrentStyle.IsAnime() ? SkinColor : CurrentFace == FaceKinds.None ? SuitColor : AnimeSkinColor);
     }
 
@@ -1388,6 +1390,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         SetClothLists(CurrentStyle.IsReal());
         SetHairLists(CurrentStyle);
         FaceRow.Visibility = CurrentStyle.IsReal() || CurrentStyle.IsAnime() ? Visibility.Visible : Visibility.Collapsed;
+        EyeRow.Visibility = CurrentStyle == FigureStyle.Mannequin || CurrentStyle.IsAnime() && CurrentFace == FaceKinds.None ? Visibility.Collapsed : Visibility.Visible;
         PoseChanged();
         if (_ready) RefreshFigureList();
     }
@@ -1396,6 +1399,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         _suppressFigure = true;
         fd.Upgrade();
+        SetEyeColor(string.IsNullOrWhiteSpace(fd.EyeColor) ? null : ParseColor(fd.EyeColor, Mannequin.DefaultEyeColor.ToWpf()));
         _props = fd.Proportions.Clone();
         _props.Clamp();
         FigureStyleCombo.SelectedIndex = Math.Max(0, Array.FindIndex(Styles, s => s.Style == fd.Style));
@@ -1455,6 +1459,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             BodyPresetPanel.Children.Add(MakeSwatchButton(hex, c => SetBodyColor(c)));
         foreach (var hex in HairPresets)
             HairPresetPanel.Children.Add(MakeSwatchButton(hex, c => SetHairColor(c)));
+        foreach (var hex in FaceKinds.EyePresets)
+            EyePresetPanel.Children.Add(MakeSwatchButton(hex, c => SetEyeColor(c)));
     }
 
     private static Button MakeSwatchButton(string hex, Action<Color> onClick)
@@ -1867,6 +1873,15 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             FaceCombo.SelectedIndex = Array.FindIndex(_faces, x => x.Id == face);
             sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}, {FaceCombo.SelectedItem}: Figur {_figure.Style}/{_figure.Face}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
                 + (_figure.Style == st && _figure.Face == face && FaceRow.Visibility == Visibility.Visible && _figure.BodyColor.ToWpf() == (face == FaceKinds.None ? SuitColor : AnimeSkinColor) ? "" : " FEHLER"));
+        }
+        // Augenfarbe: setzen, speichern, laden, zurück auf Standard
+        {
+            FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.AnimeFemale);
+            SetEyeColor(ParseColor("#2F6FC4", SkinColor)); var saved = _figure.GetFigure(); bool set = saved.EyeColor == "#2F6FC4" && _figure.ColorOf(MaterialKind.EyeColor).ToString().EndsWith("2F6FC4") && EyeRow.Visibility == Visibility.Visible;
+            SetEyeColor(null); bool std = _figure.GetFigure().EyeColor == null;
+            ShowFigure(saved); bool loaded = _figure.GetFigure().EyeColor == "#2F6FC4";
+            saved.EyeColor = null; ShowFigure(saved);
+            sb.AppendLine($"Augenfarbe: gesetzt {set}, Standard {std}, geladen {loaded}" + (set && std && loaded && _figure.EyeColor == null ? "" : " FEHLER"));
         }
         // Auswahl-Hervorhebung (der Renderer färbt die Teile des gewählten Gelenks)
         {
@@ -2426,6 +2441,17 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         _figure.HairColor = c.ToCore();
         HairSwatch.Background = new SolidColorBrush(c);
+    }
+
+    private void SetEyeColor(Color? c)
+    {
+        _figure.EyeColor = c is { } v && v != Mannequin.DefaultEyeColor.ToWpf() ? v.ToCore() : null; // Standard nicht festschreiben
+        EyeSwatch.Background = new SolidColorBrush(c ?? Mannequin.DefaultEyeColor.ToWpf());
+    }
+
+    private void PickEye_Click(object sender, RoutedEventArgs e)
+    {
+        if (PickColor((_figure.EyeColor ?? Mannequin.DefaultEyeColor).ToWpf()) is { } c) SetEyeColor(c);
     }
 
     private void PickHair_Click(object sender, RoutedEventArgs e)

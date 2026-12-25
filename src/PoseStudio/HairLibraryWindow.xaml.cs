@@ -38,7 +38,7 @@ public sealed class HairChoice : INotifyPropertyChanged
     public static BitmapSource RenderThumb(HairChoice c, FigureData figure, Color body, Color hair)
     {
         var m = new Mannequin();
-        m.SetFace(figure.Face);
+        m.SetFace(figure.Face); m.SetEyeColor(figure.EyeColor);
         m.SetFigure(figure.Style, true, figure.Proportions);
         var hs = figure.HairStyle?.Clone() ?? new HairSettings();
         hs.MhHair = c.MhHair; hs.Style = c.Style; hs.Wind = 0; hs.Lift = 0;
@@ -57,7 +57,7 @@ public sealed class HairChoice : INotifyPropertyChanged
     {
         Directory.CreateDirectory(AppPaths.CacheDir);
         string safe = string.Concat((c.MhHair + "_" + c.Style).Select(ch => char.IsLetterOrDigit(ch) ? ch : '_'));
-        var path = Path.Combine(AppPaths.CacheDir, $"frisur3_{version}_{figure.Style}_{figure.Face}_{safe}_{body.R:X2}{body.G:X2}{body.B:X2}_{hair.R:X2}{hair.G:X2}{hair.B:X2}.png");
+        var path = Path.Combine(AppPaths.CacheDir, $"frisur3_{version}_{figure.Style}_{figure.Face}{figure.EyeColor?.TrimStart('#')}_{safe}_{body.R:X2}{body.G:X2}{body.B:X2}_{hair.R:X2}{hair.G:X2}{hair.B:X2}.png");
         if (File.Exists(path))
             try
             {

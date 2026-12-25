@@ -17,6 +17,9 @@ public static class FaceKinds
     public const string Real = "real", Anime = "anime", None = "none";
     public static readonly (string Id, string Name)[] All = { (Real, "Echtes Gesicht"), (Anime, "Anime-Gesicht") };
     private static readonly (string Id, string Name)[] ForAnime = { (Anime, "Anime-Gesicht"), (None, "Ohne Gesicht (glatter Anzug)") };
+    /// <summary>Augenfarben: Braun (Standard), Bernstein, Grün, Türkis, Blau, Violett, Rosa, Rot, Grau.</summary>
+    public static readonly string[] EyePresets = { "#7C4C30", "#B9801F", "#3F8A4A", "#1F9A95", "#2F6FC4", "#7446B8", "#C9508E", "#B02A2A", "#66707A" };
+
     /// <summary>Auswahl je Stil; die erste ist der Standard.</summary>
     public static (string Id, string Name)[] For(FigureStyle s) => s.IsAnime() ? ForAnime : All;
 }

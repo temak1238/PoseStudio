@@ -127,6 +127,9 @@ public sealed class FigureData
     /// <summary>Gesicht: realistische Figur real/anime (ab 0.23), Anime-Figur anime/none (ab 0.23.31).</summary>
     public string? Face { get; set; }
 
+    /// <summary>Augenfarbe als #RRGGBB (ab 0.23.33); null = Standard (Braun).</summary>
+    public string? EyeColor { get; set; }
+
     /// <summary>Alte Dateien: „Glatt“ ist seit 0.23.31 die Anime-Figur ohne Gesicht.</summary>
     public void Upgrade()
     {

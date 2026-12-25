@@ -17,6 +17,9 @@ public partial class MainActivity
 
     private static readonly string[] BodyPresets = { "#E3BEA2", "#F8E2D4", "#C68E6A", "#8D5A3B", "#5A3A28", "#D9B88F", "#E4E3E9", "#BDBDBD", "#7A7A7A", "#5C8DD6" };
 
+    /// <summary>Augenfarbe; null = Standard (Braun).</summary>
+    private string? _eyeColor;
+
     // ================================================================= Körper (Reiter Figur, oben)
 
     private void FillBody(LinearLayout parent)
@@ -24,6 +27,15 @@ public partial class MainActivity
         var b = Section(parent, "Körper");
         b.AddView(SwatchRow(BodyPresets, () => _bodyColor ?? "#E3BEA2", hex => { _bodyColor = hex; var c = BodyColorFor(CurrentStyle, _bodyColor, Styles[_style].Face); _view.Change(m => m.BodyColor = c); SaveState(); }));
         b.AddView(MakeButton("Standardfarbe", (_, _) => { _bodyColor = null; var c = BodyColorFor(CurrentStyle, _bodyColor, Styles[_style].Face); _view.Change(m => m.BodyColor = c); SaveState(); }));
+        if (CurrentStyle != FigureStyle.Mannequin && Styles[_style].Face != FaceKinds.None)
+        {
+            b.AddView(Label("Augenfarbe"));
+            b.AddView(SwatchRow(FaceKinds.EyePresets, () => _eyeColor ?? FaceKinds.EyePresets[0], hex =>
+            {
+                _eyeColor = string.Equals(hex, FaceKinds.EyePresets[0], StringComparison.OrdinalIgnoreCase) ? null : hex;
+                var c = _eyeColor; _view.Change(m => m.SetEyeColor(c)); SaveState();
+            }));
+        }
         void P(string label, double min, double max, Func<Proportions, double> get, Action<Proportions, double> set) =>
             Slider(b, label, min, max, () => get(_props), v => { set(_props, v); RebuildFigure(); });
         P("Körpergröße (cm)", 50, 230, p => p.HeightCm, (p, v) => p.HeightCm = v);
@@ -34,7 +46,7 @@ public partial class MainActivity
         P("Kopfgröße (%)", 75, 140, p => p.Head, (p, v) => p.Head = v);
         P("Körperbau (%)", 70, 150, p => p.Build, (p, v) => p.Build = v);
         var bodyRoot = b;
-        if (CurrentStyle.IsReal())
+        if (CurrentStyle != FigureStyle.Mannequin)
         {
             b = Section(parent, "Körperform");
             P("Brust (%)", 30, 220, p => p.Bust, (p, v) => p.Bust = v);

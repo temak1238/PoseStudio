@@ -15,6 +15,7 @@ public sealed partial class Mannequin
         _styleOffsets = BodySculpt.Offsets(Style.IsFemale());
         bool shoes = Clothing.Shoes != "none";
         AddSculptSkin(s, s.Body, MaterialKind.Body);
+        AddSculptSkin(s, s.Chest, MaterialKind.Body);
         AddSculptSkin(s, s.Head, MaterialKind.Body);
         for (int i = 0; i < 2; i++)
         {

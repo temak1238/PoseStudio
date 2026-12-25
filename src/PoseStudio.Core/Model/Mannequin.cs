@@ -141,10 +141,12 @@ public sealed partial class Mannequin
             MaterialKind.Seam => Color.FromRgb((byte)(b.R * 0.62), (byte)(b.G * 0.62), (byte)(b.B * 0.64)),
             MaterialKind.Lips => Color.FromRgb((byte)Math.Min(255, b.R * 0.85 + 20), (byte)(b.G * 0.62), (byte)(b.B * 0.62)),
             MaterialKind.LipsSoft => Color.FromRgb((byte)(b.R * 0.93), (byte)(b.G * 0.76), (byte)(b.B * 0.74)),
-            MaterialKind.EyeColor => Color.FromRgb(0x7C, 0x4C, 0x30),
-            MaterialKind.EyeLight => Color.FromRgb(0xD2, 0x93, 0x5E),
+            MaterialKind.EyeColor => _eyeColor ?? DefaultEyeColor,
+            // heller unterer Teil der Iris: Richtung Weiß, aber kräftig bleiben
+            MaterialKind.EyeLight => _eyeColor is { } e ? Color.FromRgb((byte)(e.R + (255 - e.R) * 0.48), (byte)(e.G + (255 - e.G) * 0.48), (byte)(e.B + (255 - e.B) * 0.48)) : Color.FromRgb(0xD2, 0x93, 0x5E),
             MaterialKind.EyeWhite => Color.FromRgb(0xF4, 0xF1, 0xEC),
-            MaterialKind.Iris => Color.FromRgb(0x3B, 0x2C, 0x22),
+            // Anime: Iris ist der dunkle Rand; sonst die ganze Iris
+            MaterialKind.Iris => _eyeColor is { } i ? Shade(i, Style.IsAnime() ? 0.38 : 0.8) : Color.FromRgb(0x3B, 0x2C, 0x22),
             MaterialKind.Hair => _hairColor,
             MaterialKind.PropWood => Color.FromRgb(0x7A, 0x52, 0x32),
             MaterialKind.PropMetal => Color.FromRgb(0xC4, 0xC8, 0xCC),
@@ -196,6 +198,18 @@ public sealed partial class Mannequin
         get => _bodyColor;
         set { _bodyColor = value; OnAppearance(); }
     }
+
+    /// <summary>Augenfarbe; null = Standard (Braun).</summary>
+    public Color? EyeColor
+    {
+        get => _eyeColor;
+        set { _eyeColor = value; OnAppearance(); }
+    }
+    private Color? _eyeColor;
+    public static readonly Color DefaultEyeColor = Color.FromRgb(0x7C, 0x4C, 0x30);
+    private static Color Shade(Color c, double k) => Color.FromRgb((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k));
+    /// <summary>Augenfarbe aus den Figurdaten übernehmen (#RRGGBB oder null).</summary>
+    public void SetEyeColor(string? hex) => EyeColor = string.IsNullOrWhiteSpace(hex) ? null : Color.Parse(hex, DefaultEyeColor);
 
     public Color HairColor
     {
@@ -411,7 +425,7 @@ public sealed partial class Mannequin
         Update();
     }
 
-    public FigureData GetFigure() => new() { Style = Style, Hair = Hair, Proportions = Proportions.Clone(), HairStyle = HairStyle.Clone(), Clothing = Clothing.Clone(), SeatBlock = SeatBlock, Face = Face };
+    public FigureData GetFigure() => new() { Style = Style, Hair = Hair, Proportions = Proportions.Clone(), HairStyle = HairStyle.Clone(), Clothing = Clothing.Clone(), SeatBlock = SeatBlock, Face = Face, EyeColor = _eyeColor is { } e ? $"#{e.R:X2}{e.G:X2}{e.B:X2}" : null };
 
     /// <summary>Berechnet Segment-Skalierungen und Gelenkabstände aus den Proportionen
     /// und die Gesamtskalierung für die gewünschte Körpergröße.</summary>

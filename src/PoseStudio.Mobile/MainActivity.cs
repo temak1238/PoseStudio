@@ -75,6 +75,7 @@ public partial class MainActivity : Activity
             if (saved.Clothes != null) _clothes = saved.Clothes;
             if (saved.Hair != null) _hair = saved.Hair;
             if (saved.HairColor != null) _hairColor = saved.HairColor;
+            _eyeColor = saved.EyeColor;
             if (saved.Light != null) _light = saved.Light;
             if (saved.Background != null) _bgColor = saved.Background;
             _floor = saved.Floor; _shadow = saved.Shadow;
@@ -455,6 +456,7 @@ public partial class MainActivity : Activity
         public ClothingSettings? Clothes { get; set; }
         public HairSettings? Hair { get; set; }
         public string? HairColor { get; set; }
+        public string? EyeColor { get; set; }
         public LightSettings? Light { get; set; }
         public string? Background { get; set; }
         public bool Floor { get; set; } = true;
@@ -495,7 +497,7 @@ public partial class MainActivity : Activity
             if (_active >= 0 && _active < _specs.Count) _specs[_active] = CaptureSpec();
             var figs = _specs.Select((sp, i) => { var c = sp.Clone(); c.Pose = _lastPoses != null && i < _lastPoses.Count ? _lastPoses[i] : sp.Pose; return c; }).ToList();
             var st = new TabletState { Style = _style, Look = _look, Format = _format, Preset = _pose, Camera = _lastCam, Figures = figs, ActiveFigure = Math.Max(0, _active),
-                Clothes = _clothes, Hair = _hair, HairColor = _hairColor, Light = _light, Background = _bgColor, Floor = _floor, Shadow = _shadow,
+                Clothes = _clothes, Hair = _hair, HairColor = _hairColor, EyeColor = _eyeColor, Light = _light, Background = _bgColor, Floor = _floor, Shadow = _shadow,
                 Set = _set, BackgroundImage = _bgImageUri, Stretch = _bgStretch, Body = _props, BodyColor = _bodyColor };
             GetSharedPreferences("posieren", Android.Content.FileCreationMode.Private)?.Edit()?.PutString("zustand", System.Text.Json.JsonSerializer.Serialize(st))?.Apply();
         }
@@ -506,6 +508,7 @@ public partial class MainActivity : Activity
     {
         m.BodyColor = BodyColorFor(st, _bodyColor, m.Face);
         m.HairColor = G.Color.FromRgb(0x5A, 0x3A, 0x2A);
+        m.SetEyeColor(_eyeColor);
     }
 
     private void StepPose(int d)

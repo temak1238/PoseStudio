@@ -478,6 +478,15 @@
                                                 <TextBlock />
                                             </DockPanel>
                                             <WrapPanel x:Name="HairPresetPanel" Margin="90,2,0,4" />
+                                            <StackPanel x:Name="EyeRow">
+                                                <DockPanel Margin="0,2">
+                                                    <TextBlock Text="Augenfarbe" Width="90" VerticalAlignment="Center" />
+                                                    <Button DockPanel.Dock="Right" Content="Wählen…" Click="PickEye_Click" />
+                                                    <Border x:Name="EyeSwatch" Width="22" Height="22" BorderBrush="#555" BorderThickness="1" DockPanel.Dock="Right" Margin="4,0" />
+                                                    <TextBlock />
+                                                </DockPanel>
+                                                <WrapPanel x:Name="EyePresetPanel" Margin="90,2,0,4" />
+                                            </StackPanel>
                                             <DockPanel Margin="0,8,0,2">
                                                 <TextBlock Text="Hintergrundbild" Width="90" VerticalAlignment="Center" />
                                                 <Button DockPanel.Dock="Right" Content="Entfernen" Click="RemoveBgImage_Click" />

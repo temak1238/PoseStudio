@@ -26,7 +26,7 @@ internal sealed class BodySculpt
     public sealed record Piece(string Joint, MeshGeometry3D Mesh, string?[] J, double[] W, Point3D[] P, Vector3D[] N);
 
     private const float Deg = MathF.PI / 180;
-    private const float ArmSpread = 40, LegSpread = 9;
+    private const float ArmSpread = 36, LegSpread = 9;
     // Schnitte zwischen den unterschiedlich feinen Netzen (Becken-Höhe am Hals, Strecke entlang Arm/Bein); die Stücke überlappen etwas
     private float NeckCut => _female ? 0.566f : 0.594f;
     private const float ArmCut = 0.535f, LegCut = 0.852f, Overlap = 0.004f;
@@ -47,6 +47,8 @@ internal sealed class BodySculpt
     private readonly record struct Bone(string Joint, int Finger, int Seg, Vector3 A, Vector3 B, float Ra, float Rb);
 
     public Skin Body { get; private set; } = new();
+    /// <summary>Oberkörper mit Schultern und Achseln: feineres Netz als der übrige Körper.</summary>
+    public Skin Chest { get; private set; } = new();
     public Skin Head { get; private set; } = new();
     public Skin[] Hands { get; } = new Skin[2];
     public Skin[] Feet { get; } = new Skin[2];
@@ -385,14 +387,6 @@ internal sealed class BodySculpt
             {
                 // Trapez, Schultergürtel
                 d = Uni(d, Cap(q, new(0.010f, 0.575f, -0.028f), new(0.130f, 0.506f, -0.018f), 0.021f, 0.024f), 0.05f);
-                if (q.Y > 0.2f && q.Y < 0.55f && q.Z > -0.02f)
-                {
-                    // Brust: runder unterer Teil und flacher Auslauf nach oben zur Schulter
-                    float b = 0.52f + 0.44f * MathF.Pow(Math.Max(_bust, 0.2f), 0.8f), o = (_bust - 1) * 0.018f;
-                    float low = Ell(q - new Vector3(0.066f + o * 0.2f, 0.352f - o * 0.7f, 0.056f + o), new Vector3(0.054f, 0.053f, 0.048f) * b);
-                    float upper = Ell(q - new Vector3(0.070f, 0.398f, 0.040f + o * 0.5f), new Vector3(0.048f, 0.060f, 0.034f) * (0.7f + 0.3f * b));
-                    d = Uni(d, Uni(low, upper, 0.05f), 0.034f);
-                }
             }
             else
             {
@@ -408,6 +402,34 @@ internal sealed class BodySculpt
             }
         }
         return d;
+    }
+
+    /// <summary>Weibliche Brust als Wölbung der Rumpfoberfläche (Höhe in Metern): oben langer flacher Auslauf Richtung
+    /// Schlüsselbein, unten kürzer und voller mit weicher Falte, Spitze leicht nach außen. Wächst ohne Kante aus dem Rumpf.</summary>
+    private float BreastH(Vector3 p)
+    {
+        if (!_female || p.Z < -0.03f || p.Y < 0.22f || p.Y > 0.54f) return 0;
+        float b = Math.Max(_bust, 0.2f), size = 0.74f + 0.26f * MathF.Pow(b, 0.8f), H = 0.0400f * MathF.Pow(b, 0.85f);
+        float cy = 0.350f - 0.008f * (b - 1), front = SStep(-0.03f, 0.03f, p.Z), sum = 0;
+        for (int s = 1; s >= -1; s -= 2)
+        {
+            float x = p.X * s - 0.069f, y = p.Y - cy;
+            // Schwerkraft: je höher die Wölbung, desto weiter sitzt sie nach unten versetzt
+            y += 0.20f * H * Bump(x, y, size);
+            sum += H * Bump(x, y, size);
+        }
+        return sum * front;
+    }
+
+    private static float Bump(float x, float y, float size)
+    {
+        float up = SStep(-0.055f, 0.075f, y);                                   // 0 = unten, 1 = oben, weich gemischt
+        float u = x / ((0.067f + 0.007f * SStep(-0.04f, 0.04f, x)) * size), v = y / ((0.074f + 0.052f * up) * size);
+        float r2 = u * u + v * v;
+        if (r2 >= 1) return 0;
+        // Rand läuft ohne Knick aus (Exponent ≥ 2), Mitte rund statt kegelförmig
+        float g = MathF.Pow(1 - r2, 2f + 0.4f * up);
+        return 1 - MathF.Pow(1 - g, 1.45f);
     }
 
     private float NeckD(Vector3 p)
@@ -477,7 +499,7 @@ internal sealed class BodySculpt
         }
         if (!low && ax > 0.03f) d = Uni(d, ArmD(i, p), 0.055f);
         if (p.Y > 0.54f) d = Uni(d, HeadShape(p), HeadBlend); // gleicher Übergang zum Kinn wie im Kopfnetz
-        return d - Relief(p);
+        return d - Relief(p) - BreastH(p);
     }
 
     private float HandD(int i, Vector3 p)
@@ -664,7 +686,8 @@ internal sealed class BodySculpt
     {
         var jobs = new List<Action>
         {
-            () => Body = Net(BodyD, new(-0.60f, -0.97f, -0.17f), new(0.60f, 0.62f, 0.17f), 0.0125f, Matrix4x4.Identity, BodyCut),
+            () => Body = Net(BodyD, new(-0.60f, -0.97f, -0.17f), new(0.60f, 0.62f, 0.17f), 0.0125f, Matrix4x4.Identity, p => Math.Min(BodyCut(p), Overlap - ChestCut(p))),
+            () => Chest = Net(BodyD, new(-0.25f, 0.205f, -0.17f), new(0.25f, 0.62f, 0.17f), 0.0072f, Matrix4x4.Identity, p => Math.Min(BodyCut(p), ChestCut(p) + Overlap), _female ? 1.6f + 0.6f * _bust : 1),
             () => Head = Once($"Kopf{_anime}{_suit}", () => Net(HeadD, new(-0.12f, 0.553f, -0.14f), new(0.12f, _anime ? 0.90f : 0.865f, 0.14f), _suit ? 0.0065f : _anime ? 0.0058f : 0.0050f, Matrix4x4.Identity, p => p.Y - NeckCut + Overlap)),
         };
         for (int n = 0; n < 2; n++)
@@ -682,6 +705,9 @@ internal sealed class BodySculpt
     private Skin FootNet(int i, bool sock) => Once($"Fuß{i}{sock}", () => Net(p => FootD(i, p, sock), new(-0.07f, -0.10f, -0.08f), new(0.07f, 0.05f, 0.21f), sock ? 0.0085f : 0.0062f,
         Bind[i == 0 ? "ankle_l" : "ankle_r"], p => -LegL(i, p).Y - LegCut + Overlap));
 
+    /// <summary>&gt; 0: gehört zum fein aufgelösten Oberkörper.</summary>
+    private static float ChestCut(Vector3 p) => Math.Min(p.Y - 0.22f, 0.235f - Math.Abs(p.X));
+
     private float BodyCut(Vector3 p)
     {
         int i = p.X >= 0 ? 0 : 1;
@@ -694,7 +720,7 @@ internal sealed class BodySculpt
     }
 
     /// <summary>Oberfläche f = 0 im Kasten (Koordinaten von frame) als Netz mit Maschenweite h; keep &lt; 0 wird abgeschnitten.</summary>
-    private static Skin Net(Func<Vector3, float> f, Vector3 min, Vector3 max, float h, Matrix4x4 frame, Func<Vector3, float>? keep)
+    private static Skin Net(Func<Vector3, float> f, Vector3 min, Vector3 max, float h, Matrix4x4 frame, Func<Vector3, float>? keep, float steep = 1)
     {
         const int B = 4;
         int nx = ((int)((max.X - min.X) / h) / B + 1) * B, ny = ((int)((max.Y - min.Y) / h) / B + 1) * B, nz = ((int)((max.Z - min.Z) / h) / B + 1) * B;
@@ -705,7 +731,7 @@ internal sealed class BodySculpt
         // nur Blöcke nahe der Oberfläche auswerten
         int bx = nx / B, by = ny / B, bz = nz / B;
         var active = new bool[bx * by * bz];
-        float reach = h * B * 0.87f * 1.5f + 0.01f;
+        float reach = h * B * 0.87f * 1.5f * steep + 0.01f; // steep: Feld ändert sich schneller als der Abstand
         System.Threading.Tasks.Parallel.For(0, by, y =>
         {
             for (int z = 0; z < bz; z++) for (int x = 0; x < bx; x++)
@@ -1095,7 +1121,7 @@ internal sealed class BodySculpt
         {
             float lower = dress ? 0.08f : 0f, upper = (float)bodice.Upper, sleeve = -(float)bodice.Sleeve;
             var kind = dress ? MaterialKind.ClothBottom : MaterialKind.ClothTop;
-            yield return (kind, Clip(Body, p =>
+            float Keep(Vector3 p)
             {
                 int i = p.X >= 0 ? 0 : 1; float along = -ArmL(i, p).Y, arm = ArmSide(p);
                 float neck = bodice.Id == "bandeau" ? upper - p.Y : 0.553f - p.Y - 0.22f * p.Z;
@@ -1103,7 +1129,8 @@ internal sealed class BodySculpt
                 float side = Math.Max(edge, -arm + (sleeve > 0 ? 0.010f : -0.012f));
                 float low = Math.Max(p.Y - lower, sleeve > 0 && along > 0.1f ? arm : -1);
                 return Math.Min(neck, Math.Min(side, low));
-            }, 0.0065f));
+            }
+            foreach (var skin in new[] { Body, Chest }) yield return (kind, Clip(skin, Keep, 0.0065f));
         }
         if (bottom.Kind == BottomKind.Pants)
         {

@@ -73,6 +73,22 @@ internal static class FigureSheetTest
                 f.Save(Path.Combine(folder, $"{st}-5-gesicht.jpg"));
             }
 
+            // 6: Oberkörper groß: Armhaltungen, Regler Brust, Kleidung, Augenfarben
+            {
+                var f = new Sheet(6, 3); Mannequin T(double side, Proportions? p = null, ClothingSettings? c = null)
+                {
+                    var x = Fig(st, "Neutral stehen (A-Pose)", p, y => { if (c != null) y.SetClothing(c); });
+                    foreach (var id in new[] { "shoulder_l", "shoulder_r" }) x[id].SideValue = side; x.Update(); return x;
+                }
+                var ct = m["chest"].World.Transform(new P3(0, 0.12, 0)); double hCm = st.IsFemale() ? 168 : 180; var t12 = T(12);
+                f.Put(0, 0, Shot(t12, 0, 3, 0.95, ct)); f.Put(1, 0, Shot(t12, 35, 3, 0.95, ct)); f.Put(2, 0, Shot(t12, 65, 3, 0.95, ct)); f.Put(3, 0, Shot(T(90), 90, 3, 0.95, ct)); f.Put(4, 0, Shot(T(90), 30, 3, 1.1, ct)); f.Put(5, 0, Shot(T(150), 20, 3, 1.1, ct));
+                int k = 0; foreach (double bust in new[] { 40.0, 70, 130, 170, 220 }) f.Put(k++, 1, Shot(T(k == 5 ? 90 : 12, new Proportions { HeightCm = hCm, Bust = bust }), k == 5 ? 90 : 35, 3, 1.0, ct));
+                f.Put(5, 1, Shot(T(12, null, new ClothingSettings { Top = "tanktop" }), 35, 3, 1.0, ct));
+                k = 0; foreach (var hex in FaceKinds.EyePresets.Skip(1).Take(6)) { m.SetEyeColor(hex); f.Put(k++, 2, Shot(m, 15, 2, 0.6, Head(m))); }
+                m.SetEyeColor(null);
+                f.Save(Path.Combine(folder, $"{st}-6-oberkoerper.jpg"));
+            }
+
             // 2: Posen
             var poses = new[] { "Gehen", "Sitzen (Stuhl)", "Hände hinter dem Kopf", "Hocken", "Laufen", "Knien" };
             s = new Sheet(6, 2);
@@ -163,7 +179,7 @@ internal static class FigureSheetTest
     {
         var m = new Mannequin();
         m.SetFigure(st, hair, p ?? new Proportions { HeightCm = st.IsFemale() ? 168 : 180 });
-        m.BodyColor = m.Face == FaceKinds.None ? PoseStudio.Geometry.Color.FromRgb(0xE4, 0xE3, 0xE9) : st.IsAnime() ? PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4) : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
+        m.BodyColor = m.Face == FaceKinds.None ? PoseStudio.Geometry.Color.FromRgb(0xE4, 0xE3, 0xE9) : st.IsAnime() ? PoseStudio.Geometry.Color.FromRgb(0xF2, 0xD4, 0xC2) : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
         m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
         setup?.Invoke(m);
         m.SetPose(Presets.All.First(x => x.Name == pose).ToPose()); m.GroundToFloor();

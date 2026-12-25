@@ -15,12 +15,14 @@ public sealed class FigureSpec
     public ClothingSettings Clothes { get; set; } = new();
     public HairSettings Hair { get; set; } = new();
     public string HairColor { get; set; } = "#5A3A2A";
+    /// <summary>Augenfarbe; null = Standard (Braun).</summary>
+    public string? EyeColor { get; set; }
     /// <summary>Pose (nur im gespeicherten Zustand).</summary>
     public PoseData? Pose { get; set; }
 
     public FigureSpec Clone() => new()
     {
-        Style = Style, Body = Body.Clone(), BodyColor = BodyColor, Clothes = Clothes.Clone(), Hair = Hair.Clone(), HairColor = HairColor, Pose = Pose,
+        Style = Style, Body = Body.Clone(), BodyColor = BodyColor, Clothes = Clothes.Clone(), Hair = Hair.Clone(), HairColor = HairColor, EyeColor = EyeColor, Pose = Pose,
     };
 }
 
@@ -34,19 +36,19 @@ public partial class MainActivity
 
     private FigureSpec CaptureSpec() => new()
     {
-        Style = _style, Body = _props.Clone(), BodyColor = _bodyColor, Clothes = _clothes.Clone(), Hair = _hair.Clone(), HairColor = _hairColor,
+        Style = _style, Body = _props.Clone(), BodyColor = _bodyColor, Clothes = _clothes.Clone(), Hair = _hair.Clone(), HairColor = _hairColor, EyeColor = _eyeColor,
     };
 
     private void LoadSpec(FigureSpec s)
     {
         _style = Math.Clamp(s.Style, 0, Styles.Length - 1);
-        _props = s.Body.Clone(); _bodyColor = s.BodyColor; _clothes = s.Clothes.Clone(); _hair = s.Hair.Clone(); _hairColor = s.HairColor;
+        _props = s.Body.Clone(); _bodyColor = s.BodyColor; _clothes = s.Clothes.Clone(); _hair = s.Hair.Clone(); _hairColor = s.HairColor; _eyeColor = s.EyeColor;
     }
 
     private static G.Color BodyColorFor(FigureStyle st, string? custom, string? face) =>
         custom != null ? G.Color.Parse(custom, G.Colors.Gray)
         : st == FigureStyle.Mannequin ? G.Color.FromRgb(0xD9, 0xB8, 0x8F) : st.IsAnime() && face == FaceKinds.None ? G.Color.FromRgb(0xE4, 0xE3, 0xE9)
-        : st.IsAnime() ? G.Color.FromRgb(0xF8, 0xE2, 0xD4) : G.Color.FromRgb(0xE3, 0xBE, 0xA2);
+        : st.IsAnime() ? G.Color.FromRgb(0xF2, 0xD4, 0xC2) : G.Color.FromRgb(0xE3, 0xBE, 0xA2);
 
     /// <summary>Figur aus Einstellungen bauen (läuft im GL-Thread, liest nur die übergebenen Werte).</summary>
     private static Mannequin BuildFrom(FigureSpec sp, PoseData pose)
@@ -58,6 +60,7 @@ public partial class MainActivity
         m.BodyColor = BodyColorFor(s.Style, sp.BodyColor, s.Face);
         m.SetClothing(sp.Clothes.Clone());
         m.SetHair(sp.Hair.Clone());
+        m.SetEyeColor(sp.EyeColor);
         m.HairColor = G.Color.Parse(sp.HairColor, G.Color.FromRgb(0x5A, 0x3A, 0x2A));
         m.SetPose(pose);
         m.GroundToFloor();
