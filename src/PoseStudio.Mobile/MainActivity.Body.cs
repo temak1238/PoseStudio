@@ -22,8 +22,8 @@ public partial class MainActivity
     private void FillBody(LinearLayout parent)
     {
         var b = Section(parent, "Körper");
-        b.AddView(SwatchRow(BodyPresets, () => _bodyColor ?? "#E3BEA2", hex => { _bodyColor = hex; var c = BodyColorFor(CurrentStyle, _bodyColor); _view.Change(m => m.BodyColor = c); SaveState(); }));
-        b.AddView(MakeButton("Standardfarbe", (_, _) => { _bodyColor = null; var c = BodyColorFor(CurrentStyle, _bodyColor); _view.Change(m => m.BodyColor = c); SaveState(); }));
+        b.AddView(SwatchRow(BodyPresets, () => _bodyColor ?? "#E3BEA2", hex => { _bodyColor = hex; var c = BodyColorFor(CurrentStyle, _bodyColor, Styles[_style].Face); _view.Change(m => m.BodyColor = c); SaveState(); }));
+        b.AddView(MakeButton("Standardfarbe", (_, _) => { _bodyColor = null; var c = BodyColorFor(CurrentStyle, _bodyColor, Styles[_style].Face); _view.Change(m => m.BodyColor = c); SaveState(); }));
         void P(string label, double min, double max, Func<Proportions, double> get, Action<Proportions, double> set) =>
             Slider(b, label, min, max, () => get(_props), v => { set(_props, v); RebuildFigure(); });
         P("Körpergröße (cm)", 50, 230, p => p.HeightCm, (p, v) => p.HeightCm = v);

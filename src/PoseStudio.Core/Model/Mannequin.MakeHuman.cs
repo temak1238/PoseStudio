@@ -11,11 +11,14 @@ internal sealed class GenSkin
     public required Vector3D[] N { get; init; }
 }
 
-/// <summary>Gesichtsform der realistischen Figur.</summary>
+/// <summary>Gesichtsform der realistischen und der Anime-Figur.</summary>
 public static class FaceKinds
 {
-    public const string Real = "real", Anime = "anime";
+    public const string Real = "real", Anime = "anime", None = "none";
     public static readonly (string Id, string Name)[] All = { (Real, "Echtes Gesicht"), (Anime, "Anime-Gesicht") };
+    private static readonly (string Id, string Name)[] ForAnime = { (Anime, "Anime-Gesicht"), (None, "Ohne Gesicht (glatter Anzug)") };
+    /// <summary>Auswahl je Stil; die erste ist der Standard.</summary>
+    public static (string Id, string Name)[] For(FigureStyle s) => s.IsAnime() ? ForAnime : All;
 }
 
 public sealed partial class Mannequin
@@ -29,20 +32,23 @@ public sealed partial class Mannequin
     private MeshGeometry3D? _mhHairCap;
     private Point3D _mhNose;
 
-    /// <summary>Gesicht der realistischen Figur (FaceKinds).</summary>
+    /// <summary>Gesicht der realistischen bzw. Anime-Figur (FaceKinds).</summary>
     public string Face { get; private set; } = FaceKinds.Real;
 
     public void SetFace(string? face)
     {
-        face = FaceKinds.All.Any(f => f.Id == face) ? face! : FaceKinds.Real;
+        face = face is FaceKinds.Anime or FaceKinds.None ? face : FaceKinds.Real;
         if (face == Face) return;
         Face = face;
-        if (Style.IsReal()) { BuildParts(); UpdateScales(); Update(); }
+        if (Style.IsReal() || Style.IsAnime()) { BuildParts(); UpdateScales(); Update(); }
     }
+
+    /// <summary>Bauart des nahtlosen Körpers.</summary>
+    internal SculptKind Build => !Style.IsAnime() ? SculptKind.Human : Face == FaceKinds.None ? SculptKind.Suit : SculptKind.Anime;
 
     /// <summary>Kopfhaut (Ansatz der Haare, Kollision) im Kopf-System vor der Kopfskalierung.</summary>
     internal (Point3D C, Vector3D R) ScalpOf() =>
-        Style.IsReal() && _mhScalp is { } s ? s : Style.IsSculpted() ? BodySculpt.Scalp(Style.IsFemale()) : BodyBuilder.Scalp(Style.IsFemale(), Style.IsAnime());
+        Style.IsReal() && _mhScalp is { } s ? s : BodySculpt.Scalp(Style.IsFemale(), Build);
 
     /// <summary>Knochenrichtung im eigenen Gelenk-System (Ruhehaltung).</summary>
     private static Vector3D BoneDirLocal(string id) => id switch
@@ -122,7 +128,7 @@ public sealed partial class Mannequin
         int headJ = jIdx["head"];
         double HeadW(int i) => weights[i].Where(w => w.J == headJ).Sum(w => w.W);
         var region = new HashSet<int>(); var faceC = new Point3D();
-        if (Face != FaceKinds.Real) (region, faceC) = ShapeFace(a, pos, HeadW);
+        if (Face == FaceKinds.Anime) (region, faceC) = ShapeFace(a, pos, HeadW);
 
         // Ruhe-Systeme (Bind) top-down: Eltern-Bind × Ruhe-Ausrichtung, dann kleinste Drehung auf die MakeHuman-Knochenrichtung
         var rot = new Dictionary<string, Matrix3D>();
@@ -310,7 +316,7 @@ public sealed partial class Mannequin
             var c = new Vector3D();
             foreach (var v in faces.Where(v => v >= 0).Distinct()) c += (Vector3D)H(pos[v]);
             eyeC[side] = (Point3D)(c / faces.Where(v => v >= 0).Distinct().Count());
-            if (Face != FaceKinds.Real) continue;
+            if (Face == FaceKinds.Anime) continue;
             for (int f = 0; f < faces.Length; f += 4)
                 foreach (var v in faces[f + 3] >= 0 ? new[] { faces[f], faces[f + 1], faces[f + 2], faces[f], faces[f + 2], faces[f + 3] } : new[] { faces[f], faces[f + 1], faces[f + 2] })
                 {

@@ -27,7 +27,7 @@ internal static class GlCompareTest
         Mannequin Fig(FigureStyle st, string pose, Action<Mannequin>? setup = null)
         {
             var m = new Mannequin(); m.SetFigure(st, st != FigureStyle.Mannequin, new Proportions { HeightCm = st.IsFemale() ? 168 : 180 });
-            m.BodyColor = st == FigureStyle.Mannequin ? PoseStudio.Geometry.Color.FromRgb(0xD9, 0xB8, 0x8F) : st.IsSmooth() ? suit : skin;
+            m.BodyColor = st == FigureStyle.Mannequin ? PoseStudio.Geometry.Color.FromRgb(0xD9, 0xB8, 0x8F) : st.IsAnime() ? suit : skin;
             m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
             setup?.Invoke(m);
             m.SetPose(Presets.All.First(p => p.Name == pose).ToPose()); m.GroundToFloor();

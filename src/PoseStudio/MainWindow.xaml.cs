@@ -62,8 +62,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         (FigureStyle.Female, "Mensch – weiblich"),
         (FigureStyle.AnimeFemale, "Anime – weiblich"),
         (FigureStyle.AnimeMale, "Anime – männlich"),
-        (FigureStyle.SmoothFemale, "Glatt – weiblich"),
-        (FigureStyle.SmoothMale, "Glatt – männlich"),
         (FigureStyle.RealFemale, "Realistisch – weiblich"),
         (FigureStyle.RealMale, "Realistisch – männlich"),
     };
@@ -76,7 +74,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private static readonly Color MannequinColor = Color.FromRgb(0xC9, 0xB2, 0x92);
     private static readonly Color SkinColor = Color.FromRgb(0xE3, 0xBE, 0xA2);
     private static readonly Color AnimeSkinColor = Color.FromRgb(0xF8, 0xE2, 0xD4);
-    /// <summary>Glatter Stil: helles, leicht kühles Grau-Weiß wie ein Ganzkörperanzug.</summary>
+    /// <summary>Anime ohne Gesicht: helles, leicht kühles Grau-Weiß wie ein Ganzkörperanzug.</summary>
     private static readonly Color SuitColor = Color.FromRgb(0xE4, 0xE3, 0xE9);
     private static readonly string[] HairPresets = { "#3A2A20", "#151515", "#7A4A25", "#D9B866", "#A33A1E", "#9C9C9C" };
 
@@ -112,8 +110,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         ShapeItems.ItemsSource = _shapeAxes;
         InitHands();
         FigureStyleCombo.ItemsSource = Styles.Select(s => s.Name).ToList();
-        FaceCombo.ItemsSource = FaceKinds.All.Select(f => f.Name).ToList();
-        FaceCombo.SelectedIndex = 0;
+        SetFaceList(FigureStyle.RealFemale, null);
         BgStretchCombo.ItemsSource = StretchModes.Select(s => s.Name).ToList();
 
         BuildPositionAxes();
@@ -373,7 +370,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         {   // realistische Figur mit Anime-Gesicht (nur im Speicher)
             var fd = _figure.GetFigure();
             FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == FigureStyle.RealFemale);
-            FaceCombo.SelectedIndex = Array.FindIndex(FaceKinds.All, f => f.Id == FaceKinds.Anime);
+            FaceCombo.SelectedIndex = Array.FindIndex(_faces, f => f.Id == FaceKinds.Anime);
             int Ix(string slot, string id) => RealIndex(slot, id);
             TopCombo.SelectedIndex = Ix("top", "toigo_camisole_top"); BottomCombo.SelectedIndex = Ix("bottom", "toigo_tiered_mini_skirt");
             LegsCombo.SelectedIndex = Ix("legs", "joepal_crude_high_socks"); ShoeCombo.SelectedIndex = Ix("shoes", "cortu_t-bar");
@@ -556,7 +553,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _suppressFigureList = true;
         FigureList.ItemsSource = _figures.Select((fg, i) =>
         {
-            string style = fg.Style switch { FigureStyle.Male => "Mann", FigureStyle.Female => "Frau", FigureStyle.AnimeFemale => "Anime w", FigureStyle.AnimeMale => "Anime m", FigureStyle.SmoothFemale => "Glatt w", FigureStyle.SmoothMale => "Glatt m", FigureStyle.RealFemale => "Real w", FigureStyle.RealMale => "Real m", _ => "Gliederpuppe" };
+            string style = fg.Style switch { FigureStyle.Male => "Mann", FigureStyle.Female => "Frau", FigureStyle.AnimeFemale => "Anime w", FigureStyle.AnimeMale => "Anime m", FigureStyle.RealFemale => "Real w", FigureStyle.RealMale => "Real m", _ => "Gliederpuppe" };
             string prop = fg.Prop.Active ? " + Objekt" : "";
             return new FigureItem($"Figur {i + 1} – {style}{prop}", new SolidColorBrush(SceneFactory.FigurePalette[i % SceneFactory.FigurePalette.Length]));
         }).ToList();
@@ -1344,9 +1341,28 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     void PoseStudio.Swarm.ISwarmScene.UseAsReference(string path) => LoadReferenceImage(path);
     string? PoseStudio.Swarm.ISwarmScene.ReferenceImagePath => _refPaths.TryGetValue(_figure, out var p) && File.Exists(p) ? p : null;
 
-    private string CurrentFace => FaceCombo.SelectedIndex >= 0 ? FaceKinds.All[FaceCombo.SelectedIndex].Id : FaceKinds.Real;
+    private string CurrentFace => FaceCombo.SelectedIndex >= 0 && FaceCombo.SelectedIndex < _faces.Length ? _faces[FaceCombo.SelectedIndex].Id : FaceKinds.Real;
+    /// <summary>Gesichter des aktuellen Stils (Realistisch: echt/Anime, Anime: mit/ohne Gesicht).</summary>
+    private (string Id, string Name)[] _faces = FaceKinds.All;
 
-    private void Face_Changed(object sender, SelectionChangedEventArgs e) { if (_ready) ApplyFigure(); }
+    private void SetFaceList(FigureStyle style, string? face)
+    {
+        bool old = _suppressFigure; _suppressFigure = true;
+        _faces = FaceKinds.For(style);
+        FaceCombo.ItemsSource = _faces.Select(f => f.Name).ToList();
+        FaceCombo.SelectedIndex = Math.Max(0, Array.FindIndex(_faces, f => f.Id == face));
+        _suppressFigure = old;
+    }
+
+    private void Face_Changed(object sender, SelectionChangedEventArgs e) { if (!_ready || _suppressFigure) return; StandardBodyColor(); ApplyFigure(); }
+
+    /// <summary>Standardfarbe je Stil (Holz, Haut, helle Anime-Haut, Anzug), nur wenn die Farbe nicht selbst gewählt wurde.</summary>
+    private void StandardBodyColor()
+    {
+        var c = _figure.BodyColor.ToWpf();
+        if (c != MannequinColor && c != SkinColor && c != AnimeSkinColor && c != SuitColor) return;
+        SetBodyColor(CurrentStyle == FigureStyle.Mannequin ? MannequinColor : !CurrentStyle.IsAnime() ? SkinColor : CurrentFace == FaceKinds.None ? SuitColor : AnimeSkinColor);
+    }
 
     private FigureStyle CurrentStyle => FigureStyleCombo.SelectedIndex >= 0 ? Styles[FigureStyleCombo.SelectedIndex].Style : FigureStyle.Mannequin;
 
@@ -1364,7 +1380,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         ClothesExpander.IsEnabled = CurrentStyle != FigureStyle.Mannequin;
         SetClothLists(CurrentStyle.IsReal());
         SetHairLists(CurrentStyle.IsReal());
-        FaceRow.Visibility = CurrentStyle.IsReal() ? Visibility.Visible : Visibility.Collapsed;
+        FaceRow.Visibility = CurrentStyle.IsReal() || CurrentStyle.IsAnime() ? Visibility.Visible : Visibility.Collapsed;
         PoseChanged();
         if (_ready) RefreshFigureList();
     }
@@ -1372,11 +1388,12 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void ShowFigure(FigureData fd)
     {
         _suppressFigure = true;
+        fd.Upgrade();
         _props = fd.Proportions.Clone();
         _props.Clamp();
         FigureStyleCombo.SelectedIndex = Math.Max(0, Array.FindIndex(Styles, s => s.Style == fd.Style));
         HairCheck.IsChecked = fd.Hair;
-        FaceCombo.SelectedIndex = Math.Max(0, Array.FindIndex(FaceKinds.All, f => f.Id == fd.Face));
+        SetFaceList(CurrentStyle, fd.Face);
         ShowHair(fd.HairStyle);
         ShowClothing(fd.Clothing);
         SeatCheck.IsChecked = fd.SeatBlock;
@@ -1392,9 +1409,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         // Sinnvolle Standards beim Wechsel: Körpergröße und Farbe (Holz ↔ Haut), sofern nicht selbst geändert.
         if (style.IsFemale() && Math.Abs(_props.HeightCm - 180) < 0.5) _props.HeightCm = 168;
         if (!style.IsFemale() && Math.Abs(_props.HeightCm - 168) < 0.5) _props.HeightCm = 180;
-        // Standardfarben je Stil (Holz, Haut, helle Anime-Haut), nur wenn die Farbe nicht selbst gewählt wurde
-        var std = style == FigureStyle.Mannequin ? MannequinColor : style.IsAnime() ? AnimeSkinColor : style.IsSmooth() ? SuitColor : SkinColor;
-        if (_figure.BodyColor.ToWpf() == MannequinColor || _figure.BodyColor.ToWpf() == SkinColor || _figure.BodyColor.ToWpf() == AnimeSkinColor || _figure.BodyColor.ToWpf() == SuitColor) SetBodyColor(std);
+        SetFaceList(style, _faces.Length > 0 ? CurrentFace : null);
+        StandardBodyColor();
         foreach (var a in _proportionAxes.Concat(_shapeAxes)) a.Refresh();
         ApplyFigure();
     }
@@ -1832,12 +1848,18 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     internal string SelfTestHair()
     {
         var sb = new System.Text.StringBuilder();
-        // Glatter Stil: Wechsel hin und zurück, Standardfarbe, Bedienfelder
-        foreach (var st in new[] { FigureStyle.SmoothFemale, FigureStyle.SmoothMale })
+        // Anime: mit und ohne Gesicht, Standardfarbe, Bedienfelder; alte „Glatt“-Datei wird zu Anime ohne Gesicht
+        var oldSmooth = new FigureData { Style = FigureStyle.SmoothMale, Face = FaceKinds.Real }; oldSmooth.Upgrade();
+        var viaFigure = new Mannequin(); viaFigure.SetFace(FaceKinds.Real); viaFigure.SetFigure(FigureStyle.SmoothFemale, true, new Proportions());
+        sb.AppendLine($"Alte Datei „Glatt“: {oldSmooth.Style}/{oldSmooth.Face}, direkt {viaFigure.Style}/{viaFigure.Face}"
+            + (oldSmooth.Style == FigureStyle.AnimeMale && oldSmooth.Face == FaceKinds.None && viaFigure.Style == FigureStyle.AnimeFemale && viaFigure.Face == FaceKinds.None ? "" : " FEHLER"));
+        SetBodyColor(SkinColor);
+        foreach (var (st, face) in new[] { (FigureStyle.AnimeFemale, FaceKinds.Anime), (FigureStyle.AnimeFemale, FaceKinds.None), (FigureStyle.AnimeMale, FaceKinds.None), (FigureStyle.AnimeMale, FaceKinds.Anime) })
         {
             FigureStyleCombo.SelectedIndex = Array.FindIndex(Styles, s => s.Style == st);
-            sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}: Figur {_figure.Style}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
-                + (_figure.Style == st && _figure.BodyColor.ToWpf() == SuitColor ? "" : " FEHLER"));
+            FaceCombo.SelectedIndex = Array.FindIndex(_faces, x => x.Id == face);
+            sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}, {FaceCombo.SelectedItem}: Figur {_figure.Style}/{_figure.Face}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
+                + (_figure.Style == st && _figure.Face == face && FaceRow.Visibility == Visibility.Visible && _figure.BodyColor.ToWpf() == (face == FaceKinds.None ? SuitColor : AnimeSkinColor) ? "" : " FEHLER"));
         }
         // Auswahl-Hervorhebung (der Renderer färbt die Teile des gewählten Gelenks)
         {

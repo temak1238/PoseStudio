@@ -1899,7 +1899,7 @@ public partial class App : Application
                 {
                     var preset = Presets.All.FirstOrDefault(p => p.Name == poses[i]) ?? Presets.All[i];
                     var m = new Mannequin(); m.SetFigure(style, hair, new Proportions { HeightCm = style.IsFemale() ? 168 : 180 });
-                    m.BodyColor = style.IsSmooth() ? suit : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
+                    m.BodyColor = m.Face == FaceKinds.None ? suit : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
                     if (i == poses.Length - 1) m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "hose", Shoes = "none" });
                     m.SetPose(preset.ToPose()); m.GroundToFloor();
                     double top = m.ComputeMaxY(), bottom = m.ComputeMinY();

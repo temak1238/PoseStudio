@@ -24,11 +24,14 @@ public partial class MainActivity : Activity
         (FigureStyle.RealFemale, FaceKinds.Real, "Realistisch w"),
         (FigureStyle.RealMale, FaceKinds.Real, "Realistisch m"),
         (FigureStyle.RealFemale, FaceKinds.Anime, "Realistisch w, Anime-Gesicht"),
-        (FigureStyle.SmoothFemale, null, "Glatt w"),
-        (FigureStyle.SmoothMale, null, "Glatt m"),
-        (FigureStyle.AnimeFemale, null, "Anime w"),
+        // gespeichert wird der Listenplatz: Neues nur hinten anhängen
+        (FigureStyle.AnimeFemale, FaceKinds.None, "Anime w, ohne Gesicht"),
+        (FigureStyle.AnimeMale, FaceKinds.None, "Anime m, ohne Gesicht"),
+        (FigureStyle.AnimeFemale, FaceKinds.Anime, "Anime w"),
         (FigureStyle.Female, null, "Mensch w"),
         (FigureStyle.Mannequin, null, "Gliederpuppe"),
+        (FigureStyle.AnimeMale, FaceKinds.Anime, "Anime m"),
+        (FigureStyle.Male, null, "Mensch m"),
     };
     private static readonly string[] Looks = { "Normal", "Cel-Shading", "2D flach", "Strichzeichnung" };
     private static readonly (string Name, double Aspect)[] Formats =
@@ -501,7 +504,7 @@ public partial class MainActivity : Activity
 
     private void ApplyColors(Mannequin m, FigureStyle st)
     {
-        m.BodyColor = BodyColorFor(st, _bodyColor);
+        m.BodyColor = BodyColorFor(st, _bodyColor, m.Face);
         m.HairColor = G.Color.FromRgb(0x5A, 0x3A, 0x2A);
     }
 

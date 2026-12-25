@@ -8,7 +8,7 @@ public enum FigureStyle
     Female,
     AnimeFemale,
     AnimeMale,
-    /// <summary>Glatte Figur ohne Gesicht wie in einem Ganzkörperanzug (Körper wie Mensch, eiförmiger Kopf, Nähte).</summary>
+    /// <summary>Nur noch zum Laden alter Dateien (bis 0.23.30 „Glatt“): wird zu Anime mit Gesicht „Ohne Gesicht“.</summary>
     SmoothFemale,
     SmoothMale,
     /// <summary>Realistischer Körper aus dem MakeHuman-Grundkörper (CC0), Gesicht wählbar.</summary>
@@ -19,11 +19,10 @@ public enum FigureStyle
 public static class FigureStyleExtensions
 {
     public static bool IsFemale(this FigureStyle s) => s is FigureStyle.Female or FigureStyle.AnimeFemale or FigureStyle.SmoothFemale or FigureStyle.RealFemale;
-    public static bool IsAnime(this FigureStyle s) => s is FigureStyle.AnimeFemale or FigureStyle.AnimeMale;
-    public static bool IsSmooth(this FigureStyle s) => s is FigureStyle.SmoothFemale or FigureStyle.SmoothMale;
+    public static bool IsAnime(this FigureStyle s) => s is FigureStyle.AnimeFemale or FigureStyle.AnimeMale or FigureStyle.SmoothFemale or FigureStyle.SmoothMale;
     public static bool IsReal(this FigureStyle s) => s is FigureStyle.RealFemale or FigureStyle.RealMale;
-    /// <summary>Nahtloser Körper aus BodySculpt (Mensch w, Glatt w/m).</summary>
-    public static bool IsSculpted(this FigureStyle s) => s is FigureStyle.Female or FigureStyle.SmoothFemale or FigureStyle.SmoothMale;
+    /// <summary>Nahtloser Körper aus BodySculpt (Mensch, Anime).</summary>
+    public static bool IsSculpted(this FigureStyle s) => s != FigureStyle.Mannequin && !s.IsReal();
 }
 
 public enum MaterialKind
@@ -55,7 +54,13 @@ public enum MaterialKind
     /// <summary>Strümpfe, Socken (realistische Figur).</summary>
     ClothLegs,
     /// <summary>Hut, Mütze (realistische Figur).</summary>
-    ClothHat
+    ClothHat,
+    /// <summary>Anime-Auge: Grundfarbe der Iris.</summary>
+    EyeColor,
+    /// <summary>Anime-Auge: heller unterer Teil der Iris.</summary>
+    EyeLight,
+    /// <summary>Lippen in zurückhaltendem Ton (Mann, Anime).</summary>
+    LipsSoft
 }
 
 /// <summary>Körperproportionen. Prozentwerte: 100 = Standard.</summary>
@@ -119,6 +124,14 @@ public sealed class FigureData
     public ClothingSettings? Clothing { get; set; }
     /// <summary>Sitzblock automatisch unter sitzenden Figuren (ab 0.18).</summary>
     public bool SeatBlock { get; set; } = true;
-    /// <summary>Gesicht der realistischen Figur (ab 0.23): real, anime.</summary>
+    /// <summary>Gesicht: realistische Figur real/anime (ab 0.23), Anime-Figur anime/none (ab 0.23.31).</summary>
     public string? Face { get; set; }
+
+    /// <summary>Alte Dateien: „Glatt“ ist seit 0.23.31 die Anime-Figur ohne Gesicht.</summary>
+    public void Upgrade()
+    {
+        if (Style is not (FigureStyle.SmoothFemale or FigureStyle.SmoothMale)) return;
+        Style = Style == FigureStyle.SmoothFemale ? FigureStyle.AnimeFemale : FigureStyle.AnimeMale;
+        Face = FaceKinds.None;
+    }
 }

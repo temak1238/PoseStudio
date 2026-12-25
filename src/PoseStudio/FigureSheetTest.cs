@@ -38,7 +38,7 @@ internal static class FigureSheetTest
         Directory.CreateDirectory(folder);
         var log = new System.Text.StringBuilder();
         var list = styles.Length > 0 ? styles.Select(Enum.Parse<FigureStyle>).ToArray()
-            : new[] { FigureStyle.Female, FigureStyle.SmoothFemale, FigureStyle.SmoothMale };
+            : new[] { FigureStyle.Male, FigureStyle.AnimeFemale, FigureStyle.AnimeMale };
         foreach (var st in list)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -60,6 +60,18 @@ internal static class FigureSheetTest
             s.Put(0, 1, Shot(m, 0, 2, 0.85, Head(m))); s.Put(1, 1, Shot(m, 40, 2, 0.85, Head(m))); s.Put(2, 1, Shot(m, 90, 2, 0.85, Head(m)));
             s.Put(3, 1, Shot(m, 30, 5, 1.5, chest)); s.Put(4, 1, Shot(m, 30, 0, 1.6, pel)); s.Put(5, 1, Shot(m, 160, 5, 1.8, pel));
             s.Save(Path.Combine(folder, $"{st}-1-ansichten.jpg"));
+
+            // 5: Gesicht groß, Mimik-Ansichten, mit Haaren, Cel-Shading, Strichzeichnung
+            {
+                var f = new Sheet(6, 2); var hd = Head(m) + new V3(0, 0.02, 0); int k = 0;
+                foreach (double yaw in new[] { 0.0, 25, 50, 90 }) f.Put(k++, 0, Shot(m, yaw, 0, 0.62, hd));
+                f.Put(4, 0, Shot(m, 20, 25, 0.62, hd)); f.Put(5, 0, Shot(m, 20, -20, 0.62, hd));
+                var hm = Fig(st, "Neutral stehen (A-Pose)", null, null, true);
+                f.Put(0, 1, Shot(hm, 0, 0, 0.75, hd)); f.Put(1, 1, Shot(hm, 35, 0, 0.75, hd));
+                f.Put(2, 1, Shot(hm, 0, 0, 0.75, hd, new LightSettings { Toon = true })); f.Put(3, 1, Shot(hm, 35, 0, 0.75, hd, new LightSettings { Toon = true }));
+                f.Put(4, 1, Shot(hm, 25, 0, 0.75, hd, new LightSettings { Toon = true, ToonStyle = 1 })); f.Put(5, 1, Shot(hm, 25, 0, 0.75, hd, new LightSettings { Toon = true, ToonStyle = 2 }));
+                f.Save(Path.Combine(folder, $"{st}-5-gesicht.jpg"));
+            }
 
             // 2: Posen
             var poses = new[] { "Gehen", "Sitzen (Stuhl)", "Hände hinter dem Kopf", "Hocken", "Laufen", "Knien" };
@@ -113,7 +125,7 @@ internal static class FigureSheetTest
     {
         var m = new Mannequin();
         m.SetFigure(st, hair, p ?? new Proportions { HeightCm = st.IsFemale() ? 168 : 180 });
-        m.BodyColor = st.IsSmooth() ? PoseStudio.Geometry.Color.FromRgb(0xE4, 0xE3, 0xE9) : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
+        m.BodyColor = m.Face == FaceKinds.None ? PoseStudio.Geometry.Color.FromRgb(0xE4, 0xE3, 0xE9) : st.IsAnime() ? PoseStudio.Geometry.Color.FromRgb(0xF8, 0xE2, 0xD4) : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
         m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
         setup?.Invoke(m);
         m.SetPose(Presets.All.First(x => x.Name == pose).ToPose()); m.GroundToFloor();

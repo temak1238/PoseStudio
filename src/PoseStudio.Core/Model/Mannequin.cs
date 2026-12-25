@@ -140,6 +140,9 @@ public sealed partial class Mannequin
             MaterialKind.Joint => Color.FromRgb((byte)(b.R * 0.82), (byte)(b.G * 0.82), (byte)(b.B * 0.82)),
             MaterialKind.Seam => Color.FromRgb((byte)(b.R * 0.62), (byte)(b.G * 0.62), (byte)(b.B * 0.64)),
             MaterialKind.Lips => Color.FromRgb((byte)Math.Min(255, b.R * 0.85 + 20), (byte)(b.G * 0.62), (byte)(b.B * 0.62)),
+            MaterialKind.LipsSoft => Color.FromRgb((byte)(b.R * 0.93), (byte)(b.G * 0.76), (byte)(b.B * 0.74)),
+            MaterialKind.EyeColor => Color.FromRgb(0x7C, 0x4C, 0x30),
+            MaterialKind.EyeLight => Color.FromRgb(0xD2, 0x93, 0x5E),
             MaterialKind.EyeWhite => Color.FromRgb(0xF4, 0xF1, 0xEC),
             MaterialKind.Iris => Color.FromRgb(0x3B, 0x2C, 0x22),
             MaterialKind.Hair => _hairColor,
@@ -164,7 +167,7 @@ public sealed partial class Mannequin
     {
         MaterialKind.Body or MaterialKind.Joint or MaterialKind.Shoes => 0x40,
         MaterialKind.Seam or MaterialKind.Seat => 0x10,
-        MaterialKind.Lips => 0x30,
+        MaterialKind.Lips or MaterialKind.LipsSoft => 0x30,
         MaterialKind.EyeWhite => 0x70,
         MaterialKind.Iris => 0x90,
         MaterialKind.Hair or MaterialKind.ClothLegs => 0x20,
@@ -179,14 +182,14 @@ public sealed partial class Mannequin
     public static readonly Color HighlightColor = Color.FromRgb(0xFF, 0x8C, 0x1A);
 
     /// <summary>Material-Arten, die in der Strichzeichnung ihre Farbe behalten (Augen, Mund, Linien).</summary>
-    public static bool KeepsColorInLineArt(MaterialKind k) => k is MaterialKind.Line or MaterialKind.Seam or MaterialKind.Iris or MaterialKind.Mouth or MaterialKind.EyeWhite;
+    public static bool KeepsColorInLineArt(MaterialKind k) => k is MaterialKind.Line or MaterialKind.Seam or MaterialKind.Iris or MaterialKind.Mouth or MaterialKind.EyeWhite or MaterialKind.EyeColor or MaterialKind.EyeLight;
 
     /// <summary>Teile mit Kontur im Cel-Shading: keine Gesichtsdetails und keine sehr kleinen Teile.</summary>
     public IEnumerable<(MeshGeometry3D Mesh, Matrix3D Transform)> OutlineMeshes() =>
         _parts.Where(p => HasOutline(p)).Select(p => (p.Mesh, p.Transform));
 
     /// <summary>Bekommt das Teil im Cel-Shading eine Kontur?</summary>
-    internal static bool HasOutline(Part p) => p.Kind is not (MaterialKind.EyeWhite or MaterialKind.Iris or MaterialKind.Line or MaterialKind.Seam or MaterialKind.Mouth or MaterialKind.Lips) && !p.Small;
+    internal static bool HasOutline(Part p) => p.Kind is not (MaterialKind.EyeWhite or MaterialKind.Iris or MaterialKind.Line or MaterialKind.Seam or MaterialKind.Mouth or MaterialKind.Lips or MaterialKind.LipsSoft or MaterialKind.EyeColor or MaterialKind.EyeLight) && !p.Small;
 
     public Color BodyColor
     {
@@ -353,16 +356,12 @@ public sealed partial class Mannequin
         foreach (var j in Joints) j.Parts.Clear();
         _propJoint.Parts.Clear();
 
-        // Greifende Hände bekommen eine geschlossene Hand (Faust um den Griff)
-        bool gripL = _prop.Active && (_prop.TwoHanded || _prop.MainSide > 0);
-        bool gripR = _prop.Active && (_prop.TwoHanded || _prop.MainSide < 0);
-        var builder = new BodyBuilder((id, m, k, u) => AddPart(id, m, k, u), Proportions);
+        var builder = new BodyBuilder((id, m, k, u) => AddPart(id, m, k, u));
         _styleOffsets = null; _mhScalp = null; _sculpt = null;
         if (Style.IsReal()) BuildMakeHuman();
         else if (Style.IsSculpted()) BuildSculpt();
-        else if (Style == FigureStyle.Mannequin) builder.BuildMannequin();
-        else builder.BuildHuman(Style.IsFemale(), Hair, Style.IsAnime(), gripL, gripR);
-        BuildClothes(builder);
+        else builder.BuildMannequin();
+        BuildClothes();
         BuildHair();
         BuildSeat();
         foreach (var (mesh, kind) in PropBuilder.Build(_prop.Type)) AddPart("prop", mesh, kind, true);
@@ -396,6 +395,12 @@ public sealed partial class Mannequin
     /// <summary>Wechselt Figurenstil/Haare/Proportionen. Die Pose bleibt erhalten.</summary>
     public void SetFigure(FigureStyle style, bool hair, Proportions proportions)
     {
+        if (style is FigureStyle.SmoothFemale or FigureStyle.SmoothMale)
+        {
+            // alte Dateien: „Glatt“ ist jetzt Anime ohne Gesicht
+            style = style == FigureStyle.SmoothFemale ? FigureStyle.AnimeFemale : FigureStyle.AnimeMale;
+            if (Face != FaceKinds.None) { Face = FaceKinds.None; Style = FigureStyle.Mannequin; }
+        }
         bool rebuild = style != Style || hair != Hair || _parts.Count == 0 || proportions.ShapeKey != Proportions.ShapeKey;
         Style = style;
         Hair = hair;
@@ -414,10 +419,10 @@ public sealed partial class Mannequin
     {
         var p = Proportions;
         double a = p.Arm / 100, l = p.Leg / 100, t = p.Torso / 100, s = p.Shoulder / 100, h = p.Head / 100, b = p.Build / 100;
-        // Anime-Proportionen: größerer Kopf, längere Beine, schmalere Schultern, etwas kürzerer Rumpf
         double neckLen = p.Neck / 100, hSeg = h;
         if (Style.IsReal() && Face == FaceKinds.Anime) { h *= 1.1; hSeg = h; } // Anime-Gesicht: etwas größerer Kopf (Körper und Augen gleich)
-        if (Style.IsAnime() && !Style.IsReal()) { h *= 1.32; l *= 1.06; s *= Style.IsFemale() ? 0.92 : 0.97; t *= 0.96; neckLen *= 0.85; }
+        // Anime: der größere Kopf steckt schon im Körper (BodySculpt); längere Beine, etwas schmalere Schultern und kürzerer Hals
+        if (Style.IsAnime() && Build == SculptKind.Anime) { l *= 1.06; s *= Style.IsFemale() ? 1 : 0.97; t *= 0.96; neckLen *= 0.9; }
         foreach (var j in Joints)
         {
             (j.SegScale, j.UniformScale) = j.Id switch
@@ -426,7 +431,6 @@ public sealed partial class Mannequin
                 "spine" => (new Vector3D(b, t, b), b),
                 "chest" => (new Vector3D(s * b, t, b), b),
                 "neck" => (new Vector3D(b, neckLen, b), b),
-                // Anime: nur die Kopfteile werden größer, nicht der Halsansatz im Kopf-System (sonst wird der Hals mitgedehnt)
                 "head" => (new Vector3D(hSeg, hSeg, hSeg), h),
                 _ when j.Id.StartsWith("shoulder") || j.Id.StartsWith("elbow") => (new Vector3D(b, a, b), b),
                 _ when j.Id.StartsWith("wrist") => (new Vector3D(1, 1, 1), (a + 1) / 2),
@@ -490,7 +494,7 @@ public sealed partial class Mannequin
 
     /// <summary>Skalierung der Hand (Handfläche ist im Mesh bereits mit dem Stilfaktor gebaut, Finger nicht).</summary>
     internal double HandScale(string sfx) => this["wrist" + sfx].UniformScale
-        * (Style.IsReal() ? Proportions.Hands / 100 : BodyBuilder.HandK(Style.IsFemale(), Style.IsAnime(), Proportions));
+        * (Style.IsReal() ? Proportions.Hands / 100 : BodyBuilder.HandK(Style.IsFemale(), Proportions));
 
     /// <summary>Gelenkabstand bei Standard-Proportionen (MakeHuman-Figur: aus deren Skelett).</summary>
     private Vector3D BaseOf(Joint j) => _styleOffsets != null && _styleOffsets.TryGetValue(j.Id, out var o) ? o : j.BaseOffset;
@@ -1450,11 +1454,9 @@ public sealed partial class Mannequin
 
     public Point3D PelvisWorld => Root.World.Transform(new Point3D(0, 0, 0));
 
-    /// <summary>Nasenspitze in Weltkoordinaten (Anime-Kopf ist größer und sitzt tiefer auf dem Drehpunkt).</summary>
+    /// <summary>Nasenspitze in Weltkoordinaten.</summary>
     public Point3D NoseWorld => Style.IsReal() ? this["head"].World.Transform((Point3D)((Vector3D)_mhNose * this["head"].UniformScale))
-        : Style.IsAnime()
-        ? this["head"].World.Transform(new Point3D(0, (0.088 - BodyBuilder.AnimeHeadDrop) * this["head"].UniformScale, 0.09 * this["head"].UniformScale))
-        : Style.IsSculpted() ? this["head"].World.Transform(new Point3D(0, 0.074 * this["head"].UniformScale, 0.104 * this["head"].UniformScale))
+        : Style.IsSculpted() ? this["head"].World.Transform((Point3D)((Vector3D)BodySculpt.Nose(Style.IsFemale(), Build) * this["head"].UniformScale))
         : this["head"].World.Transform(new Point3D(0, 0.085, 0.1));
 
     // ------------------------------------------------------------------ Auswahl

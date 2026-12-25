@@ -3,7 +3,7 @@ using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
-/// <summary>Figuren mit nahtlosem Körper (Mensch w, Glatt w/m): Haut, Gesicht, Nähte und Kleidung aus <see cref="BodySculpt"/>
+/// <summary>Figuren mit nahtlosem Körper (Mensch, Anime): Haut, Gesicht, Nähte und Kleidung aus <see cref="BodySculpt"/>
 /// als Teile je Gelenk mit freien Gewichten anlegen.</summary>
 public sealed partial class Mannequin
 {
@@ -11,7 +11,7 @@ public sealed partial class Mannequin
 
     private void BuildSculpt()
     {
-        var s = _sculpt = BodySculpt.For(Style, Proportions);
+        var s = _sculpt = BodySculpt.For(Style.IsFemale(), Build, Proportions);
         _styleOffsets = BodySculpt.Offsets(Style.IsFemale());
         bool shoes = Clothing.Shoes != "none";
         AddSculptSkin(s, s.Body, MaterialKind.Body);

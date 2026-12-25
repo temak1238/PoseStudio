@@ -43,9 +43,9 @@ public partial class MainActivity
         _props = s.Body.Clone(); _bodyColor = s.BodyColor; _clothes = s.Clothes.Clone(); _hair = s.Hair.Clone(); _hairColor = s.HairColor;
     }
 
-    private static G.Color BodyColorFor(FigureStyle st, string? custom) =>
+    private static G.Color BodyColorFor(FigureStyle st, string? custom, string? face) =>
         custom != null ? G.Color.Parse(custom, G.Colors.Gray)
-        : st == FigureStyle.Mannequin ? G.Color.FromRgb(0xD9, 0xB8, 0x8F) : st.IsSmooth() ? G.Color.FromRgb(0xE4, 0xE3, 0xE9)
+        : st == FigureStyle.Mannequin ? G.Color.FromRgb(0xD9, 0xB8, 0x8F) : st.IsAnime() && face == FaceKinds.None ? G.Color.FromRgb(0xE4, 0xE3, 0xE9)
         : st.IsAnime() ? G.Color.FromRgb(0xF8, 0xE2, 0xD4) : G.Color.FromRgb(0xE3, 0xBE, 0xA2);
 
     /// <summary>Figur aus Einstellungen bauen (läuft im GL-Thread, liest nur die übergebenen Werte).</summary>
@@ -55,7 +55,7 @@ public partial class MainActivity
         var m = new Mannequin();
         if (s.Face != null) m.SetFace(s.Face);
         m.SetFigure(s.Style, s.Style != FigureStyle.Mannequin, sp.Body.Clone());
-        m.BodyColor = BodyColorFor(s.Style, sp.BodyColor);
+        m.BodyColor = BodyColorFor(s.Style, sp.BodyColor, s.Face);
         m.SetClothing(sp.Clothes.Clone());
         m.SetHair(sp.Hair.Clone());
         m.HairColor = G.Color.Parse(sp.HairColor, G.Color.FromRgb(0x5A, 0x3A, 0x2A));

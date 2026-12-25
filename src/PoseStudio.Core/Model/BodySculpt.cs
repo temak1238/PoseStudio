@@ -3,7 +3,10 @@ using PoseStudio.Geometry;
 
 namespace PoseStudio.Model;
 
-/// <summary>Nahtloser Körper der Stile „Mensch w“ und „Glatt“: Rumpf, Muskeln, Arme, Beine, Hände, Füße und Kopf sind
+/// <summary>Bauart: Mensch, Anime oder gesichtslose Figur im glatten Anzug.</summary>
+internal enum SculptKind { Human, Anime, Suit }
+
+/// <summary>Nahtloser Körper der Stile „Mensch“ und „Anime“: Rumpf, Muskeln, Arme, Beine, Hände, Füße und Kopf sind
 /// Abstandsfelder, die weich ineinander übergehen; daraus entsteht eine durchgehende Haut (Surface Nets, danach genau auf
 /// die Oberfläche geschoben, Normalen aus dem Feld). Gebaut wird in einer A-Haltung, damit Achseln und Schritt frei liegen;
 /// die Punkte hängen mit Gewichten an den vorhandenen Gelenken.
@@ -28,7 +31,7 @@ internal sealed class BodySculpt
     private float NeckCut => _female ? 0.566f : 0.594f;
     private const float ArmCut = 0.535f, LegCut = 0.852f, Overlap = 0.004f;
 
-    private readonly bool _female, _smooth;
+    private readonly bool _female, _smooth, _anime, _suit;
     private readonly Proportions _s;
     private readonly float _bust, _glute, _w;
     private readonly Tube _torso, _arm, _leg, _palm, _jaw;
@@ -56,15 +59,15 @@ internal sealed class BodySculpt
 
     private static readonly List<(string Key, BodySculpt S)> Cache = new();
 
-    public static BodySculpt For(FigureStyle style, Proportions p)
+    public static BodySculpt For(bool female, SculptKind kind, Proportions p)
     {
-        string key = $"{style}|{FormattableString.Invariant($"{p.Bust:F1}|{p.Waist:F1}|{p.Hips:F1}|{p.Glutes:F1}|{p.Belly:F1}|{p.Thighs:F1}|{p.Calves:F1}|{p.UpperArms:F1}")}";
+        string key = $"{female}|{kind}|{FormattableString.Invariant($"{p.Bust:F1}|{p.Waist:F1}|{p.Hips:F1}|{p.Glutes:F1}|{p.Belly:F1}|{p.Thighs:F1}|{p.Calves:F1}|{p.UpperArms:F1}")}";
         lock (Cache)
         {
             int i = Cache.FindIndex(c => c.Key == key);
             if (i >= 0) { var hit = Cache[i]; Cache.RemoveAt(i); Cache.Add(hit); return hit.S; }
         }
-        var s = new BodySculpt(style.IsFemale(), style.IsSmooth(), p.Clone());
+        var s = new BodySculpt(female, kind, p.Clone());
         lock (Cache) { Cache.Add((key, s)); if (Cache.Count > 6) Cache.RemoveAt(0); }
         return s;
     }
@@ -80,12 +83,13 @@ internal sealed class BodySculpt
 
     // ------------------------------------------------------------------ Aufbau
 
-    private BodySculpt(bool female, bool smooth, Proportions p)
+    private BodySculpt(bool female, SculptKind kind, Proportions p)
     {
-        _female = female; _smooth = smooth; _s = p;
+        _female = female; _s = p; _anime = kind == SculptKind.Anime; _suit = kind == SculptKind.Suit;
+        _smooth = kind != SculptKind.Human; // ruhigere Oberfläche
         _bust = (float)p.Bust / 100; _glute = (float)p.Glutes / 100;
         _w = female ? 0.9f : 1f;
-        HandK = (float)BodyBuilder.HandK(female, false);
+        HandK = (float)BodyBuilder.HandK(female);
         _footK = female ? 0.95f : 1.04f;
         _shoulderX = ShoulderX(female); _hipX = HipX(female);
         _torso = TorsoTube(); _arm = ArmTube(); _leg = LegTube(); _palm = PalmTube(); _jaw = JawTube();
@@ -312,7 +316,17 @@ internal sealed class BodySculpt
     }, 0.008f, 0.014f, null, 0.008f);
 
     /// <summary>Gesicht vom Kinn bis zur Stirn (Kopf-System).</summary>
-    private Tube JawTube() => _female
+    private Tube JawTube() => _anime ? new Tube(_female
+            ? new[]
+            {
+                (0.026f, 0.0280f, 0.037f, 0.0310f, 0.0340f), (0.038f, 0.0425f, 0.030f, 0.0425f, 0.0430f), (0.054f, 0.0545f, 0.021f, 0.0540f, 0.0530f), (0.074f, 0.0640f, 0.013f, 0.0630f, 0.0620f),
+                (0.098f, 0.0705f, 0.007f, 0.0680f, 0.0710f), (0.130f, 0.0710f, 0.001f, 0.0750f, 0.0760f),
+            }
+            : new[]
+            {
+                (0.022f, 0.0290f, 0.038f, 0.0325f, 0.0340f), (0.036f, 0.0465f, 0.030f, 0.0440f, 0.0440f), (0.054f, 0.0590f, 0.021f, 0.0545f, 0.0540f), (0.074f, 0.0670f, 0.013f, 0.0630f, 0.0620f),
+                (0.098f, 0.0705f, 0.007f, 0.0685f, 0.0710f), (0.130f, 0.0710f, 0.001f, 0.0755f, 0.0760f),
+            }, 0.013f, 0.055f, null, 0.010f) : _female
         ? new Tube(new[]
         {
             (0.024f, 0.037f, 0.035f, 0.045f, 0.044f), (0.042f, 0.0505f, 0.025f, 0.058f, 0.053f),
@@ -398,7 +412,7 @@ internal sealed class BodySculpt
 
     private float NeckD(Vector3 p)
     {
-        float r = (_female ? 0.0435f : 0.058f) * (_smooth && _female ? 1.02f : 1);
+        float r = _anime ? (_female ? 0.0385f : 0.050f) : _female ? 0.0435f : 0.058f;
         float d = Cap(p, new(0, 0.49f, -0.030f), new(0, 0.70f, 0.002f), r * 1.1f, r * 0.98f);
         return d;
     }
@@ -518,27 +532,67 @@ internal sealed class BodySculpt
     }
 
     /// <summary>Höhe des Kopf-Nullpunkts; der Kopf sitzt etwas unter dem Drehpunkt (0,63), damit der Hals nicht zu lang wirkt.</summary>
-    private const float HeadY = 0.63f - HeadDrop, HeadDrop = 0.022f;
+    private float HeadY => 0.63f - Drop(_anime);
+    private static float Drop(bool anime) => anime ? 0.030f : 0.022f;
+    /// <summary>Größe des Anime-Kopfs gegenüber seinen Maßen im Code.</summary>
+    private static float AnimeK(bool female) => female ? 1.20f : 1.17f;
     private const float EyeX = 0.0312f, EyeY = 0.108f;
 
     /// <summary>Kopf mit Hals und Schulteransatz.</summary>
-    private float HeadD(Vector3 p) => p.Y > 0.74f ? HeadShape(p) : Uni(HeadShape(p), TorsoD(p), HeadBlend);
+    private float HeadD(Vector3 p) => p.Y > 0.76f ? HeadShape(p) : Uni(HeadShape(p), TorsoD(p), HeadBlend);
     private float HeadBlend => _smooth ? 0.032f : 0.026f;
+
+    /// <summary>Ohr: flache, leicht gekippte Muschel mit Vertiefung.</summary>
+    private static float Ear(Vector3 e)
+    {
+        e = new Vector3(e.X * 0.93f + e.Z * 0.36f, e.Y, e.Z * 0.93f - e.X * 0.36f);
+        float ear = Ell(e, new Vector3(0.0074f, 0.0270f - 0.004f * SStep(0, -0.02f, e.Y), 0.0155f));
+        ear = Sub(ear, Ell(e - new Vector3(0.0065f, 0.003f, 0.0015f), new Vector3(0.0055f, 0.0155f, 0.0085f)), 0.004f);
+        return ear;
+    }
+
+    /// <summary>Anime-Kopf (Maße vor AnimeK): runder Schädel, flächiges Gesicht, weiche Wangen, schmales Kinn, kleine Stupsnase.</summary>
+    private float AnimeHead(Vector3 q)
+    {
+        var a = new Vector3(Math.Abs(q.X), q.Y, q.Z);
+        var (c, r) = AnimeSkull(_female);
+        float d = Uni(Ell(q - c, r), _jaw.D(q), 0.035f);
+        d = Uni(d, Ell(a - new Vector3(0.027f, 0.088f, 0.033f), new Vector3(0.039f, 0.052f, 0.0410f)), 0.035f); // Gesichtsfläche, trägt die Augen
+        d += 0.0022f * Gauss((a - new Vector3(0.034f, 0.096f, 0.074f)).Length(), 0.017f);                       // Augenpartie leicht zurück
+        d = Uni(d, Cap(q, new(0, 0.089f, 0.0730f), new(0, 0.0725f, 0.0800f), 0.0022f, 0.0032f), 0.016f);         // Nase
+        d = Uni(d, Ell(q - new Vector3(0, 0.0235f, 0.0520f), new Vector3(0.0120f, 0.0100f, 0.0130f) * (_female ? 1f : 1.25f)), 0.030f); // Kinn
+        return Uni(d, Ear(a - new Vector3(0.0765f, 0.088f, -0.008f)), 0.010f);
+    }
 
     private float HeadShape(Vector3 p)
     {
         var q = p - new Vector3(0, HeadY, 0); // Kopf-System
         var a = new Vector3(Math.Abs(q.X), q.Y, q.Z);
-        var (c, r) = Skull();
+        if (_anime) return AnimeHead(q / AnimeK(_female)) * AnimeK(_female);
+        var (c, r) = SkullOf(_female);
         float d = Ell(q - c, r);
         d = Uni(d, _jaw.D(q), 0.035f);
-        if (_smooth)
+        if (_suit)
         {
             // ohne Gesicht: nur die großen Formen wie unter einer Stoffhaube – Augenpartie, Nasenrücken, Wangen
             d += 0.0030f * Gauss((a - new Vector3(0.031f, 0.108f, 0.080f)).Length(), 0.021f);
             d = Uni(d, Cap(q, new(0, 0.116f, 0.064f), new(0, 0.078f, 0.0765f), 0.009f, 0.0110f), 0.042f);
             d = Uni(d, Ell(q - new Vector3(0, 0.047f, 0.066f), new Vector3(0.024f, 0.022f, 0.0165f)), 0.035f);
             d = Uni(d, Ell(q - new Vector3(0, 0.018f, 0.060f), new Vector3(0.017f, 0.013f, 0.014f)), 0.03f);
+        }
+        else if (!_female)
+        {
+            d = Uni(d, Ell(a - new Vector3(0.038f, 0.070f, 0.043f), new Vector3(0.0245f, 0.026f, 0.0255f)), 0.050f);     // Wangenknochen
+            d = Uni(d, Cap(a, new(0.005f, 0.1265f, 0.0805f), new(0.046f, 0.1270f, 0.0610f), 0.0080f, 0.0070f), 0.018f);  // Brauenbogen
+            d = Sub(d, Ell(a - new Vector3(EyeX, EyeY, 0.0985f), new Vector3(0.0190f, 0.0100f, 0.0155f)), 0.016f);     // Augenhöhle
+            d = Uni(d, Ell(a - new Vector3(EyeX, EyeY, 0.0640f), new Vector3(0.0160f, 0.0140f, 0.0165f)), 0.005f);      // Augapfel mit Lid
+            float n = Cap(q, new(0, 0.115f, 0.0800f), new(0, 0.0745f, 0.0985f), 0.0062f, 0.0088f);                     // Nase
+            n = Uni(n, Ell(a - new Vector3(0.0100f, 0.0720f, 0.0890f), new Vector3(0.0066f, 0.0058f, 0.0090f)), 0.008f);
+            d = Uni(d, n, 0.013f);
+            d = Uni(d, Ell(q - new Vector3(0, 0.0480f, 0.0755f), new Vector3(0.0210f, 0.0055f, 0.0080f)), 0.014f);     // Oberlippe
+            d = Uni(d, Ell(q - new Vector3(0, 0.0400f, 0.0745f), new Vector3(0.0180f, 0.0058f, 0.0080f)), 0.012f);     // Unterlippe
+            d = Uni(d, Ell(q - new Vector3(0, 0.0130f, 0.0660f), new Vector3(0.0210f, 0.0130f, 0.0140f)), 0.018f);     // Kinn
+            d = Uni(d, Ear(a - new Vector3(0.0790f, 0.098f, -0.010f)), 0.009f);
         }
         else
         {
@@ -552,30 +606,31 @@ internal sealed class BodySculpt
             d = Uni(d, Ell(q - new Vector3(0, 0.0495f, 0.0775f), new Vector3(0.0210f, 0.0062f, 0.0085f)), 0.010f);     // Oberlippe
             d = Uni(d, Ell(q - new Vector3(0, 0.0400f, 0.0760f), new Vector3(0.0180f, 0.0064f, 0.0085f)), 0.008f);     // Unterlippe
             d = Uni(d, Ell(q - new Vector3(0, 0.0165f, 0.0635f), new Vector3(0.0150f, 0.0110f, 0.0130f)), 0.020f);     // Kinn
-            // Ohr: flache, leicht gekippte Muschel mit Vertiefung
-            var e = a - new Vector3(0.0755f, 0.098f, -0.010f);
-            e = new Vector3(e.X * 0.93f + e.Z * 0.36f, e.Y, e.Z * 0.93f - e.X * 0.36f);
-            float ear = Ell(e, new Vector3(0.0062f, 0.0270f - 0.004f * SStep(0, -0.02f, e.Y), 0.0155f));
-            ear = Sub(ear, Ell(e - new Vector3(0.0065f, 0.003f, 0.0015f), new Vector3(0.0055f, 0.0155f, 0.0085f)), 0.004f);
-            d = Uni(d, ear, 0.006f);
+            d = Uni(d, Ear(a - new Vector3(0.0755f, 0.098f, -0.010f)), 0.009f);
         }
         return d;
     }
 
     /// <summary>Schädel-Ellipsoid im Kopf-System; daran setzen auch die Haare an.</summary>
-    private (Vector3 C, Vector3 R) Skull() => SkullOf(_female);
     private static (Vector3 C, Vector3 R) SkullOf(bool female) => female
         ? (new Vector3(0, 0.139f, -0.010f), new Vector3(0.0755f, 0.090f, 0.0950f)) : (new Vector3(0, 0.141f, -0.010f), new Vector3(0.0785f, 0.094f, 0.0990f));
 
-    public static (Point3D C, Vector3D R) Scalp(bool female)
+    private static (Vector3 C, Vector3 R) AnimeSkull(bool female) => (new Vector3(0, 0.140f, -0.006f), female ? new Vector3(0.0800f, 0.0890f, 0.0900f) : new Vector3(0.0800f, 0.0890f, 0.0910f));
+
+    public static (Point3D C, Vector3D R) Scalp(bool female, SculptKind kind)
     {
-        var (c, r) = SkullOf(female);
-        return (new Point3D(c.X, c.Y - HeadDrop, c.Z), new Vector3D(r.X, r.Y, r.Z));
+        bool an = kind == SculptKind.Anime; float k = an ? AnimeK(female) : 1;
+        var (c, r) = an ? AnimeSkull(female) : SkullOf(female);
+        return (new Point3D(0, c.Y * k - Drop(an), c.Z * k), new Vector3D(r.X * k, r.Y * k, r.Z * k));
     }
+
+    /// <summary>Nasenspitze im Gelenk-System des Kopfs.</summary>
+    public static Point3D Nose(bool female, SculptKind kind) => kind == SculptKind.Anime
+        ? new Point3D(0, 0.0725 * AnimeK(female) - Drop(true), 0.0855 * AnimeK(female)) : new Point3D(0, 0.0755 - Drop(false), kind == SculptKind.Suit ? 0.09 : 0.103);
 
     // ------------------------------------------------------------------ Netze
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<bool, List<(MaterialKind, Skin)>> FaceShared = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(bool, bool), List<(MaterialKind, Skin)>> FaceShared = new();
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Skin> Shared = new();
     private Skin Once(string part, Func<Skin> build) => Shared.GetOrAdd($"{part}|{_female}", _ => build());
 
@@ -584,18 +639,18 @@ internal sealed class BodySculpt
         var jobs = new List<Action>
         {
             () => Body = Net(BodyD, new(-0.60f, -0.97f, -0.17f), new(0.60f, 0.62f, 0.17f), 0.0125f, Matrix4x4.Identity, BodyCut),
-            () => Head = Once("Kopf" + _smooth, () => Net(HeadD, new(-0.10f, 0.553f, -0.13f), new(0.10f, 0.865f, 0.13f), _smooth ? 0.0065f : 0.0050f, Matrix4x4.Identity, p => p.Y - NeckCut + Overlap)),
+            () => Head = Once($"Kopf{_anime}{_suit}", () => Net(HeadD, new(-0.12f, 0.553f, -0.14f), new(0.12f, _anime ? 0.90f : 0.865f, 0.14f), _suit ? 0.0065f : _anime ? 0.0058f : 0.0050f, Matrix4x4.Identity, p => p.Y - NeckCut + Overlap)),
         };
         for (int n = 0; n < 2; n++)
         {
             int i = n;
             string sfx = i == 0 ? "_l" : "_r";
             jobs.Add(() => Hands[i] = Once("Hand" + i, () => Net(p => HandD(i, p), new(-0.075f, -0.20f, -0.08f), new(0.075f, 0.04f, 0.09f), 0.0047f, Bind["wrist" + sfx], p => -ArmL(i, p).Y - ArmCut + Overlap)));
-            jobs.Add(() => Feet[i] = FootNet(i, _smooth));
+            jobs.Add(() => Feet[i] = FootNet(i, _suit));
         }
         System.Threading.Tasks.Parallel.ForEach(jobs, j => j());
-        if (_smooth) BuildSeams();
-        else Face.AddRange(FaceShared.GetOrAdd(_female, _ => { BuildFace(); var l = Face.ToList(); Face.Clear(); return l; }));
+        if (_suit) BuildSeams();
+        else Face.AddRange(FaceShared.GetOrAdd((_female, _anime), _ => { if (_anime) BuildAnimeFace(); else BuildFace(); var l = Face.ToList(); Face.Clear(); return l; }));
     }
 
     private Skin FootNet(int i, bool sock) => Once($"Fuß{i}{sock}", () => Net(p => FootD(i, p, sock), new(-0.07f, -0.10f, -0.08f), new(0.07f, 0.05f, 0.21f), sock ? 0.0085f : 0.0062f,
@@ -829,9 +884,9 @@ internal sealed class BodySculpt
         var s = new Skin();
         for (int j = 0; j <= ny; j++) for (int i = 0; i <= nx; i++)
         {
-            var p = new Vector3(cx - w / 2 + w * i / nx, cy - h / 2 + h * j / ny + HeadY, 0.125f);
-            for (int it = 0; it < 40; it++) { float d = HeadD(p); if (d < 0.00005f) break; p.Z -= d * 0.8f; }
-            s.P.Add(p); s.N.Add(Vector3.Normalize(Grad(HeadD, p, 0.0012f)));
+            var p = new Vector3(cx - w / 2 + w * i / nx, cy - h / 2 + h * j / ny + HeadY, 0.16f);
+            for (int it = 0; it < 60; it++) { float d = HeadShape(p); if (d < 0.00005f) break; p.Z -= d * 0.8f; }
+            s.P.Add(p); s.N.Add(Vector3.Normalize(Grad(HeadShape, p, 0.0012f)));
             if (i < nx && j < ny) { int a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1; s.T.AddRange(new[] { a, b, d, a, d, c }); }
         }
         var r = Clip(s, p => shape(p.X, p.Y - HeadY), lift);
@@ -841,7 +896,7 @@ internal sealed class BodySculpt
 
     private void BuildFace()
     {
-        const float A = 0.0152f, Up = 0.0076f, Lo = 0.0046f;
+        bool f = _female; float A = f ? 0.0152f : 0.0146f, Up = f ? 0.0076f : 0.0058f, Lo = f ? 0.0046f : 0.0040f, iris = f ? 0.0066f : 0.0060f;
         var jobs = new List<Action>();
         foreach (int s in new[] { 1, -1 })
         {
@@ -852,17 +907,17 @@ internal sealed class BodySculpt
             float Disc(float x, float y, float cu, float cv, float r) { var (u, v) = L(x, y); return r - MathF.Sqrt((u - cu) * (u - cu) + (v - cv) * (v - cv)); }
             float cx = s * EyeX;
             jobs.Add(() => Patch(MaterialKind.EyeWhite, cx, EyeY, 0.032f, 0.018f, 0.0010f, Open, 0.00025f));
-            jobs.Add(() => Patch(MaterialKind.Iris, cx, EyeY, 0.016f, 0.016f, 0.0007f, (x, y) => Math.Min(Open(x, y), Disc(x, y, 0, 0.0013f, 0.0066f)), 0.0005f));
-            jobs.Add(() => Patch(MaterialKind.Line, cx, EyeY, 0.008f, 0.008f, 0.0006f, (x, y) => Disc(x, y, 0, 0.0013f, 0.0030f), 0.0007f));
+            jobs.Add(() => Patch(MaterialKind.Iris, cx, EyeY, 0.016f, 0.016f, 0.0007f, (x, y) => Math.Min(Open(x, y), Disc(x, y, 0, f ? 0.0013f : 0.0007f, iris)), 0.0005f));
+            jobs.Add(() => Patch(MaterialKind.Line, cx, EyeY, 0.008f, 0.008f, 0.0006f, (x, y) => Math.Min(Open(x, y), Disc(x, y, 0, f ? 0.0013f : 0.0007f, 0.0029f)), 0.0007f));
             jobs.Add(() => Patch(MaterialKind.EyeWhite, cx, EyeY + 0.003f, 0.008f, 0.006f, 0.0004f, (x, y) => Disc(x, y, 0.0018f * s, 0.0032f, 0.0012f), 0.0010f));
             // Wimpernlinie: außen kräftiger, läuft über den Augenwinkel hinaus; darüber die Lidfalte
             jobs.Add(() => Patch(MaterialKind.Line, cx, EyeY + 0.002f, 0.038f, 0.018f, 0.0007f, (x, y) =>
             {
-                var (u, v) = L(x, y); float o = u / A, th = (0.0009f + 0.0008f * SStep(-0.9f, 0.9f, o)) * SStep(-1.02f, -0.7f, o) * SStep(1.17f, 0.9f, o);
+                var (u, v) = L(x, y); float o = u / A, th = (f ? 1f : 0.6f) * (0.0009f + 0.0008f * SStep(-0.9f, 0.9f, o)) * SStep(-1.02f, -0.7f, o) * SStep(f ? 1.17f : 1.04f, 0.9f, o);
                 float c = o > 0.98f ? (u - 0.98f * A) * 0.35f + 0.0002f : Top(u) + 0.0002f;
                 return th - Math.Abs(v - c);
             }, 0.0008f));
-            jobs.Add(() => Patch(MaterialKind.Lips, cx, EyeY + 0.006f, 0.032f, 0.014f, 0.0006f, (x, y) =>
+            jobs.Add(() => Patch(f ? MaterialKind.Lips : MaterialKind.LipsSoft, cx, EyeY + 0.006f, 0.032f, 0.014f, 0.0006f, (x, y) =>
             {
                 var (u, v) = L(x, y); float o = u / A;
                 return 0.00035f * SStep(-0.9f, -0.4f, o) * SStep(1.05f, 0.6f, o) - Math.Abs(v - Top(u * 0.93f) - 0.0032f);
@@ -871,19 +926,86 @@ internal sealed class BodySculpt
             jobs.Add(() => Patch(MaterialKind.Hair, s * 0.033f, 0.1305f, 0.046f, 0.018f, 0.0010f, (x, y) =>
             {
                 float t = (s * x - 0.0125f) / 0.040f; if (t < 0 || t > 1) return -Math.Min(Math.Abs(t), Math.Abs(t - 1)) * 0.04f;
-                float c = 0.1282f + 0.0058f * MathF.Sin(MathF.PI * MathF.Pow(t, 1.35f) * 0.95f) - 0.0014f * t;
-                return 0.0021f * SStep(-0.02f, 0.12f, t) * (1 - 0.85f * SStep(0.45f, 1f, t)) - Math.Abs(y - c);
+                float c = (f ? 0.1282f : 0.1255f) + (f ? 0.0058f : 0.0046f) * MathF.Sin(MathF.PI * MathF.Pow(t, 1.35f) * 0.95f) - 0.0014f * t;
+                return (f ? 0.0021f : 0.0033f) * SStep(-0.02f, 0.12f, t) * (1 - 0.85f * SStep(0.45f, 1f, t)) - Math.Abs(y - c);
             }, 0.0006f));
         }
         // Mund: Oberlippe mit Amorbogen, vollere Unterlippe, dazwischen die Lippenlinie
-        const float M = 0.0205f, My = 0.0450f;
+        float M = f ? 0.0205f : 0.0220f, My = f ? 0.0450f : 0.0445f, lip = f ? 1f : 0.72f; var lips = f ? MaterialKind.Lips : MaterialKind.LipsSoft;
         float Mid(float x) => My + 0.0006f * MathF.Cos(x / M * MathF.PI * 1.5f) + 0.0008f * (x * x) / (M * M);
         float Taper(float x) => MathF.Pow(Math.Max(0, 1 - x * x / (M * M)), 0.62f);
-        jobs.Add(() => Patch(MaterialKind.Lips, 0, My + 0.003f, 0.044f, 0.014f, 0.0010f, (x, y) => Math.Abs(x) > M ? M - Math.Abs(x)
-            : Math.Min(y - Mid(x), Mid(x) + Taper(x) * (0.0066f - 0.0014f * Gauss(x, 0.0035f)) * (1 - 0.25f * Math.Abs(x) / M) - y), 0.0002f));
-        jobs.Add(() => Patch(MaterialKind.Lips, 0, My - 0.004f, 0.044f, 0.014f, 0.0010f, (x, y) => Math.Abs(x) > M * 0.95f ? M * 0.95f - Math.Abs(x)
-            : Math.Min(Mid(x) - y, y - Mid(x) + Taper(x / 0.95f) * 0.0078f), 0.0002f));
+        jobs.Add(() => Patch(lips, 0, My + 0.003f, 0.044f, 0.014f, 0.0010f, (x, y) => Math.Abs(x) > M ? M - Math.Abs(x)
+            : Math.Min(y - Mid(x), Mid(x) + Taper(x) * lip * (0.0066f - 0.0014f * Gauss(x, 0.0035f)) * (1 - 0.25f * Math.Abs(x) / M) - y), 0.0002f));
+        jobs.Add(() => Patch(lips, 0, My - 0.004f, 0.044f, 0.014f, 0.0010f, (x, y) => Math.Abs(x) > M * 0.95f ? M * 0.95f - Math.Abs(x)
+            : Math.Min(Mid(x) - y, y - Mid(x) + Taper(x / 0.95f) * lip * 0.0078f), 0.0002f));
         jobs.Add(() => Patch(MaterialKind.Mouth, 0, My, 0.046f, 0.006f, 0.0006f, (x, y) => 0.0005f * SStep(1.04f, 0.7f, Math.Abs(x) / M) - Math.Abs(y - Mid(x)), 0.0004f));
+        System.Threading.Tasks.Parallel.ForEach(jobs, j => j());
+    }
+
+    /// <summary>Gezeichnetes Anime-Gesicht: große Augen in Schichten (Weiß, Iris mit dunklem Rand und hellem unteren Teil, Pupille,
+    /// Glanzpunkte), kräftiger Lidstrich, Lidfalte, Brauen und kleiner Mund. Maße wie in AnimeHead (vor AnimeK).</summary>
+    private void BuildAnimeFace()
+    {
+        bool f = _female; float K = AnimeK(f);
+        float X = 0.0335f, Y = f ? 0.0930f : 0.0945f, A = f ? 0.0165f : 0.0160f, Up = f ? 0.0165f : 0.0105f, Lo = f ? 0.0125f : 0.0090f;
+        float ix = f ? 0.0108f : 0.0088f, iy = f ? 0.0146f : 0.0104f;
+        var jobs = new List<Action>();
+        void Add(MaterialKind k, float cx, float cy, float w, float h, float step, Func<float, float, float> shape, float lift) =>
+            jobs.Add(() => Patch(k, cx * K, cy * K, w * K, h * K, step * K, (x, y) => shape(x / K, y / K) * K, lift * K));
+        foreach (int s in new[] { 1, -1 })
+        {
+            (float u, float v) L(float x, float y) { float u = s * x - X; return (u, y - Y - u * 0.07f); }        // außen leicht angehoben
+            float Top(float u) => Up * MathF.Pow(Math.Max(0, 1 - (u - 0.001f) * (u - 0.001f) / (A * A * 1.02f)), 0.46f);
+            float Bot(float u) => Lo * MathF.Pow(Math.Max(0, 1 - u * u / (A * A)), 0.55f);
+            float Open(float x, float y) { var (u, v) = L(x, y); return Math.Abs(u) > A ? A - Math.Abs(u) : Math.Min(Top(u) - v, v + Bot(u)); }
+            // Ellipse um (cu, cv) als ungefährer Abstand; Iris-Mitte leicht nach innen
+            float El(float x, float y, float cu, float cv, float rx, float ry)
+            {
+                var (u, v) = L(x, y); u += 0.0010f - cu; v -= 0.0008f + cv;
+                return (1 - MathF.Sqrt(u * u / (rx * rx) + v * v / (ry * ry))) * Math.Min(rx, ry);
+            }
+            float V(float x, float y) => L(x, y).v;
+            float cx = s * X, h = Up + Lo + 0.006f;
+            Add(MaterialKind.EyeWhite, cx, Y + 0.002f, 0.036f, h, 0.0011f, Open, 0.0003f);
+            Add(MaterialKind.Iris, cx, Y + 0.001f, 0.026f, h, 0.0008f, (x, y) => Math.Min(Open(x, y), El(x, y, 0, 0, ix, iy)), 0.0006f);
+            Add(MaterialKind.EyeColor, cx, Y + 0.001f, 0.026f, h, 0.0008f, (x, y) => Math.Min(Math.Min(Open(x, y), El(x, y, 0, 0, ix * 0.86f, iy * 0.88f)), iy * 0.34f - V(x, y)), 0.0009f);
+            Add(MaterialKind.EyeLight, cx, Y - 0.002f, 0.026f, h, 0.0008f, (x, y) => Math.Min(Math.Min(Open(x, y), El(x, y, 0, 0, ix * 0.76f, iy * 0.80f)), -El(x, y, 0, iy * 0.42f, ix * 1.05f, iy * 0.92f)), 0.0012f);
+            Add(MaterialKind.Line, cx, Y + 0.001f, 0.014f, 0.020f, 0.0007f, (x, y) => Math.Min(Open(x, y), El(x, y, 0, 0.0006f, ix * 0.40f, iy * 0.46f)), 0.0015f);
+            Add(MaterialKind.EyeWhite, cx, Y + iy * 0.45f, 0.020f, 0.016f, 0.0005f, (x, y) => Math.Min(Open(x, y), El(x, y, -s * ix * 0.38f, iy * 0.46f, ix * 0.30f, iy * 0.26f)), 0.0019f);
+            Add(MaterialKind.EyeWhite, cx, Y - iy * 0.4f, 0.020f, 0.012f, 0.0004f, (x, y) => El(x, y, s * ix * 0.36f, -iy * 0.46f, ix * 0.13f, iy * 0.11f), 0.0019f);
+            // Lidstrich: innen fein, außen kräftig, läuft mit kleiner Spitze über den Augenwinkel
+            Add(MaterialKind.Line, cx + s * 0.001f, Y + 0.004f, 0.044f, Up + 0.024f, 0.0007f, (x, y) =>
+            {
+                var (u, v) = L(x, y); float o = u / A;
+                float th = (f ? 1f : 0.85f) * (0.0009f + 0.0013f * SStep(-0.8f, 0.7f, o)) * SStep(-1.0f, -0.82f, o) * SStep(1.22f, 0.98f, o);
+                float c = o > 0.93f ? Top(0.93f * A) + (u - 0.93f * A) * (f ? 0.25f : -0.1f) - 0.0006f : Top(u) + 0.0004f;
+                // am äußeren Rand steht die Linie steil: Abstand in beiden Richtungen
+                float edge = o > 0.80f && v < Top(0.80f * A) + 0.0008f && v > Top(0.80f * A) * 0.25f ? 0.0014f * SStep(0.25f, 0.75f, v / Top(0.80f * A)) - Math.Abs(u - A * 0.955f) : -1;
+                return Math.Max(th - Math.Abs(v - c) * 0.9f, edge);
+            }, 0.0022f);
+            Add(MaterialKind.Line, cx, Y - Lo * 0.7f, 0.036f, 0.014f, 0.0006f, (x, y) =>
+            {
+                var (u, v) = L(x, y); float o = u / A;
+                return 0.00055f * SStep(-0.25f, 0.35f, o) * SStep(0.92f, 0.72f, o) - Math.Abs(v + Bot(u)) * 0.8f;
+            }, 0.0010f);
+            Add(MaterialKind.LipsSoft, cx, Y + Up + 0.0035f, 0.036f, 0.012f, 0.0006f, (x, y) =>
+            {
+                var (u, v) = L(x, y); float o = u / A;
+                return 0.00045f * SStep(-0.75f, -0.3f, o) * SStep(0.95f, 0.5f, o) - Math.Abs(v - Top(u * 0.8f) - 0.0040f) * 0.9f;
+            }, 0.0004f);
+            float by = f ? 0.1225f : 0.1165f, bw = f ? 0.0011f : 0.0021f;
+            Add(MaterialKind.Hair, s * 0.034f, by + 0.002f, 0.040f, 0.016f, 0.0008f, (x, y) =>
+            {
+                float t = (s * x - 0.0165f) / 0.034f; if (t < 0 || t > 1) return -Math.Min(Math.Abs(t), Math.Abs(t - 1)) * 0.03f;
+                float c = by + (f ? 0.0045f : 0.0035f) * MathF.Sin(MathF.PI * MathF.Pow(t, 1.2f) * 0.9f);
+                return bw * SStep(-0.02f, 0.2f, t) * (1 - 0.75f * SStep(0.5f, 1f, t)) - Math.Abs(y - c) * 0.95f;
+            }, 0.0007f);
+        }
+        // Mund: feiner, leicht lächelnder Strich, darunter ein Hauch Lippe
+        float M = f ? 0.0085f : 0.0105f, My = 0.0475f;
+        Add(MaterialKind.Mouth, 0, My, 0.026f, 0.010f, 0.0005f, (x, y) =>
+            0.00062f * SStep(1.02f, 0.6f, Math.Abs(x) / M) - Math.Abs(y - My - 0.0017f * x * x / (M * M) + 0.0003f * Gauss(x, 0.0020f)) * 0.9f, 0.0005f);
+        Add(MaterialKind.LipsSoft, 0, My - 0.0050f, 0.016f, 0.006f, 0.0005f, (x, y) => 0.0005f * SStep(1f, 0.3f, Math.Abs(x) / 0.0042f) - Math.Abs(y - My + 0.0048f - 0.0008f * x * x / (0.0042f * 0.0042f)), 0.0004f);
         System.Threading.Tasks.Parallel.ForEach(jobs, j => j());
     }
 
