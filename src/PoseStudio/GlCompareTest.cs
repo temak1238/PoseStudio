@@ -209,7 +209,7 @@ internal static class DragFuzzTest
         Directory.CreateDirectory(folder);
         var log = new System.Text.StringBuilder();
         var rnd = new Random(7);
-        foreach (var style in new[] { FigureStyle.RealFemale, FigureStyle.Mannequin, FigureStyle.AnimeFemale })
+        foreach (var style in new[] { FigureStyle.RealFemale, FigureStyle.Mannequin, FigureStyle.AnimeFemale, FigureStyle.Female, FigureStyle.SmoothMale })
         {
             Mannequin Make()
             {

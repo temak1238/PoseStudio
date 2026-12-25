@@ -357,10 +357,11 @@ public sealed partial class Mannequin
         bool gripL = _prop.Active && (_prop.TwoHanded || _prop.MainSide > 0);
         bool gripR = _prop.Active && (_prop.TwoHanded || _prop.MainSide < 0);
         var builder = new BodyBuilder((id, m, k, u) => AddPart(id, m, k, u), Proportions);
-        _styleOffsets = null; _mhScalp = null;
+        _styleOffsets = null; _mhScalp = null; _sculpt = null;
         if (Style.IsReal()) BuildMakeHuman();
+        else if (Style.IsSculpted()) BuildSculpt();
         else if (Style == FigureStyle.Mannequin) builder.BuildMannequin();
-        else builder.BuildHuman(Style.IsFemale(), Hair, Style.IsAnime(), gripL, gripR, Style.IsSmooth());
+        else builder.BuildHuman(Style.IsFemale(), Hair, Style.IsAnime(), gripL, gripR);
         BuildClothes(builder);
         BuildHair();
         BuildSeat();
@@ -448,11 +449,12 @@ public sealed partial class Mannequin
             foreach (var j in Joints.Where(j => j.IsFinger && j.Id.EndsWith(sfx)))
             {
                 // MakeHuman: Hand-Mesh wird über die Gelenke skaliert, daher auch die Segment-Skalierung
-                j.SegScale = Style.IsReal() ? new Vector3D(hs, hs, hs) : new Vector3D(1, 1, 1);
+                j.SegScale = Style.IsReal() || Style.IsSculpted() ? new Vector3D(hs, hs, hs) : new Vector3D(1, 1, 1);
                 j.UniformScale = hs;
                 j.Offset = BaseOf(j) * hs;
             }
-            if (Style.IsReal()) this["wrist" + sfx].SegScale = new Vector3D(hs, hs, hs);
+            if (Style.IsReal() || Style.IsSculpted()) this["wrist" + sfx].SegScale = new Vector3D(hs, hs, hs);
+            if (Style.IsSculpted()) { double fu = this["ankle" + sfx].UniformScale; this["ankle" + sfx].SegScale = new Vector3D(fu, fu, fu); }
         }
         _gripCache.Clear();
 
@@ -1452,7 +1454,7 @@ public sealed partial class Mannequin
     public Point3D NoseWorld => Style.IsReal() ? this["head"].World.Transform((Point3D)((Vector3D)_mhNose * this["head"].UniformScale))
         : Style.IsAnime()
         ? this["head"].World.Transform(new Point3D(0, (0.088 - BodyBuilder.AnimeHeadDrop) * this["head"].UniformScale, 0.09 * this["head"].UniformScale))
-        : Style.IsSmooth() ? this["head"].World.Transform(new Point3D(0, 0.085 - BodyBuilder.SmoothHeadDrop, 0.1))
+        : Style.IsSculpted() ? this["head"].World.Transform(new Point3D(0, 0.074 * this["head"].UniformScale, 0.104 * this["head"].UniformScale))
         : this["head"].World.Transform(new Point3D(0, 0.085, 0.1));
 
     // ------------------------------------------------------------------ Auswahl

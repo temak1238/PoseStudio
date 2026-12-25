@@ -22,6 +22,8 @@ public static class FigureStyleExtensions
     public static bool IsAnime(this FigureStyle s) => s is FigureStyle.AnimeFemale or FigureStyle.AnimeMale;
     public static bool IsSmooth(this FigureStyle s) => s is FigureStyle.SmoothFemale or FigureStyle.SmoothMale;
     public static bool IsReal(this FigureStyle s) => s is FigureStyle.RealFemale or FigureStyle.RealMale;
+    /// <summary>Nahtloser Körper aus BodySculpt (Mensch w, Glatt w/m).</summary>
+    public static bool IsSculpted(this FigureStyle s) => s is FigureStyle.Female or FigureStyle.SmoothFemale or FigureStyle.SmoothMale;
 }
 
 public enum MaterialKind

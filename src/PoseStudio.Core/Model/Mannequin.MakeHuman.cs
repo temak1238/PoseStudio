@@ -42,7 +42,7 @@ public sealed partial class Mannequin
 
     /// <summary>Kopfhaut (Ansatz der Haare, Kollision) im Kopf-System vor der Kopfskalierung.</summary>
     internal (Point3D C, Vector3D R) ScalpOf() =>
-        Style.IsReal() && _mhScalp is { } s ? s : BodyBuilder.Scalp(Style.IsFemale(), Style.IsAnime(), Style.IsSmooth());
+        Style.IsReal() && _mhScalp is { } s ? s : Style.IsSculpted() ? BodySculpt.Scalp(Style.IsFemale()) : BodyBuilder.Scalp(Style.IsFemale(), Style.IsAnime());
 
     /// <summary>Knochenrichtung im eigenen Gelenk-System (Ruhehaltung).</summary>
     private static Vector3D BoneDirLocal(string id) => id switch

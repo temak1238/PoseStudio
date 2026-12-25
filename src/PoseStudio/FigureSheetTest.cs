@@ -1,0 +1,132 @@
+using System.IO;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using PoseStudio.Model;
+using PoseStudio.Rendering;
+using P3 = PoseStudio.Geometry.Point3D;
+using V3 = PoseStudio.Geometry.Vector3D;
+
+namespace PoseStudio;
+
+/// <summary>Testmodus --figure-sheet: Bögen je Figurenstil (Ansichten, Nahaufnahmen, Posen, Kleidung, Körperform).
+/// Die Kacheln werden als Pixel zusammengesetzt (ohne RenderTargetBitmap) – läuft daher auch in einer getrennten Sitzung.</summary>
+internal static class FigureSheetTest
+{
+    private const int W = 360, H = 520;
+
+    private sealed class Sheet
+    {
+        private readonly int _cols; private readonly byte[] _px; private readonly int _w, _h;
+        public Sheet(int cols, int rows) { _cols = cols; _w = cols * W; _h = rows * H; _px = new byte[_w * _h * 4]; }
+        public void Put(int col, int row, BitmapSource b)
+        {
+            var c = new FormatConvertedBitmap(b, PixelFormats.Bgra32, null, 0);
+            c.CopyPixels(new System.Windows.Int32Rect(0, 0, W, H), _px, _w * 4, (row * H * _w + col * W) * 4);
+        }
+        public void Save(string path)
+        {
+            var enc = new JpegBitmapEncoder { QualityLevel = 90 };
+            enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(_w, _h, 96, 96, PixelFormats.Bgra32, null, _px, _w * 4)));
+            using var fs = File.Create(path);
+            enc.Save(fs);
+        }
+        public int Cols => _cols;
+    }
+
+    public static void Run(string folder, string[] styles)
+    {
+        Directory.CreateDirectory(folder);
+        var log = new System.Text.StringBuilder();
+        var list = styles.Length > 0 ? styles.Select(Enum.Parse<FigureStyle>).ToArray()
+            : new[] { FigureStyle.Female, FigureStyle.SmoothFemale, FigureStyle.SmoothMale };
+        foreach (var st in list)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var m = Fig(st, "Neutral stehen (A-Pose)");
+            log.AppendLine($"{st}: Aufbau {sw.ElapsedMilliseconds} ms, {m.Parts.Sum(p => p.Mesh.Positions.Count)} Punkte");
+            var ms = new List<long>(); for (int i = 0; i < 8; i++) { sw.Restart(); m.SetFigure(st, false, new Proportions { HeightCm = 168, Hips = 102 + i }); ms.Add(sw.ElapsedMilliseconds); }
+            log.AppendLine($"{st}: Regler {string.Join(" ", ms)} ms");
+            sw.Restart(); m.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "hose" }); log.AppendLine($"{st}: Kleidung wechseln {sw.ElapsedMilliseconds} ms"); m = Fig(st, "Neutral stehen (A-Pose)");
+            sw.Restart(); for (int i = 0; i < 20; i++) m.Update();
+            log.AppendLine($"{st}: Update {sw.ElapsedMilliseconds / 20.0:F1} ms");
+
+            // 1: Ansichten + Nahaufnahmen
+            var s = new Sheet(6, 2);
+            int c = 0;
+            foreach (double yaw in new[] { 0.0, 35, 90, 145, 180, 270 }) s.Put(c++, 0, Full(m, yaw, 4));
+            var chest = m["chest"].World.Transform(new P3(0, 0.12, 0));
+            var pel = m["pelvis"].World.Transform(new P3(0, 0, 0));
+            var knee = m["knee_l"].World.Transform(new P3(0, -0.1, 0));
+            s.Put(0, 1, Shot(m, 0, 2, 0.85, Head(m))); s.Put(1, 1, Shot(m, 40, 2, 0.85, Head(m))); s.Put(2, 1, Shot(m, 90, 2, 0.85, Head(m)));
+            s.Put(3, 1, Shot(m, 30, 5, 1.5, chest)); s.Put(4, 1, Shot(m, 30, 0, 1.6, pel)); s.Put(5, 1, Shot(m, 160, 5, 1.8, pel));
+            s.Save(Path.Combine(folder, $"{st}-1-ansichten.jpg"));
+
+            // 2: Posen
+            var poses = new[] { "Gehen", "Sitzen (Stuhl)", "Hände hinter dem Kopf", "Hocken", "Laufen", "Knien" };
+            s = new Sheet(6, 2);
+            for (int i = 0; i < poses.Length; i++)
+            {
+                var name = (Presets.All.FirstOrDefault(p => p.Name == poses[i]) ?? Presets.All.FirstOrDefault(p => p.Name.Contains(poses[i].Split(' ')[0], StringComparison.OrdinalIgnoreCase)) ?? Presets.All[i]).Name;
+                var q = Fig(st, name);
+                s.Put(i, 0, Full(q, 25, 6)); s.Put(i, 1, Full(q, 205, 6));
+            }
+            s.Save(Path.Combine(folder, $"{st}-2-posen.jpg"));
+
+            // 3: Kleidung, Haare, Körperform, Looks
+            s = new Sheet(6, 2);
+            Mannequin Cl(string top, string bottom, string shoes, string pose, Proportions? p = null) =>
+                Fig(st, pose, p, x => x.SetClothing(new ClothingSettings { Top = top, Bottom = bottom, Shoes = shoes }), true);
+            s.Put(0, 0, Full(Cl("tshirt", "hose", "none", "Gehen"), 25, 5));
+            s.Put(1, 0, Full(Cl("tanktop", "none", "none", "Neutral stehen (A-Pose)"), 25, 5));
+            s.Put(2, 0, Full(Cl("tshirt", "hose", "none", "Sitzen (Stuhl)"), 60, 5));
+            s.Put(3, 0, Full(Cl("tshirt", "hose", "none", "Gehen"), 205, 5));
+            s.Put(4, 0, Full(Fig(st, "Gehen"), 25, 5, new LightSettings { Toon = true }));
+            s.Put(5, 0, Full(Fig(st, "Gehen"), 25, 5, new LightSettings { Toon = true, ToonStyle = 2 }));
+            double cm = st.IsFemale() ? 168 : 180;
+            s.Put(0, 1, Full(Fig(st, "Neutral stehen (A-Pose)", new Proportions { HeightCm = cm, Bust = 170, Hips = 125, Glutes = 140, Thighs = 130 }), 30, 5));
+            s.Put(1, 1, Full(Fig(st, "Neutral stehen (A-Pose)", new Proportions { HeightCm = cm, Bust = 40, Waist = 85, Hips = 85, Thighs = 80, Calves = 80, UpperArms = 80 }), 30, 5));
+            s.Put(2, 1, Full(Fig(st, "Neutral stehen (A-Pose)", new Proportions { HeightCm = cm, Belly = 170, Waist = 130, UpperArms = 150, Thighs = 140, Calves = 140 }), 30, 5));
+            s.Put(3, 1, Full(Fig(st, "Neutral stehen (A-Pose)", new Proportions { HeightCm = cm, Build = 130, Shoulder = 120, Leg = 115, Neck = 130, Head = 115 }), 30, 5));
+            s.Put(4, 1, Shot(Fig(st, "Neutral stehen (A-Pose)", null, null, true), 35, 5, 0.95, Head(m)));
+            var hand = m["wrist_l"].World.Transform(new P3(0, -0.05, 0));
+            s.Put(5, 1, Shot(m, 50, 5, 0.9, hand));
+            s.Save(Path.Combine(folder, $"{st}-3-varianten.jpg"));
+            // 4: Röcke, Schuhe, Arme, Objekt in der Hand
+            s = new Sheet(6, 2);
+            s.Put(0, 0, Full(Cl("tshirt", "rock", "schuhe", "Gehen"), 30, 5));
+            s.Put(1, 0, Full(Cl("none", "kleid", "stiefel", "Neutral stehen (A-Pose)"), 30, 5));
+            s.Put(2, 0, Full(Cl("langarm", "minirock", "schuhe", "Sitzen (Stuhl)"), 50, 5));
+            s.Put(3, 0, Full(Cl("bandeau", "shorts", "socken", "Laufen"), 30, 5));
+            s.Put(4, 0, Full(Cl("tanktop", "langkleid", "none", "Gehen"), 200, 5));
+            s.Put(5, 0, Full(Fig(st, "Neutral stehen (A-Pose)", null, x => x.SetProp(new PropSettings { Type = PropType.Sword })), 30, 5));
+            Mannequin Arms(double bend, double side) { var x = Fig(st, "Neutral stehen (A-Pose)"); foreach (var id in new[] { "shoulder_l", "shoulder_r" }) { x[id].BendValue = bend; x[id].SideValue = side; } x.Update(); return x; }
+            s.Put(0, 1, Shot(Arms(0, 0), 20, 5, 1.7, chest)); s.Put(1, 1, Shot(Arms(0, 90), 20, 5, 1.9, chest)); s.Put(2, 1, Shot(Arms(0, 165), 20, 5, 2.1, chest));
+            s.Put(3, 1, Shot(Arms(90, 0), 20, 5, 1.9, chest)); s.Put(4, 1, Shot(Arms(0, 90), 200, 5, 1.9, chest)); s.Put(5, 1, Shot(Arms(0, 165), 200, 5, 2.1, chest));
+            s.Save(Path.Combine(folder, $"{st}-4-kleidung-arme.jpg"));
+        }
+        File.WriteAllText(Path.Combine(folder, $"{string.Join("-", list)}.txt"), log.ToString());
+    }
+
+    private static P3 Head(Mannequin m) => m["head"].World.Transform(new P3(0, 0.05, 0));
+
+    private static Mannequin Fig(FigureStyle st, string pose, Proportions? p = null, Action<Mannequin>? setup = null, bool hair = false)
+    {
+        var m = new Mannequin();
+        m.SetFigure(st, hair, p ?? new Proportions { HeightCm = st.IsFemale() ? 168 : 180 });
+        m.BodyColor = st.IsSmooth() ? PoseStudio.Geometry.Color.FromRgb(0xE4, 0xE3, 0xE9) : PoseStudio.Geometry.Color.FromRgb(0xE3, 0xBE, 0xA2);
+        m.HairColor = PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A);
+        setup?.Invoke(m);
+        m.SetPose(Presets.All.First(x => x.Name == pose).ToPose()); m.GroundToFloor();
+        return m;
+    }
+
+    private static BitmapSource Full(Mannequin m, double yaw, double pitch, LightSettings? light = null)
+    {
+        double top = m.ComputeMaxY(), bottom = m.ComputeMinY();
+        return Shot(m, yaw, pitch, 1.35 + 1.55 * Math.Max(1.0, top - bottom), new P3(m.PelvisWorld.X, (top + bottom) / 2, m.PelvisWorld.Z), light);
+    }
+
+    private static BitmapSource Shot(Mannequin m, double yaw, double pitch, double dist, P3 target, LightSettings? light = null) =>
+        SceneFactory.Render(m, new OrbitCamera { Yaw = yaw, Pitch = pitch, Distance = dist, Target = target },
+            new SceneOptions { Floor = false, Shadow = false, Light = light ?? new LightSettings(), Background = Color.FromRgb(0xF4, 0xF4, 0xF4) }, W, H);
+}
