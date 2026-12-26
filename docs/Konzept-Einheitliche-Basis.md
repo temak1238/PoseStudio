@@ -1,6 +1,6 @@
 # Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
 
-Stand: 2026-12-26 · Entwurf zur Abstimmung, noch nichts umgebaut. Vorbild: StichIT und VektorStudio.
+Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) gebaut, Test am Tablet offen. Vorbild: StichIT und VektorStudio.
 
 ## Ziel
 
@@ -51,7 +51,10 @@ Drei Bereiche, immer an derselben Stelle umschaltbar:
 - **„Generieren“** steht nur im Bereich Generieren, fest am unteren Rand des Bedienfelds und nicht in der Kopfleiste.
 - **Keine Option entfällt oder wird versteckt:** Die Reiter Prompt, Modell, Vorlage und Feinschliff zeigen alles, was SwarmUI-Fenster und Tablet-App
   heute können. Einstellungen von Init-Bild, ControlNet und Bereichs-Refinern erscheinen, sobald sie eingeschaltet sind.
-- **Nachbessern:** Die Einstellungen öffnen sich am ausgewählten Ergebnis, dort wo sie gebraucht werden.
+- **Abschnitte und Bereiche** (Gesicht, Hände, LoRAs …) sind einklappbar, mit ihrem Namen als Überschrift und eigenem Schalter.
+- **Trigger-Wörter** stehen bei der LoRA, zu der sie gehören. Der Ordnerfilter sitzt in der Modell-/LoRA-Auswahl (Kacheln mit Suche).
+- **Nachbessern** startet sofort. Die Einstellungen dazu stehen getrennt unter Feinschliff und sind über einen kleinen Knopf daneben erreichbar.
+- **„Prompt aus diesem Bild“** nimmt das gewählte Ergebnis, „Prompt aus Bilddatei …“ im Reiter Prompt öffnet die Dateiauswahl.
 - **Details zum Bild** bleiben ein eigenes Fenster mit Kopierknöpfen.
 
 ### Projekte
@@ -106,6 +109,15 @@ Jede Stufe endet mit etwas, das du ausprobieren kannst. Erst danach geht es weit
 | **5** | **Umstieg:** Übernahme der Daten, Updater, Release 0.24.0; alte Projekte entfernen | ein Release mit einer EXE und einer APK |
 
 Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es bei den heutigen Apps und nur wenig Arbeit ist verloren.
+
+### Stand Stufe 0 (2026-12-26)
+
+- Projekte `PoseStudio.App`, `.Desktop` und `.Android`. Die 3D-Ansicht läuft in `OpenGlControlBase` direkt mit dem vorhandenen Renderer, Bedienelemente
+  schweben darüber, die Größe der Bedienung wirkt sofort. Am PC mit Maus und Messlauf geprüft.
+- Zwei Tablet-Fassungen nebeneinander: „Pose Test A“ (CoreCLR) und „Pose Test B“ (Mono, `-p:PoseStudioMono=true`). Der Messlauf in der App liefert
+  Bilder je Sekunde beim Drehen und beim Ziehen der Hand.
+- Dabei gefunden und behoben: Das Übersetzen der Kulissen-Shader hielt Windows beim Start über 10 s an (seit 0.23.34). Jetzt ein kleines Programm je
+  Oberfläche, erst bei Bedarf.
 
 ## Testen
 

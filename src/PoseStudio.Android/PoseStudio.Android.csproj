@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Prototyp der gemeinsamen Oberfläche am Tablet. Eigene Kennungen, damit er neben den heutigen Apps läuft.
+       -p:PoseStudioMono=true baut die Vergleichsfassung mit Mono statt CoreCLR. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <RootNamespace>PoseStudio.Droid</RootNamespace>
+    <AssemblyName>PoseStudio.Droid</AssemblyName>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <ApplicationDisplayVersion>Prototyp 1</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' And Exists('C:\Android\Sdk')">C:\Android\Sdk</AndroidSdkDirectory>
+    <JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == '' And Exists('C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot')">C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot</JavaSdkDirectory>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PoseStudioMono)' != 'true'">
+    <UseMonoRuntime>false</UseMonoRuntime>
+    <NoWarn>$(NoWarn);XA1040</NoWarn>
+    <ApplicationId>de.posestudio.prototyp.coreclr</ApplicationId>
+    <ApplicationTitle>Pose Test A</ApplicationTitle>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PoseStudioMono)' == 'true'">
+    <ApplicationId>de.posestudio.prototyp.mono</ApplicationId>
+    <ApplicationTitle>Pose Test B</ApplicationTitle>
+    <!-- eigener Zwischenordner, sonst mischen sich die beiden Laufzeiten -->
+    <IntermediateOutputPath>obj\mono\$(Configuration)\</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="12.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PoseStudio.App\PoseStudio.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidResource Include="..\PoseStudio.Mobile\Resources\mipmap-anydpi-v26\appicon.xml" Link="Resources\mipmap-anydpi-v26\appicon.xml" />
+    <AndroidResource Include="..\PoseStudio.Mobile\Resources\drawable\icon_figure.xml" Link="Resources\drawable\icon_figure.xml" />
+    <AndroidResource Include="..\PoseStudio.Mobile\Resources\values\colors.xml" Link="Resources\values\colors.xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Silk.NET bindet die GL-Funktionen per Reflexion -->
+    <TrimmerRootAssembly Include="Silk.NET.Core" RootMode="All" />
+    <TrimmerRootAssembly Include="Silk.NET.OpenGLES" RootMode="All" />
+    <TrimmerRootAssembly Include="PoseStudio.Core" RootMode="All" />
+  </ItemGroup>
+  <!-- Release mit dem eigenen Schlüssel der Tablet-Apps signieren (außerhalb des Repos). -->
+  <PropertyGroup>
+    <PoseStudioSigningProps Condition="'$(PoseStudioSigningProps)' == ''">D:\Claude\Auth\PoseStudioSwarm-release.props</PoseStudioSigningProps>
+  </PropertyGroup>
+  <Import Project="$(PoseStudioSigningProps)" Condition="'$(Configuration)' == 'Release' And Exists('$(PoseStudioSigningProps)')" />
+</Project>

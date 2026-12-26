@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Prototyp: eigener Name, damit das heutige PoseStudio.exe unberührt bleibt -->
+    <AssemblyName>PoseStudioPrototyp</AssemblyName>
+    <RootNamespace>PoseStudio.Desktop</RootNamespace>
+    <ApplicationIcon>..\PoseStudio\Assets\PoseStudio.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PoseStudio.App\PoseStudio.App.csproj" />
+  </ItemGroup>
+</Project>

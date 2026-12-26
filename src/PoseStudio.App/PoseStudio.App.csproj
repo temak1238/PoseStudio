@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Gemeinsame Oberfläche für PC und Tablet (Avalonia), siehe docs/Konzept-Einheitliche-Basis.md. Stand: Prototyp der 3D-Ansicht (Stufe 0). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>PoseStudio.App</RootNamespace>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PoseStudio.Core\PoseStudio.Core.csproj" />
+    <ProjectReference Include="..\PoseStudio.Render\PoseStudio.Render.csproj" />
+  </ItemGroup>
+</Project>
