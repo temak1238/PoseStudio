@@ -72,7 +72,7 @@ internal sealed partial class GeneratePage : AreaPage
         _hub.Link.Changed += () => Dispatcher.UIThread.Post(() => { if (_hub.Link.Status == SwarmLink.State.Ready) Rebuild(_model, _loras, _control, _segments, _figures); Later(); });
         _hub.Queue.Changed += Later; _hub.Results.Changed += () => { ShowStrip(); Later(); }; _hub.Results.Finished += r => { if (_follow) Show(r); ShowStrip(); };
         _hub.Scene.Restructured += () => Dispatcher.UIThread.Post(() => _figures.Rebuild());
-        ShowStrip(); if (_hub.Results.Done.FirstOrDefault() is { } last) Show(last); ShowQueue();
+        BuildActions(); ShowStrip(); if (_hub.Results.Done.FirstOrDefault() is { } last) Show(last); ShowQueue();
     }
 
     private readonly LayoutTransformControl _statusBox, _stripBox;
@@ -84,6 +84,30 @@ internal sealed partial class GeneratePage : AreaPage
     public override Control Side { get; }
     public override void Arrange(bool portrait, double width) => _tabs.Arrange(width);
     internal Button GoButton => _go;
+
+    // ---- Kürzel in der Kopfleiste, bezogen auf das groß gezeigte Bild
+    private readonly Button _star = Kit.Button("☆", () => { }), _refineNow = Kit.Button("Nachbessern", () => { });
+    /// <summary>Stern und Nachbessern für die Kopfleiste.</summary>
+    public StackPanel Actions { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    internal Button StarButton => _star;
+    internal Button RefineButton => _refineNow;
+
+    private void BuildActions()
+    {
+        _star.Classes.Add("icon"); _star.FontSize = 20; _refineNow.Padding = new Thickness(18, 0); Avalonia.Automation.AutomationProperties.SetName(_refineNow, "Gezeigtes Bild nachbessern"); ToolTip.SetTip(_refineNow, "Gezeigtes Bild nachbessern");
+        _star.Click += (_, _) => { if (_shown is { Done: true } r) _host.Run(async () => { await _hub.ToggleStarAsync(r); ShowActions(); }); };
+        _refineNow.Click += (_, _) => { if (_shown is { Done: true } r) _host.Run(async () => { await _hub.RefineAsync(r); _host.Say("Nachbessern ist eingereiht."); }); };
+        Actions.Children.AddRange([_star, _refineNow]); ShowActions();
+    }
+
+    /// <summary>Schmale Fenster: nur das Symbol.</summary>
+    public void SetNarrow(bool on) { if (on == _refineNow.Content is StrokeIcon) return; _refineNow.Content = on ? new StrokeIcon { Kind = "refine" } : "Nachbessern"; _refineNow.Padding = new Thickness(on ? 0 : 18, 0); _refineNow.Width = on ? 44 : double.NaN; }
+
+    private void ShowActions()
+    {
+        bool ready = _shown is { Done: true }, on = _shown?.Starred == true; _star.IsEnabled = ready && _shown!.ServerPath != null; _refineNow.IsEnabled = ready && !_shown!.IsVideo; _star.Content = on ? "★" : "☆";
+        string name = on ? "Stern entfernen" : "Stern setzen"; ToolTip.SetTip(_star, name); Avalonia.Automation.AutomationProperties.SetName(_star, name);
+    }
 
     private static Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension Res(string key) => new(key);
     private static void Rebuild(params Group[] groups) { foreach (var g in groups) g.Rebuild(); }
@@ -111,12 +135,14 @@ internal sealed partial class GeneratePage : AreaPage
         _status.Text = text; ((Control)_statusBox.Child!).IsVisible = text != "" || q.Running;
         if (!ReferenceEquals(q.Current, _current)) ShowStrip();
         if (_follow && q.Current is { Preview: not null } now && !ReferenceEquals(now.Preview, _shownPreview)) { Show(now); Mark(); }
-        _empty.IsVisible = _shown == null;
+        // Entferntes Bild nicht weiter anbieten; Sterne können auch in SwarmUI wechseln
+        if (_shown is { Done: true } gone && !_hub.Results.Items.Contains(gone)) { _shown = null; _follow = true; _view.Show(null); if (_hub.Results.Done.FirstOrDefault() is { } next) Show(next); }
+        ShowActions(); _empty.IsVisible = _shown == null;
     }
 
     private async void Show(ResultItem r)
     {
-        bool same = ReferenceEquals(_shown, r); _shown = r; _shownPreview = r.Preview; _empty.IsVisible = false;
+        bool same = ReferenceEquals(_shown, r); _shown = r; _shownPreview = r.Preview; _empty.IsVisible = false; ShowActions();
         try
         {
             string? file = r.File is { } f ? r.IsVideo ? ResultStore.PosterOf(f) : f : null; var preview = r.Preview;

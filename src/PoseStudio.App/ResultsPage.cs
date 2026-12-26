@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PoseStudio.Swarm;
 
 namespace PoseStudio.App;
@@ -155,7 +156,8 @@ internal sealed class ResultsPage : AreaPage
     {
         if (r.IsVideo) { if (Device.Open is { } open) await open(r.File!); else if (OperatingSystem.IsWindows()) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.File!) { UseShellExecute = true }); return; }
         var list = Filtered.Where(i => i is { Done: true, IsVideo: false }).ToList(); if (!list.Contains(r)) list = [r];
-        int at = list.IndexOf(r); var view = new ImageViewer(); var text = new TextBlock { Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }; Button star = null!;
+        int at = list.IndexOf(r); var view = new ImageViewer(); view.SingleTapped += () => { if (view.Zoom <= 1.01 && view.IsAttachedToVisualTree()) _host.Close(null); };   // vergrößert schließen nur noch ✕ und Esc
+        var text = new TextBlock { Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }; Button star = null!;
         async void Go(int to)
         {
             at = Math.Clamp(to, 0, list.Count - 1); var now = list[at]; text.Text = $"{at + 1} / {list.Count}   {now.Caption}"; star.Content = now.Starred ? "★" : "☆";

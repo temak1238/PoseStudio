@@ -210,6 +210,7 @@ public sealed class StrokeIcon : Control
         ["down"] = "M5 9L12 16L19 9",
         ["up"] = "M5 15L12 8L19 15",
         ["right"] = "M9 5L16 12L9 19",
+        ["refine"] = "M12 3L14 10L21 12L14 14L12 21L10 14L3 12L10 10Z",
         ["search"] = "M4 10.5A6.5 6.5 0 1 0 17 10.5A6.5 6.5 0 1 0 4 10.5M15.3 15.3L20 20",
         ["gear"] = "M4 7H13M17 7H20M4 17H7M11 17H20M13 7A2 2 0 1 0 17 7A2 2 0 1 0 13 7M7 17A2 2 0 1 0 11 17A2 2 0 1 0 7 17",
         ["save"] = "M5 4H16L20 8V20H4V5A1 1 0 0 1 5 4ZM8 4V9H15V4M8 20V14H16V20",

@@ -72,8 +72,8 @@ public sealed partial class MainView : UserControl, IHost
         _pose.HistoryChanged += UpdateUndo;
         var areaBox = new Border { Padding = new Thickness(4), CornerRadius = new CornerRadius(13), Child = _areas };
         Paint(areaBox, Border.BackgroundProperty, "Field");
-        var bar = new Border { Padding = new Thickness(12, 7), BorderThickness = new Thickness(0, 0, 0, 1), Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _menu, areaBox, _undo, _redo } }, _save } } };
-        Grid.SetColumn(_save, 2);
+        var bar = new Border { Padding = new Thickness(12, 7), BorderThickness = new Thickness(0, 0, 0, 1), Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _menu, areaBox, _undo, _redo } }, _save, _generate.Actions } } };
+        Grid.SetColumn(_save, 2); Grid.SetColumn(_generate.Actions, 2);
         Paint(bar, Border.BackgroundProperty, "Bar"); Paint(bar, Border.BorderBrushProperty, "Line");
 
         // ---- Menü
@@ -169,7 +169,7 @@ public sealed partial class MainView : UserControl, IHost
         // Die 3D-Ansicht bleibt unter den anderen Bereichen bestehen: Sie zeichnet auch die Bilder zum Generieren
         for (int i = 0; i < _pages.Length; i++) { _pages[i].Side.IsVisible = i == (int)area; _pages[i].Main.IsVisible = i == 0 || i == (int)area; }
         _results.SetVisible(area == Area.Results); if (area == Area.Generate) _generate.Shown();
-        _undo.IsVisible = _redo.IsVisible = _save.IsVisible = area == Area.Pose;
+        _undo.IsVisible = _redo.IsVisible = _save.IsVisible = area == Area.Pose; _generate.Actions.IsVisible = area == Area.Generate;
         Arrange();
     }
 
@@ -214,6 +214,7 @@ public sealed partial class MainView : UserControl, IHost
         fold.VerticalAlignment = portrait ? VerticalAlignment.Bottom : VerticalAlignment.Center;
         // Schmal reicht der Platz nur für das Symbol
         bool narrow = w / _zoom < 690;
+        _generate.SetNarrow(narrow);
         if (narrow != _save.Content is StrokeIcon) { _save.Content = narrow ? new StrokeIcon { Kind = "save" } : "Speichern"; _save.Padding = new Thickness(narrow ? 0 : 18, 0); _save.Width = narrow ? 44 : double.NaN; }
         foreach (var p in _pages) p.Arrange(portrait, width);
         foreach (var d in _dialogs) Fit(d.Box, d.Large);

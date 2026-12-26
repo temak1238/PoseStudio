@@ -15,7 +15,11 @@ public sealed class ImageViewer : Control
     private Point _shift, _last, _down;
     private bool _moved;
 
-    public ImageViewer() { ClipToBounds = true; }
+    public ImageViewer() { ClipToBounds = true; _single.Tick += (_, _) => { _single.Stop(); SingleTapped?.Invoke(); }; }
+
+    /// <summary>Einmal angetippt; bei einem Doppeltippen kommt es nicht. Nur in der Großansicht genutzt, weil es kurz wartet.</summary>
+    public event Action? SingleTapped;
+    private readonly Avalonia.Threading.DispatcherTimer _single = new() { Interval = TimeSpan.FromMilliseconds(230) };
 
     /// <summary>Angetippt, ohne zu ziehen.</summary>
     public event Action? Tapped1;
@@ -60,7 +64,7 @@ public sealed class ImageViewer : Control
     {
         base.OnPointerPressed(e); var p = e.GetPosition(this); e.Pointer.Capture(this); _pointers[e.Pointer.Id] = p; _last = Center(); _span = Span();
         if (_pointers.Count == 1) { _down = p; _moved = false; } else _moved = true;
-        if (e.ClickCount == 2) { ZoomAt(p, _zoom > 1.01 ? 1 / _zoom : 2.5); _moved = true; }
+        if (e.ClickCount == 2) { _single.Stop(); ZoomAt(p, _zoom > 1.01 ? 1 / _zoom : 2.5); _moved = true; }
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -72,7 +76,7 @@ public sealed class ImageViewer : Control
         _shift += c - _last; _last = c; Limit();
     }
 
-    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); bool tap = _pointers.Count == 1 && !_moved; End(e.Pointer); if (tap) Tapped1?.Invoke(); }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); bool tap = _pointers.Count == 1 && !_moved; End(e.Pointer); if (!tap) return; Tapped1?.Invoke(); if (SingleTapped != null) _single.Start(); }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { base.OnPointerCaptureLost(e); End(e.Pointer); }
     private void End(IPointer p) { if (_pointers.Remove(p.Id) && _pointers.Count > 0) { _last = Center(); _span = Span(); } }
     private Point Center() { var a = _pointers.Values; return new Point(a.Average(p => p.X), a.Average(p => p.Y)); }

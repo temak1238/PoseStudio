@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using PoseStudio.App;
@@ -208,5 +209,24 @@ public sealed class SwarmTests : IDisposable
         int Sliders() => view.Side.GetVisualDescendants().OfType<NumberSlider>().Count(c => c.IsEffectivelyVisible && c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Stärke")); Button Head(string name) => view.Side.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Einstellungen von " + name); void Press(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(0, Sliders()); Assert.True(Head("tusche").IsEffectivelyVisible && Head("ritter").IsEffectivelyVisible); Assert.Contains(view.Side.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Auf dem Server nicht gefunden."); ViewTests.CheckFits(win); ViewTests.Shot(win, $"loras-{size}");
         Press(Head("tusche")); await ViewTests.Settle(win); Assert.Equal(1, Sliders()); ViewTests.CheckFits(win); ViewTests.Shot(win, $"loraauf-{size}"); view.SaveState(); Assert.Equal(["Stil/tusche"], Settings.Load(_dir).OpenLoras); Press(Head("tusche")); await ViewTests.Settle(win); Assert.Equal(0, Sliders()); win.Close();
+    });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    [InlineData(600, 900)]
+    public Task Kürzel_in_der_Kopfleiste_und_Schließen_per_Tippen(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 2, Model = "Illustrious/wai" };
+        var (win, view) = await ViewTests.Open(w, h, s); var g = view.Generate; void Press(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Assert.False(g.Actions.IsVisible); view.GoTo(Area.Generate); await ViewTests.Settle(win); Assert.True(g.Actions.IsVisible && !view.SaveButton.IsVisible); Assert.False(g.StarButton.IsEnabled || g.RefineButton.IsEnabled);
+        await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == 2 && !view.Hub.Queue.Running, "Bilder"); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); Assert.True(g.StarButton.IsEnabled && g.RefineButton.IsEnabled);
+        var older = g.Strip[1]; Press(older.Tile); Press(g.StarButton); await Until(() => older.Item.Starred, "Stern"); await Until(() => g.StarButton.Content as string == "★", "Anzeige"); ViewTests.Shot(win, $"kuerzel-{w}"); Press(g.StarButton); await Until(() => !older.Item.Starred, "Stern weg");
+        Press(g.RefineButton); await Until(() => view.Hub.Results.Done.Count() == 3 && !view.Hub.Queue.Running, "Nachbessern"); Assert.Equal(older.Item.Seed.ToString(), _server.Jobs[^1]["seed"]!.ToString()); Assert.Same(older.Item, g.ShownItem);
+        view.GoTo(Area.Results); view.Results.Select(older.Item); ImageViewer? Big() => win.GetVisualDescendants().OfType<ImageViewer>().LastOrDefault(v => v.IsEffectivelyVisible); async Task Show() { _ = view.Results.OpenAsync(older.Item); await Until(() => Big()?.Image != null, "groß"); await ViewTests.Settle(win); }
+        var mid = new Avalonia.Point(w / 2, h / 2); void Click() { win.MouseDown(mid, Avalonia.Input.MouseButton.Left); win.MouseUp(mid, Avalonia.Input.MouseButton.Left); }
+        await Show(); Click(); await Until(() => Big() == null, "Klick schließt");
+        await Show(); win.MouseWheel(mid, new Avalonia.Vector(0, 2)); Click(); await Task.Delay(400); Assert.NotNull(Big()); win.KeyPressQwerty(Avalonia.Input.PhysicalKey.Escape, Avalonia.Input.RawInputModifiers.None); await Until(() => Big() == null, "Esc schließt");
+        await Show(); var a = win.TouchBegin(mid); var b = win.TouchBegin(mid + new Avalonia.Point(60, 0)); win.TouchMove(b, mid + new Avalonia.Point(160, 0)); win.TouchEnd(b, mid + new Avalonia.Point(160, 0)); win.TouchEnd(a, mid); await Task.Delay(400); Assert.True(Big()!.Zoom > 1.5); var t = win.TouchBegin(mid); win.TouchEnd(t, mid); await Task.Delay(400); Assert.NotNull(Big()); ((IHost)view).Close(null); await ViewTests.Settle(win);
+        await Show(); t = win.TouchBegin(mid); win.TouchEnd(t, mid); await Until(() => Big() == null, "Tippen schließt"); await Task.Delay(600); await Show(); Click(); Click(); await Task.Delay(400); Assert.True(Big()?.Zoom > 2, "Doppelklick vergrößert"); win.Close();
     });
 }
