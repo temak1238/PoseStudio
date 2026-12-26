@@ -177,3 +177,4 @@ Neue Funktionen, neues Dateiformat, eine gemeinsame Bibliothek mit StichIT und V
 - Die Warteschlange übersteht Verbindungsabbruch und Neustart: Fertige Bilder kommen aus der Historie des Servers, verlorene werden neu gerechnet.
 - Beim ersten Start am PC werden die SwarmUI-Einstellungen des bisherigen Programms gelesen, aber nie verändert.
 - Geprüft mit einem nachgebauten SwarmUI-Server (`tests/PoseStudio.Tests/FakeSwarm.cs`) und einem echten Bild (`--swarm-test <Ordner>`). Am Tablet noch zu prüfen: Hintergrunddienst, Galerie, Teilen, Bildschirmtastatur.
+- Rückmeldung 2026-12-26: Server sowie Schritte, CFG, Sampler und Scheduler („0 = Standard“) stehen nicht mehr im Reiter Modell, sondern in eigenen Fenstern aus dem Menü links oben. Abweichungen vom Standard zeigt der Reiter als kurze Zeile.

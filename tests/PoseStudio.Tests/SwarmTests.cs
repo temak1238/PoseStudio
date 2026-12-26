@@ -131,4 +131,23 @@ public sealed class SwarmTests : IDisposable
         view.SaveState(); Assert.Equal("ein Test", Settings.Load(_dir).Swarm!.Prompt);
         win.Close();
     });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task Server_und_Standardwerte_in_eigenen_Fenstern(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.GenerateTab = "Modell"; s.Swarm = new SwarmSettings { Url = "http://localhost:1", Prompt = "ein Test", Count = 1 };
+        var (win, view) = await ViewTests.Open(w, h, s); string size = w > h ? "quer" : "hoch"; view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Failed, "Fehlschlag"); await Task.Delay(200); await ViewTests.Settle(win);
+        T Find<T>(string name) where T : Control => win.GetVisualDescendants().OfType<T>().First(c => c.IsEffectivelyVisible && (Avalonia.Automation.AutomationProperties.GetName(c) == name || (c as ContentControl)?.Content as string == name));
+        void Press(string name) => Find<Button>(name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        ViewTests.CheckFits(win); Press("Keine Verbindung: Server einstellen …"); await ViewTests.Settle(win); Find<TextBox>("Adresse von SwarmUI").Text = _server.Url; await ViewTests.Settle(win); Press("Verbinden");
+        await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"server-{size}"); Press("Fertig"); await ViewTests.Settle(win);
+        view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!)); Assert.Equal("", view.Generate.OwnValues);
+        var open = view.Generate.ShowDefaultsAsync(); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"werte-{size}");
+        view.Hub.S.Steps = 31; view.Hub.S.Sampler = "euler"; Press("Fertig"); await open; await Task.Delay(200); await ViewTests.Settle(win); ViewTests.Shot(win, $"modell-{size}");
+        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.StartsWith("Eigene Werte: Schritte 31 · euler") == true);
+        await view.Hub.GenerateAsync(); await Until(() => _server.Jobs.Count == 1, "Auftrag"); Assert.Equal("31", _server.Jobs[0]["steps"]!.ToString()); Assert.Equal("euler", _server.Jobs[0]["sampler"]!.ToString());
+        open = view.Generate.ShowDefaultsAsync(); await ViewTests.Settle(win); Press("Alle auf Standard"); await ViewTests.Settle(win); Assert.Equal("", view.Generate.OwnValues); Press("Fertig"); await open; win.Close();
+    });
 }

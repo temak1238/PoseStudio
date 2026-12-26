@@ -9,7 +9,7 @@ using PoseStudio.Swarm;
 
 namespace PoseStudio.App;
 
-/// <summary>Reiter „Modell“: Modell, LoRAs mit Trigger-Wörtern, Werte und Server.</summary>
+/// <summary>Reiter „Modell“: Modell, LoRAs mit Trigger-Wörtern, Größe, Seed und VAE.</summary>
 internal sealed partial class GeneratePage
 {
     private static string Short(string id) => Path.GetFileNameWithoutExtension(id);
@@ -27,6 +27,7 @@ internal sealed partial class GeneratePage
             new TextBlock { Text = S.Model == "" ? "Noch kein Modell gewählt" : Short(m?.Name ?? S.Model), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
             Kit.Text(m == null ? "" : $"{SwarmModel.FamilyLabel(m.Family)}{(m.Folder == "" ? "" : " · " + m.Folder)}", "dim"), Kit.Button("Modell wählen …", () => _host.Run(PickModelAsync)) } };
         Grid.SetColumn(text, 2); g.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,12,*"), Children = { pic, text } });
+        g.Add(g.Bind.When(Kit.Button("Keine Verbindung: Server einstellen …", () => _host.Run(ShowServerAsync)), () => _hub.Link.Status == SwarmLink.State.Failed)); g.Bind.Refresh();
         if (m == null || !AnimaBlocks.IsAnima(m) || _hub.Link.Client is not { } c) return;
         string info = AnimaBlocks.Info(c.BlocksOf(m.Id), c.Detected(m) != null || S.ModelBlocks.ContainsKey(m.Id)); if (info != "") g.Add(Kit.Text(info, "dim"));
         if (!c.BlocksQueried(m)) _ = c.DetectBlocksAsync(m.Name).ContinueWith(_ => Dispatcher.UIThread.Post(() => { if (S.Model == m.Id) _model.Rebuild(); }));
@@ -112,22 +113,15 @@ internal sealed partial class GeneratePage
 
     private void FillParams(Group g)
     {
+        var own = Kit.Text("", "dim"); g.Bind.OnRefresh(() => { string t = OwnValues; own.IsVisible = t != ""; own.Text = "Eigene Werte: " + t + ". Ändern im Menü ☰ unter „Schritte, CFG und Sampler“."; });
         var size = Kit.Text("", "dim"); g.Bind.OnRefresh(() => { var (w, h) = _hub.Size(); size.Text = $"Ausgabe: {w} × {h} Pixel" + (_all.Source == GenSource.Scene ? ", Format wie die Ansicht im Bereich Posieren" : ""); });
         var formats = AspectFormat.All.Where(f => !f.IsCustom && !f.Fixed).ToArray(); int[] sides = [.. Sides.Append(S.SideLength).Distinct().Order()];
         var seed = g.Bind.Text("Seed", () => S.Seed < 0 ? "" : S.Seed.ToString(), v => Set(() => S.Seed = long.TryParse(v.Trim(), out var n) && n >= 0 ? n : -1), 1, "zufällig"); var dice = Kit.Button("Zufall", () => { Set(() => S.Seed = -1); seed.Text = ""; }); Grid.SetColumn(dice, 2);
         g.Add(g.Bind.When(Kit.Labeled("Bildformat", g.Bind.Combo("Bildformat", formats.Select(f => f.Name), () => Math.Max(0, Array.FindIndex(formats, f => f.Key == _all.GenFormat)), i => Set(() => _all.GenFormat = formats[i].Key))), () => _all.Source == GenSource.PromptOnly),
             Kit.Labeled("Bildgröße (Seitenlänge bei quadratischem Bild)", g.Bind.Combo("Bildgröße", sides.Select(x => x.ToString()), () => Math.Max(0, Array.IndexOf(sides, S.SideLength)), i => Set(() => S.SideLength = sides[i]))), size,
             Kit.Labeled("Seed", new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto"), Children = { seed, dice } }),
-            g.Bind.Slider("Schritte (0 = Standard)", 0, 150, () => S.Steps, v => Set(() => S.Steps = (int)v), 60), g.Bind.Slider("CFG (0 = Standard)", 0, 30, () => S.Cfg, v => Set(() => S.Cfg = v), 15, unit: 0.5),
-            Kit.Labeled("Sampler", g.Bind.Pick("Sampler", () => _hub.Link.Values("sampler"), () => S.Sampler, v => Set(() => S.Sampler = v), "Standard")), Kit.Labeled("Scheduler", g.Bind.Pick("Scheduler", () => _hub.Link.Values("scheduler"), () => S.Scheduler, v => Set(() => S.Scheduler = v), "Standard")),
+            own,
             Kit.Labeled("VAE", g.Bind.Pick("VAE", () => _hub.Link.Vaes, () => S.Vae, v => Set(() => S.Vae = v), "Standard")), Kit.Text("VAE „None“ nimmt die im Modell enthaltene, richtig für Illustrious und SDXL. Die Wahl wird je Modellfamilie gemerkt.", "dim"));
         g.Bind.Refresh();
-    }
-
-    private void FillServer(Group g)
-    {
-        var state = Kit.Text(""); g.Bind.OnRefresh(() => state.Text = _hub.Link.Text); state.Text = _hub.Link.Text;
-        g.Add(Kit.Labeled("Adresse von SwarmUI", g.Bind.Text("Adresse von SwarmUI", () => S.Url, v => Set(() => S.Url = v), 1, "http://192.168.x.x:7801")), Kit.Tiles(2, Kit.Button("Verbinden", () => _ = ConnectAsync(false)), Kit.Button("Neu einlesen", () => _ = ConnectAsync(true))), state,
-            Kit.Text("„Neu einlesen“ lässt SwarmUI neue Modelle und LoRAs auf der Platte suchen.", "dim"));
     }
 }
