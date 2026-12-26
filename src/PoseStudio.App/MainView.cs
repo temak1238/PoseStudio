@@ -82,13 +82,15 @@ public sealed class MainView : UserControl, IHost
         _scale = new NumberSlider("Größe der Bedienung in %", Settings.MinScale, Settings.MaxScale, settings.Scale);
         _scale.ValueChanged += SetScale;
         Button Item(string text, Func<Task> work) => Kit.Button(text, () => { _menu.Flyout?.Hide(); Do(work); }, "menu");
+        // Ohne Wechsel in den Bereich Posieren
+        Button Here(string text, Func<Task> work) => Kit.Button(text, () => { _menu.Flyout?.Hide(); ((IHost)this).Run(work); }, "menu");
         var folder = Kit.Text(_pose.Folders.Label, "dim");
         var test = Kit.Button("Messlauf der 3D-Ansicht (10 Sekunden)", async () => await MeasureAsync(), "menu");
         _menuScale.Child = new ScrollViewer
         {
             Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4), Children = {
                 Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
-                Kit.Tiles(1, Item("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Item("SwarmUI-Server …", _generate.ShowServerAsync), Item("Schritte, CFG und Sampler …", _generate.ShowDefaultsAsync), Item("Sprachmodell …", _generate.ShowModelSetupAsync)),
+                Kit.Tiles(1, Here("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Here("SwarmUI-Server …", _generate.ShowServerAsync), Here("Schritte, CFG und Sampler …", _generate.ShowDefaultsAsync), Here("Sprachmodell …", _generate.ShowModelSetupAsync)),
                 Kit.Labeled("Design", design), _scale, test,
                 Kit.Text("Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
                 Kit.Text("Version " + Version, "dim") } },
@@ -216,14 +218,14 @@ public sealed class MainView : UserControl, IHost
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (TopLevel.GetTopLevel(this) is { } top) top.BackRequested += OnBack;
+        if (TopLevel.GetTopLevel(this) is { } top) { top.BackRequested += OnBack; top.KeyDown += Keys; }
         if (TopLevel.GetTopLevel(this)?.InputPane is { } keys) keys.StateChanged += (_, _) => { _keyboard = keys.State == Avalonia.Controls.Platform.InputPaneState.Open ? keys.OccludedRect.Height : 0; _root.Margin = new Thickness(0, 0, 0, _keyboard); Later(); };
         ShowTheme();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (TopLevel.GetTopLevel(this) is { } top) top.BackRequested -= OnBack;
+        if (TopLevel.GetTopLevel(this) is { } top) { top.BackRequested -= OnBack; top.KeyDown -= Keys; }
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -239,11 +241,11 @@ public sealed class MainView : UserControl, IHost
 
     private void UpdateUndo() { _undo.IsEnabled = _pose.Scene.History.CanUndo; _redo.IsEnabled = _pose.Scene.History.CanRedo; }
 
-    protected override void OnKeyDown(KeyEventArgs e)
+    /// <summary>Am Fenster, nicht am Inhalt: Ohne Fokus kämen Tasten sonst nirgends an.</summary>
+    private void Keys(object? sender, KeyEventArgs e)
     {
-        base.OnKeyDown(e);
         // In Eingabefeldern gehört Strg+Z dem Text
-        if (e.Handled || _dialogs.Count > 0 || e.Source is Visual v && v.FindAncestorOfType<TextBox>(true) != null) { if (e.Key == Key.Escape && _dialogs.Count > 0) { Close(null); e.Handled = true; } return; }
+        if (e.Handled || _dialogs.Count > 0 || e.Source is Visual v && v.FindAncestorOfType<TextBox>(true) != null) { if (e.Key == Key.Escape && _dialogs.Count > 0) { ((IHost)this).Run(LeaveAsync); e.Handled = true; } else if (!e.Handled && _dialogs.Count > 0 && _dialogs[^1].Scale.Child is IGuarded page && e.Source is not TextBox) e.Handled = page.Shortcut(e); return; }
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || Area != Area.Pose) return;
         if (e.Key == Key.Z && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { _pose.Scene.Undo(); e.Handled = true; }
         else if (e.Key is Key.Y or Key.Z) { _pose.Scene.Redo(); e.Handled = true; }
@@ -251,7 +253,7 @@ public sealed class MainView : UserControl, IHost
         else if (e.Key == Key.O) { Do(_pose.OpenAsync); e.Handled = true; }
     }
 
-    private void OnBack(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { if (_dialogs.Count > 0) { Close(null); e.Handled = true; } }
+    private void OnBack(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { if (_dialogs.Count > 0) { ((IHost)this).Run(LeaveAsync); e.Handled = true; } }
 
     public void Say(string text, double seconds = 5)
     {
@@ -288,6 +290,13 @@ public sealed class MainView : UserControl, IHost
     {
         double w = Math.Max(200, Bounds.Width / _zoom - 32), h = Math.Max(200, Bounds.Height / _zoom - 40);
         box.Width = Math.Min(large ? 900 : 440, w); box.MaxHeight = h; box.Height = large ? h : double.NaN;
+    }
+
+    /// <summary>Esc oder Zurück: obersten Dialog schließen; eine Seite darf vorher nachfragen.</summary>
+    private async Task LeaveAsync()
+    {
+        var top = _dialogs[^1]; if (top.Scale.Child is IGuarded page && !await page.MayCloseAsync()) return;
+        if (_dialogs.Count > 0 && ReferenceEquals(_dialogs[^1].Shade, top.Shade)) Close(null);
     }
 
     public void Close(object? result)

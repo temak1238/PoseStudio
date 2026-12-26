@@ -69,10 +69,10 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 
 ## Bearbeiten, Video, Assistent (Stufe 4)
 
-- ☐ Bearbeiter: Maske malen, Bild erweitern, Bild einfügen, Varianten, Modellwahl, Auflösung Fein/1,5×/2×, fremde Bilder
-- ☐ Video aus Ergebnissen: Start-/Endbild, Länge, Modell; abspielen
-- ☐ Prompt verbessern, Bild → Prompt (Sprachmodell)
-- ☐ Charakter- und Künstler-Suche (AnimaDex)
+- ✅ Bearbeiter: Maske malen, Bild erweitern, Bild einfügen, Varianten, Modellwahl, Auflösung Fein/1,5×/2×, fremde Bilder
+- ✅ Video aus Ergebnissen: Start-/Endbild, Länge, Modell; abspielen
+- ✅ Prompt verbessern, Bild → Prompt (Sprachmodell)
+- ✅ Charakter- und Künstler-Suche (AnimaDex)
 
 ## Umstieg (Stufe 5)
 

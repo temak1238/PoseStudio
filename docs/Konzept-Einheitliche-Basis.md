@@ -1,6 +1,6 @@
 # Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
 
-Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) vom Benutzer abgenommen, Stufe 2 (Posieren) gebaut, Stufe 3 (Generieren und Ergebnisse) gebaut, Test beider Stufen am Tablet offen
+Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) vom Benutzer abgenommen, Stufe 2 (Posieren) gebaut, Stufe 3 (Generieren und Ergebnisse) am Tablet getestet, Stufe 4 (Bearbeiter, Video, Sprachmodell, AnimaDex) gebaut, Test am Tablet offen
 
 ## Ziel
 
@@ -178,3 +178,12 @@ Neue Funktionen, neues Dateiformat, eine gemeinsame Bibliothek mit StichIT und V
 - Beim ersten Start am PC werden die SwarmUI-Einstellungen des bisherigen Programms gelesen, aber nie verändert.
 - Geprüft mit einem nachgebauten SwarmUI-Server (`tests/PoseStudio.Tests/FakeSwarm.cs`) und einem echten Bild (`--swarm-test <Ordner>`). Am Tablet noch zu prüfen: Hintergrunddienst, Galerie, Teilen, Bildschirmtastatur.
 - Rückmeldung 2026-12-26: Server sowie Schritte, CFG, Sampler und Scheduler („0 = Standard“) stehen nicht mehr im Reiter Modell, sondern in eigenen Fenstern aus dem Menü links oben. Abweichungen vom Standard zeigt der Reiter als kurze Zeile.
+
+### Stand Stufe 4 (2026-12-26)
+
+- AnimaDex-Suche an den Feldern Charakter und Künstler (auch je Figur); „Verbessern …“ und „Bild → Prompt …“ am Prompt, Anbindung des Sprachmodells in eigenem Fenster aus dem Menü.
+- Video und Bearbeiter öffnen sich aus dem gewählten Ergebnis, der Bearbeiter auch mit einem fremden Bild. Videos spielt weiterhin das Programm des Geräts ab.
+- Bearbeiter: Die Striche werden als Liste geführt; Maske und Skizze entstehen für den Auftrag in voller Bildgröße, die Ansicht rechnet mit höchstens 1400 Punkten.
+- Hochkant füllen die Abschnitte des Bedienfelds zwei Spalten ohne Lücken (`ColumnPanel`).
+- Unter Windows nie aus zwei Threads gleichzeitig zeichnen: ANGLE stürzt sonst ab. Die Tests mit Grafikkontext laufen deshalb nacheinander.
+- Am Tablet noch zu prüfen: Malen mit dem Finger, Ablage des API-Schlüssels im Android Keystore, Tempo bei großen Bildern.

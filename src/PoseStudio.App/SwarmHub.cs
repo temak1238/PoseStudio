@@ -106,6 +106,18 @@ internal sealed class SwarmHub
         Queue.Add(p, 1, $"Nachgebessert (Seed {r.Seed}, ×{GenRequest.F(S.RefinerUpscale)}, Refiner {GenRequest.F(S.RefinerControl * 100)} %" + (S.RefinerModel != "" ? ", Modell " + Path.GetFileName(S.RefinerModel) : "") + (S.RefineTurbo(sent, turbo) ? S.RefineTurboNote(p) : "") + ")");
     }
 
+    /// <summary>Ergebnis im Bearbeiter öffnen; Grundlage sind die Angaben, mit denen es entstand.</summary>
+    public async Task EditAsync(ResultItem r) => await Host.ShowFullAsync(new EditorPage(this, await File.ReadAllBytesAsync(r.File!), r.Sent ?? Current(), ""));
+
+    /// <summary>Fremdes Bild öffnen. Prompt, Modell und LoRAs kommen aus dem Bild, wenn es sie enthält, sonst aus den aktuellen Einstellungen.</summary>
+    public async Task EditFileAsync(byte[] data)
+    {
+        var meta = ImageMeta.Read(data); var (file, note) = await Task.Run(() => EditLayers.Prepare(data)); string about = ImageMeta.Describe(meta);
+        await Host.ShowFullAsync(new EditorPage(this, file, Inpaint.ForeignBase(Current(), meta), string.Join(" ", new[] { note, meta == null ? "Das Bild enthält keine Angaben, es gilt dein aktuelles Modell." : about }.Where(t => t != ""))));
+    }
+
+    private System.Text.Json.Nodes.JsonObject Current() { var s = Copy(); s.UseInitImage = s.UseControlNet = false; return s.BuildParams("", 1024, 1024, null); }
+
     private bool _videoRead;
 
     /// <summary>Video aus einem Ergebnis: Fenster zeigen und den Auftrag einreihen. Falsch = abgebrochen.</summary>

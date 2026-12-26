@@ -68,6 +68,16 @@ internal static class SwarmSelfTest
         var data = await File.ReadAllBytesAsync(r.File!); var (w, h) = Images.SizeOf(data); var p = Images.Decode(data, 900, false); await File.WriteAllBytesAsync(Path.Combine(dir, "bild.jpg"), Images.Encode(p.Data, p.Width, p.Height, false, 90));
         var sent = r.Sent!; if (sent["initimage"]?.ToString() is { } init) await File.WriteAllBytesAsync(Path.Combine(dir, "init.jpg"), Convert.FromBase64String(init[(init.IndexOf(',') + 1)..]));
         Note($"Bild {w} × {h}, Seed {r.Seed}, Ort {r.ServerPath != null}");
-        await Task.Delay(600); return log + "OK\n";
+        // Bearbeiter: das Hemd neu zeichnen und das Bild auf 16:9 erweitern
+        async Task<bool> EditAsync(string name, Action<EditLayers> paint, Swarm.Inpaint.Options o)
+        {
+            using var l = new EditLayers(); l.Load(data); paint(l); var x = l.Export(); static string Url(string mime, byte[] d) => $"data:{mime};base64,{Convert.ToBase64String(d)}"; string? made = null;
+            hub.Queue.Add(Swarm.Inpaint.Build(sent, Url(x.Mime, x.Image), Url("image/png", x.Mask), l.Width, l.Height, x.Box, o), 1, Swarm.Inpaint.Caption(o), g => made = g.FirstOrDefault()?.File);
+            for (int i = 0; i < 300 && made == null && (hub.Queue.Running || hub.Queue.Waiting > 0); i++) await Task.Delay(200);
+            Note($"{name}: {hub.Queue.Status}"); if (made == null) return false; var q = Images.Decode(await File.ReadAllBytesAsync(made), 1200, false); await File.WriteAllBytesAsync(Path.Combine(dir, name + ".jpg"), Images.Encode(q.Data, q.Width, q.Height, false, 90)); return true;
+        }
+        bool shirt = await EditAsync("hemd", l => { l.Begin(EditTool.Mask, 0, w / 9f, new(w * 0.5f, h * 0.36f)); l.Extend(new(w * 0.5f, h * 0.42f)); l.Commit(); }, new() { Prompt = "red t-shirt", Strength = 0.9, PrependImagePrompt = false });
+        var plan = Swarm.Outpaint.ComputeAt(w, h, 16 / 9.0, 0.5, 0.5, 0); bool wide = await EditAsync("breit", l => { l.Load(EditLayers.Extended(data, plan)); l.SetSoft(Swarm.Outpaint.MaskGray(plan), false); }, new() { Strength = 1, Extend = "16:9" });
+        await Task.Delay(600); return log + (shirt && wide ? "OK\n" : "FEHLER Bearbeiter\n");
     }
 }

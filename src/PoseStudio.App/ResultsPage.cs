@@ -31,8 +31,8 @@ internal sealed class ResultsPage : AreaPage
     {
         _hub = hub; _host = hub.Host;
         var filter = new Chips("Zeigen", ["Alle", "Mit Stern", "Videos"], 3); filter.Picked += i => { _filter = i; _limit = Step; Fill(); };
-        var clean = Kit.Button("Aufräumen …", () => _host.Run(CleanAsync)); Grid.SetColumn(clean, 2); _count.VerticalAlignment = VerticalAlignment.Center; _count.Margin = new Thickness(12, 0); Grid.SetColumn(_count, 1);
-        _bar = new LayoutTransformControl { Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(14, 12, 14, 10), Children = { filter, _count, clean } } };
+        var edit = Kit.Button("Bild bearbeiten …", () => _host.Run(async () => { if (await _host.PickFileAsync("Bild bearbeiten", FilePickerFileTypes.ImageAll) is { } f) await _hub.EditFileAsync(f.Data); })); Grid.SetColumn(edit, 2); var clean = Kit.Button("Aufräumen …", () => _host.Run(CleanAsync)); Grid.SetColumn(clean, 3); _count.VerticalAlignment = VerticalAlignment.Center; _count.Margin = new Thickness(12, 0); Grid.SetColumn(_count, 1);
+        _bar = new LayoutTransformControl { Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 6, Margin = new Thickness(14, 12, 14, 10), Children = { filter, _count, edit, clean } } };
         _more = Kit.Button("Ältere zeigen", () => { _limit += Step; Fill(); }); _more.HorizontalAlignment = HorizontalAlignment.Center; _more.Margin = new Thickness(0, 6, 0, 16);
         _empty.HorizontalAlignment = HorizontalAlignment.Center; _empty.Margin = new Thickness(20, 60);
         DockPanel.SetDock(_bar, Dock.Top);
@@ -114,7 +114,8 @@ internal sealed class ResultsPage : AreaPage
         var refine = Kit.Button("Nachbessern", () => _host.Run(async () => { await _hub.RefineAsync(r); _host.Say("Nachbessern ist eingereiht."); }), "go"); var set = Kit.Icon("gear", "Einstellungen zum Nachbessern", () => ToGenerate?.Invoke(p => p.ShowRefine())); Grid.SetColumn(set, 2);
         var both = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,Auto"), Children = { refine, set } };
         var sent = r.Sent; refine.IsEnabled = sent != null && !r.IsVideo;
-        _info.Children.AddRange([look, new TextBlock { Text = r.Caption, TextWrapping = TextWrapping.Wrap }, Kit.Tiles(1, Kit.Button(r.IsVideo ? "Video abspielen" : "Groß ansehen", () => _host.Run(() => OpenAsync(r)))), both]);
+        _info.Children.AddRange([look, new TextBlock { Text = r.Caption, TextWrapping = TextWrapping.Wrap }, r.IsVideo ? Kit.Button("Video abspielen", () => _host.Run(() => OpenAsync(r))) : Kit.Tiles(2, Kit.Button("Groß ansehen", () => _host.Run(() => OpenAsync(r))), Kit.Button("Bearbeiten …", () => _host.Run(() => _hub.EditAsync(r))))]);
+        if (!r.IsVideo) _info.Children.Add(both);
         var acts = Kit.Tiles(2, Kit.Button(r.Starred ? "★ Stern entfernen" : "☆ Stern setzen", () => _host.Run(() => _hub.ToggleStarAsync(r))), Kit.Button("Seed übernehmen", () => { _hub.Replace(() => _hub.S.Seed = r.Seed); _host.Say($"Seed {r.Seed} übernommen."); }));
         if (sent != null && !r.IsVideo) acts.Children.AddRange([Kit.Button("Einstellungen nehmen", () => ToGenerate?.Invoke(p => p.Use(sent, null, false))), Kit.Button("Nur Prompts nehmen", () => ToGenerate?.Invoke(p => p.Use(sent, null, true)))]);
         if (!r.IsVideo) acts.Children.AddRange([Kit.Button("Video daraus …", () => _host.Run(() => _hub.VideoAsync(r))), Kit.Button("Prompt aus Bild …", () => ToGenerate?.Invoke(p => _host.Run(async () => { var d = await File.ReadAllBytesAsync(r.File!); await p.AssistAsync(await Task.Run(() => AssistPanel.ToJpeg(d))); }))), Kit.Button("Als eigenes Bild", () => ToGenerate?.Invoke(p => p.UseImage(r.File!)))]);
