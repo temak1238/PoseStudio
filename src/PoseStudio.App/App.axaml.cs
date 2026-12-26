@@ -26,7 +26,7 @@ public partial class App : Application
             bool shot = desktop.Args is ["--shot" or "--pose-test" or "--swarm-test", _, ..], swarm = shot && desktop.Args![0] == "--swarm-test", pose = swarm || shot && desktop.Args![0] == "--pose-test";
             if (pose) Directory.CreateDirectory(desktop.Args![1]);
             var view = new MainView(shot ? Settings.Load(pose ? desktop.Args![1] : null) : Settings.Load(Settings.DefaultFolder, Edition.Old));
-            var w = desktop.MainWindow = new Window { Title = Edition.Final ? "Pose Studio" : "Pose Studio (Testversion)", Width = 1280, Height = 800, MinWidth = 480, MinHeight = 480, Content = view };
+            var w = desktop.MainWindow = new Window { Title = Edition.Final ? "Pose Studio" : "Pose Studio (Testversion)", Width = 1280, Height = 800, MinWidth = 480, MinHeight = 480, Content = view, Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://PoseStudio.App/Assets/PoseStudio.ico"))) };
             if (!shot) w.Opened += (_, _) => ((IHost)view).Run(view.StartAsync);
             if (!shot) w.Closing += (_, _) => view.SaveState();
             if (shot) w.Opened += async (_, _) =>

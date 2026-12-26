@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <style name="PoseStudio" parent="@style/Theme.AppCompat.NoActionBar">
-    <item name="android:windowBackground">@android:color/black</item>
+    <item name="android:windowBackground">@color/splash_background</item>
+  </style>
+  <!-- Bis die Oberfläche steht; MainActivity wechselt danach auf „PoseStudio“ -->
+  <style name="PoseStudio.Start">
+    <item name="android:windowBackground">@drawable/splash</item>
   </style>
 </resources>

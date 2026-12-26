@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Figur in Pose mit Funken (Symbol der früheren Swarm-App) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="456" android:viewportHeight="456">
+    <group android:pivotX="228" android:pivotY="228" android:scaleX="1" android:scaleY="1">
+        <path android:pathData="M214 196 L222 262 M216 210 L172 176 L150 132 M218 212 L262 196 L296 214 M222 262 L190 304 L198 352 M222 262 L262 294 L292 330" android:strokeColor="#FFFFFF" android:strokeWidth="22" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M184 160 a24 24 0 1 0 48 0 a24 24 0 1 0 -48 0 z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M318 108 l10 28 l28 10 l-28 10 l-10 28 l-10 -28 l-28 -10 l28 -10 z M120 230 l6 16 l16 6 l-16 6 l-6 16 l-6 -16 l-16 -6 l16 -6 z" android:fillColor="#7FB2EE" />
+    </group>
+</vector>

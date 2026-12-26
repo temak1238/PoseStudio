@@ -19,6 +19,9 @@
     <EmbeddedResource Include="..\PoseStudio\Models\pose_estimation_mediapipe_2023mar.onnx" LogicalName="pose_estimation_mediapipe_2023mar.onnx" />
   </ItemGroup>
   <ItemGroup>
+    <AvaloniaResource Include="Assets\PoseStudio.ico" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="PoseStudio.Tests" />
   </ItemGroup>
   <ItemGroup>

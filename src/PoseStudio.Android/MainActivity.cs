@@ -8,12 +8,13 @@ using Avalonia.Android;
 
 namespace PoseStudio.Droid;
 
-[Activity(Theme = "@style/PoseStudio", Icon = "@mipmap/appicon", MainLauncher = true, Exported = true,
+[Activity(Theme = "@style/PoseStudio.Start", Icon = "@mipmap/appicon", MainLauncher = true, Exported = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.Density)]
 public class MainActivity : AvaloniaMainActivity
 {
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        SetTheme(Resource.Style.PoseStudio);
         base.OnCreate(savedInstanceState);
         DeviceLink.Attach(this); KeyVault.Register();
         PoseStudio.App.App.DarkChanged += ShowBars;

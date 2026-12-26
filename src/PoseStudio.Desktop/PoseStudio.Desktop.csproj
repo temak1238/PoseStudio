@@ -6,7 +6,7 @@
     <AssemblyName>PoseStudioNeu</AssemblyName>
     <AssemblyName Condition="'$(PoseStudioFinal)' == 'true'">PoseStudio</AssemblyName>
     <RootNamespace>PoseStudio.Desktop</RootNamespace>
-    <ApplicationIcon>..\PoseStudio\Assets\PoseStudio.ico</ApplicationIcon>
+    <ApplicationIcon>..\PoseStudio.App\Assets\PoseStudio.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />

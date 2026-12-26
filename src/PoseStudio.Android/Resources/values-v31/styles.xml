@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Ab Android 12 zeigt das System das Startbild -->
+  <style name="PoseStudio.Start">
+    <item name="android:windowBackground">@color/splash_background</item>
+    <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_figure</item>
+  </style>
+</resources>

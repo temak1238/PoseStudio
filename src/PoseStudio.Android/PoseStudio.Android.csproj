@@ -36,11 +36,6 @@
     <ProjectReference Include="..\PoseStudio.App\PoseStudio.App.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <AndroidResource Include="..\PoseStudio.Mobile\Resources\mipmap-anydpi-v26\appicon.xml" Link="Resources\mipmap-anydpi-v26\appicon.xml" />
-    <AndroidResource Include="..\PoseStudio.Mobile\Resources\drawable\icon_figure.xml" Link="Resources\drawable\icon_figure.xml" />
-    <AndroidResource Include="..\PoseStudio.Mobile\Resources\values\colors.xml" Link="Resources\values\colors.xml" />
-  </ItemGroup>
-  <ItemGroup>
     <!-- Silk.NET bindet die GL-Funktionen per Reflexion -->
     <TrimmerRootAssembly Include="Silk.NET.Core" RootMode="All" />
     <TrimmerRootAssembly Include="Silk.NET.OpenGLES" RootMode="All" />
