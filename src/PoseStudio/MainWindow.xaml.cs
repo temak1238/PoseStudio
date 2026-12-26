@@ -773,17 +773,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private readonly ObservableCollection<AxisViewModel> _setAxes = new();
     private bool _suppressSet;
 
-    private static readonly (SetType Type, string Name)[] SetTypes =
-    {
-        (SetType.None, "Keine (einfarbig / Bild)"),
-        (SetType.Studio, "Fotostudio (Hohlkehle)"),
-        (SetType.Meadow, "Draußen – Wiese"),
-        (SetType.Beach, "Draußen – Strand"),
-        (SetType.Desert, "Draußen – Wüste"),
-        (SetType.Snow, "Draußen – Schnee"),
-        (SetType.Room, "Innenraum"),
-        (SetType.Street, "Straße"),
-    };
+    private static readonly (SetType Type, string Name)[] SetTypes = SetSettings.Types;
     private static readonly (string Key, string Name)[] FloorTypes =
     {
         ("Wood", "Holzdielen"), ("Tiles", "Fliesen"), ("Concrete", "Beton"), ("Carpet", "Teppich"),
@@ -794,6 +784,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         SetCombo.ItemsSource = SetTypes.Select(s => s.Name).ToList();
         SetFloorCombo.ItemsSource = FloorTypes.Select(f => f.Name).ToList();
+        SetTimeCombo.ItemsSource = SetSettings.Times.Select(t => t.Name).ToList();
         SetItems.ItemsSource = _setAxes;
         foreach (var hex in SetColorPresets)
             SetColorPresetPanel.Children.Add(MakeSwatchButton(hex, c => { _set.Color = ToHex(c); ApplySet(); }));
@@ -806,6 +797,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _set.Clamp();
         SetCombo.SelectedIndex = Math.Max(0, Array.FindIndex(SetTypes, t => t.Type == _set.Type));
         SetFloorCombo.SelectedIndex = Math.Max(0, Array.FindIndex(FloorTypes, f => f.Key == _set.Floor));
+        SetTimeCombo.SelectedIndex = Math.Max(0, Array.FindIndex(SetSettings.Times, t => t.Id == _set.Time));
+        SetFurnishedCheck.IsChecked = _set.Furnished;
         HorizonCheck.IsChecked = _set.HorizonLine;
         _suppressSet = false;
         ApplySet();
@@ -819,7 +812,8 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         SetColorRow.Visibility = t is SetType.Studio or SetType.Room ? Visibility.Visible : Visibility.Collapsed;
         SetColorLabel.Text = t == SetType.Room ? "Wandfarbe" : "Studiofarbe";
         SetSwatch.Background = new SolidColorBrush(ParseColor(_set.Color, Colors.LightGray));
-        SetFloorRow.Visibility = t == SetType.Room ? Visibility.Visible : Visibility.Collapsed;
+        SetFloorRow.Visibility = SetFurnishedCheck.Visibility = t == SetType.Room ? Visibility.Visible : Visibility.Collapsed;
+        SetTimeRow.Visibility = t is SetType.None or SetType.Studio ? Visibility.Collapsed : Visibility.Visible;
 
         _setAxes.Clear();
         if (t == SetType.Room)
@@ -839,6 +833,20 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         ApplySet();
         if (_set.Type != SetType.None && FloorPreviewCheck.IsChecked == true)
             StatusText.Text = "Kulisse aktiv – das Bodenraster wird dabei ausgeblendet.";
+    }
+
+    private void SetTime_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSet || SetTimeCombo.SelectedIndex < 0) return;
+        _set.Time = SetSettings.Times[SetTimeCombo.SelectedIndex].Id;
+        ApplySet();
+    }
+
+    private void SetFurnished_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSet || !_ready) return;
+        _set.Furnished = SetFurnishedCheck.IsChecked == true;
+        ApplySet();
     }
 
     private void SetFloor_Changed(object sender, SelectionChangedEventArgs e)
@@ -1873,6 +1881,20 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
             FaceCombo.SelectedIndex = Array.FindIndex(_faces, x => x.Id == face);
             sb.AppendLine($"Stil {FigureStyleCombo.SelectedItem}, {FaceCombo.SelectedItem}: Figur {_figure.Style}/{_figure.Face}, Farbe {_figure.BodyColor}, Haare aktiv {HairExpander.IsEnabled}, Kleidung aktiv {ClothesExpander.IsEnabled}, Teile {_figure.WorldMeshes().Count()}"
                 + (_figure.Style == st && _figure.Face == face && FaceRow.Visibility == Visibility.Visible && _figure.BodyColor.ToWpf() == (face == FaceKinds.None ? SuitColor : AnimeSkinColor) ? "" : " FEHLER"));
+        }
+        // Kulisse: alle Arten und Tageszeiten, Bedienelemente passend
+        {
+            var before = _set.Clone(); bool ok = true;
+            foreach (var (t, _) in SetTypes)
+            {
+                SetCombo.SelectedIndex = Array.FindIndex(SetTypes, x => x.Type == t); SetTimeCombo.SelectedIndex = 2;
+                bool outside = t is not (SetType.None or SetType.Studio);
+                ok &= _set.Type == t && _set.Time == "Night" && (SetTimeRow.Visibility == Visibility.Visible) == outside && (SetFurnishedCheck.Visibility == Visibility.Visible) == (t == SetType.Room);
+                if (t != SetType.None) { var sc = SetGeometry.Get(_set); ok &= sc.Parts.Count > 0 && sc.Parts.All(p => p.Mesh.Positions.All(q => double.IsFinite(q.X + q.Y + q.Z)) && p.Mesh.Normals.All(q => double.IsFinite(q.X + q.Y + q.Z))); }
+            }
+            var old = System.Text.Json.JsonSerializer.Deserialize<SetSettings>("{\"Type\":5,\"Color\":\"#D9D5CE\"}")!; old.Clamp();
+            ShowSet(before);
+            sb.AppendLine($"Kulissen: {SetTypes.Length} Arten, Tageszeit, alte Datei {old.Time}/{old.Furnished}" + (ok && old.Time == "Day" && _set.Type == before.Type && _set.Time == before.Time ? "" : " FEHLER"));
         }
         // Augenfarbe: setzen, speichern, laden, zurück auf Standard
         {

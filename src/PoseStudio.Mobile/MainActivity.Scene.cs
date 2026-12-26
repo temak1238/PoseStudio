@@ -22,12 +22,7 @@ public partial class MainActivity
     private ImageStretch _bgStretch = ImageStretch.UniformToFill;
     private bool _keepSize = true;
 
-    private static readonly (SetType Type, string Name)[] SetTypes =
-    {
-        (SetType.None, "Keine (einfarbig / Bild)"), (SetType.Studio, "Fotostudio (Hohlkehle)"), (SetType.Meadow, "Draußen – Wiese"),
-        (SetType.Beach, "Draußen – Strand"), (SetType.Desert, "Draußen – Wüste"), (SetType.Snow, "Draußen – Schnee"),
-        (SetType.Room, "Innenraum"), (SetType.Street, "Straße"),
-    };
+    private static readonly (SetType Type, string Name)[] SetTypes = SetSettings.Types;
     private static readonly (string Id, string Name)[] RoomFloors = { ("Wood", "Holzdielen"), ("Tiles", "Fliesen"), ("Concrete", "Beton"), ("Carpet", "Teppich") };
     private static readonly (ImageStretch Mode, string Name)[] Stretches =
         { (ImageStretch.UniformToFill, "Füllen (zuschneiden)"), (ImageStretch.Uniform, "Einpassen"), (ImageStretch.Fill, "Strecken") };
@@ -109,6 +104,12 @@ public partial class MainActivity
         {
             Slider(b, "Raumbreite (m)", 3, 14, () => _set.RoomWidth, v => { _set.RoomWidth = v; ApplyScene(); }, step: 0.5);
             b.AddView(MakeSpinner(RoomFloors.Select(f => f.Name).ToList(), Math.Max(0, Array.FindIndex(RoomFloors, f => f.Id == _set.Floor)), i => { _set.Floor = RoomFloors[i].Id; ApplyScene(); }));
+            Check(b, "Eingerichtet (Möbel, Vorhänge, Teppich)", () => _set.Furnished, v => { _set.Furnished = v; ApplyScene(); });
+        }
+        if (_set.Type is not (SetType.None or SetType.Studio))
+        {
+            b.AddView(Label("Tageszeit"));
+            b.AddView(MakeSpinner(SetSettings.Times.Select(t => t.Name).ToList(), Math.Max(0, Array.FindIndex(SetSettings.Times, t => t.Id == _set.Time)), i => { _set.Time = SetSettings.Times[i].Id; ApplyScene(); }));
         }
     }
 

@@ -117,7 +117,7 @@ public sealed class GlViewport : FrameworkElement
         var r = GlHost.Renderer;
         if (r == null) return;
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        o.Transparent = true;   // Hintergrund zeichnet WPF darunter
+        o.Transparent = o.Set.Type == SetType.None;   // Farbe/Bild zeichnet WPF darunter; Himmel und Kulisse kommen ganz von hier
         var px = r.RenderBgra(figs, cam, o, w, h, premultiplied: true);
         if (_bmp == null || _bmp.PixelWidth != w || _bmp.PixelHeight != h)
             _bmp = new WriteableBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32, null);

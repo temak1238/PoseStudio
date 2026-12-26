@@ -266,7 +266,10 @@ public sealed unsafe class SceneRenderer : IDisposable
                 Int(_backProg, "uMode", 0);
                 _gl.Uniform4(Loc(_backProg, "uRect"), -1f, -1f, 1f, 1f);
                 Vec(_backProg, "uTop", C(sky.Top)); Vec(_backProg, "uHorizon", C(sky.Horizon));
-                Flt(_backProg, "uH", (float)Math.Clamp(SetGeometry.HorizonFraction(cam), 0.02, 1.5));
+                Vec(_backProg, "uLook", look); Vec(_backProg, "uRight", right); Vec(_backProg, "uUp", up);
+                float ty = (float)Math.Tan(cam.VerticalFov * Math.PI / 360);
+                _gl.Uniform2(Loc(_backProg, "uTan"), ty * width / height, ty);
+                Flt(_backProg, "uClouds", (float)sky.Clouds); Int(_backProg, "uRidge", sky.Ridge); Vec(_backProg, "uRidgeCol", C(sky.RidgeColor)); Int(_backProg, "uTime", set.Time);
                 _gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
             }
             else if (set.Backdrop is { } bd)
@@ -292,7 +295,14 @@ public sealed unsafe class SceneRenderer : IDisposable
             Mat(_setProg, "uViewProj", viewProj);
             Lights(_setProg, amb, keyDir, keyCol, fillDir, fillCol, rimDir, rimCol);
             Int(_setProg, "uShadowMap", 0);
-            Int(_setProg, "uTex", 1);
+            Vec(_setProg, "uCamPos", V(cam.Position)); Vec(_setProg, "uLook", look);
+            // Gegenstände vor der vordersten Figur ausblenden
+            Flt(_setProg, "uFigDist", figures.Count == 0 ? 0 : figures.Min(f => Vector3.Dot(V(f.PelvisWorld) - V(cam.Position), look)));
+            Vec(_setProg, "uTint", new Vector3((float)set.Tint.X, (float)set.Tint.Y, (float)set.Tint.Z)); Int(_setProg, "uTime", set.Time);
+            Vec(_setProg, "uFogCol", set.Sky is { } fs ? C(fs.Horizon) : Vector3.One); Vec(_setProg, "uSkyTop", set.Sky is { } ft ? C(ft.Top) : Vector3.One);
+            Flt(_setProg, "uFogDist", set.Sky is { } fd ? (float)fd.FogDistance : 0);
+            Flt(_setProg, "uWinOn", set.Window != null ? 1 : 0);
+            if (set.Window is { } win) { _gl.Uniform4(Loc(_setProg, "uWin"), (float)win.X0, (float)win.X1, (float)win.Y0, (float)win.Y1); Flt(_setProg, "uWinZ", (float)win.Z); }
             Mat(_setProg, "uLightVP", lightVP);
             Flt(_setProg, "uShadowOn", shadows ? 1 : 0);
             Flt(_setProg, "uShadowStrength", (float)Math.Clamp(l.ShadowStrength / 100, 0, 1));
@@ -303,15 +313,10 @@ public sealed unsafe class SceneRenderer : IDisposable
             {
                 var mat = part.Material;
                 Vec(_setProg, "uColor", C(mat.Color));
-                if (mat.Texture is { } tex)
-                {
-                    _gl.ActiveTexture(TextureUnit.Texture1);
-                    _gl.BindTexture(TextureTarget.Texture2D, Texture(tex, tex.Width, tex.Height, tex.Rgba, tex.Repeat));
-                    _gl.ActiveTexture(TextureUnit.Texture0);
-                    Flt(_setProg, "uHasTex", 1);
-                    _gl.Uniform2(Loc(_setProg, "uRepeat"), (float)mat.RepeatU, (float)mat.RepeatV);
-                }
-                else Flt(_setProg, "uHasTex", 0);
+                Vec(_setProg, "uColor2", C(mat.Color2)); Int(_setProg, "uKind", (int)mat.Surface); Flt(_setProg, "uSeed", (float)mat.Seed);
+                Flt(_setProg, "uSpot", mat.Spot ? 1 : 0); Flt(_setProg, "uProp", mat.Prop ? 1 : 0);
+                _gl.Uniform4(Loc(_setProg, "uWall"), (float)(mat.Wall?.N.X ?? 0), (float)(mat.Wall?.N.Y ?? 0), (float)(mat.Wall?.N.Z ?? 0), (float)(mat.Wall?.D ?? 0));
+                if (mat.TwoSided) _gl.Disable(EnableCap.CullFace); else _gl.Enable(EnableCap.CullFace);
                 _gl.BindVertexArray(gm.Vao);
                 _gl.DrawElements(PrimitiveType.Triangles, (uint)gm.Count, DrawElementsType.UnsignedInt, null);
             }
@@ -610,11 +615,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     private void SyncSet(SetScene3D set)
     {
         if (ReferenceEquals(set, _setScene)) return;
-        foreach (var (m, part) in _setMeshes)
-        {
-            Delete(m);
-            if (part.Material.Texture is { } t && _textures.Remove(t, out var id)) _gl.DeleteTexture(id);
-        }
+        foreach (var (m, _) in _setMeshes) Delete(m);
         _setMeshes.Clear();
         foreach (var part in set.Parts)
         {

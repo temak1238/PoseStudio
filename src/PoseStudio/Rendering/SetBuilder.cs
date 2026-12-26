@@ -26,7 +26,7 @@ public sealed class SetScene
     public Color? Backdrop { get; set; }
 }
 
-/// <summary>Baut die 3D-Kulissen. Die Figur steht im Ursprung und schaut nach +Z (zur Kamera in Grundstellung).
+/// <summary>Einfache Kulissen für den Rückfall ohne OpenGL (Ansicht und Export nutzen sonst SetGeometry). Die Figur steht im Ursprung und schaut nach +Z (zur Kamera in Grundstellung).
 /// Wände sind einseitig: Von außen gesehen werden sie nicht gezeichnet (Puppenhaus-Prinzip),
 /// damit sie nie zwischen Kamera und Figur stehen.</summary>
 public static class SetBuilder
@@ -87,6 +87,7 @@ public static class SetBuilder
         {
             case SetType.Studio: Studio(scene, main, s.WallDistance); break;
             case SetType.Meadow: Landscape(scene, C("#5E8C3E"), C("#7FA25A"), C("#B9CDB0"), C("#3F7CC4"), C("#CFE2F2"), null); break;
+            case SetType.Forest: Landscape(scene, C("#5C6A34"), C("#6F7F45"), C("#A9BC93"), C("#8DB7CE"), C("#DDE8C8"), null); break;
             case SetType.Beach: Landscape(scene, C("#E2CFA4"), C("#D8C59A"), C("#CFE0E8"), C("#3A84CC"), C("#D6EAF5"), C("#3C82A6")); break;
             case SetType.Desert: Landscape(scene, C("#D8B276"), C("#E0BE88"), C("#EBD9B8"), C("#5D97CF"), C("#F0E2C6"), null); break;
             case SetType.Snow: Landscape(scene, C("#F2F5F8"), C("#E6ECF2"), C("#DDE5EE"), C("#8AA6C2"), C("#E9EEF4"), null); break;

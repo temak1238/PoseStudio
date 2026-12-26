@@ -428,6 +428,13 @@
                                                 <TextBlock Text="Boden" Width="90" VerticalAlignment="Center" />
                                                 <ComboBox x:Name="SetFloorCombo" SelectionChanged="SetFloor_Changed" />
                                             </DockPanel>
+                                            <CheckBox x:Name="SetFurnishedCheck" Content="Eingerichtet (Möbel, Vorhänge, Teppich)" Margin="0,4,0,0"
+                                                      Checked="SetFurnished_Changed" Unchecked="SetFurnished_Changed" />
+                                            <DockPanel x:Name="SetTimeRow" Margin="0,4,0,0">
+                                                <TextBlock Text="Tageszeit" Width="90" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="SetTimeCombo" SelectionChanged="SetTime_Changed"
+                                                          ToolTip="Ändert Himmel und Farbstimmung der Kulisse. Das Licht auf der Figur stellst du unter „Licht &amp; Schatten“ ein." />
+                                            </DockPanel>
                                             <ItemsControl x:Name="SetItems" ItemTemplate="{StaticResource AxisTemplate}" Margin="0,4,0,0" />
                                             <CheckBox x:Name="HorizonCheck" Content="Horizontlinie (Augenhöhe der Kamera) zeigen" Margin="0,4,0,0"
                                                       Checked="Horizon_Changed" Unchecked="Horizon_Changed" />

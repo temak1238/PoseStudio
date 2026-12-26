@@ -135,6 +135,26 @@ internal static class FigureSheetTest
         File.WriteAllText(Path.Combine(folder, $"{string.Join("-", list)}.txt"), log.ToString());
     }
 
+    /// <summary>Testmodus --set-sheet: alle Kulissen (vier Blickrichtungen, Abend und Nacht) im Querformat.</summary>
+    public static void Sets(string folder, string[] types)
+    {
+        Directory.CreateDirectory(folder); const int SW = 640, SH = 400;
+        var m = Fig(FigureStyle.AnimeFemale, "Gehen", null, x => { x.SetHair(new HairSettings { Style = "schulter" }); x.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "rock", Shoes = "schuhe" }); }, true);
+        foreach (var t in (types.Length > 0 ? types.Select(Enum.Parse<SetType>) : Enum.GetValues<SetType>().Where(t => t != SetType.None)))
+        {
+            var px = new byte[SW * 3 * SH * 2 * 4]; int k = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); SetGeometry.Build(new SetSettings { Type = t }); long build = sw.ElapsedMilliseconds;
+            foreach (var (yaw, pitch, dist, time, az) in new[] { (25.0, 6.0, 5.2, "Day", 50.0), (-35, 14, 6.5, "Day", -40), (160, 8, 5.2, "Day", -60), (0, 2, 4.4, "Day", 30), (20, 5, 5.2, "Evening", 40), (20, 5, 5.2, "Night", 40) })
+            {
+                var cam = new OrbitCamera { Yaw = yaw, Pitch = pitch, Distance = dist, Target = new P3(0, 1.0, 0) };
+                var b = new FormatConvertedBitmap(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = true, ShadowResolution = 1024, Set = new SetSettings { Type = t, Time = time }, Light = new LightSettings { Azimuth = az, Elevation = 40, Softness = 25 } }, SW, SH), PixelFormats.Bgra32, null, 0);
+                b.CopyPixels(new System.Windows.Int32Rect(0, 0, SW, SH), px, SW * 3 * 4, (k / 3 * SH * SW * 3 + k % 3 * SW) * 4); k++;
+            }
+            var enc = new JpegBitmapEncoder { QualityLevel = 90 }; enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(SW * 3, SH * 2, 96, 96, PixelFormats.Bgra32, null, px, SW * 3 * 4)));
+            using (var fs = File.Create(Path.Combine(folder, $"{t}.jpg"))) enc.Save(fs);
+            File.WriteAllText(Path.Combine(folder, $"{t}.txt"), $"{t}: Aufbau {build} ms, {SetGeometry.Get(new SetSettings { Type = t }).Parts.Sum(p => p.Mesh.TriangleIndices.Count / 3)} Dreiecke, OpenGL {GlHost.Error}");
+        }
+    }
+
     /// <summary>Testmodus --hair-sheet: alle Frisuren aus der Nähe (vorne, schräg, hinten; normal und Cel-Shading).</summary>
     public static void Hair(string folder, string[] styles)
     {
