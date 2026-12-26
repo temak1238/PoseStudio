@@ -1,6 +1,6 @@
 # Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
 
-Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) vom Benutzer abgenommen, Stufe 2 (Posieren) gebaut, Test am Tablet offen. Vorbild: StichIT und VektorStudio.
+Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) vom Benutzer abgenommen, Stufe 2 (Posieren) gebaut, Stufe 3 (Generieren und Ergebnisse) gebaut, Test beider Stufen am Tablet offen
 
 ## Ziel
 
@@ -169,3 +169,11 @@ Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es 
 
 Neue Funktionen, neues Dateiformat, eine gemeinsame Bibliothek mit StichIT und VektorStudio. Bausteine wie `NumberSlider` werden zunächst
 übernommen; ein gemeinsames Paket lohnt sich erst, wenn alle drei Programme stabil auf derselben Basis laufen.
+
+### Stand Stufe 3 (2026-12-26)
+
+- „Generieren“ mit den Reitern Prompt, Modell, Vorlage und Feinschliff; „Ergebnisse“ mit Kacheln, Großansicht, Nachbessern, Stern, Details und Aufräumen.
+- Die 3D-Ansicht bleibt unter den anderen Bereichen aktiv, weil sie Init-Bild, Steuerbild und Figurenmasken direkt für den Auftrag zeichnet. Der Umweg über Dateien entfällt.
+- Die Warteschlange übersteht Verbindungsabbruch und Neustart: Fertige Bilder kommen aus der Historie des Servers, verlorene werden neu gerechnet.
+- Beim ersten Start am PC werden die SwarmUI-Einstellungen des bisherigen Programms gelesen, aber nie verändert.
+- Geprüft mit einem nachgebauten SwarmUI-Server (`tests/PoseStudio.Tests/FakeSwarm.cs`) und einem echten Bild (`--swarm-test <Ordner>`). Am Tablet noch zu prüfen: Hintergrunddienst, Galerie, Teilen, Bildschirmtastatur.

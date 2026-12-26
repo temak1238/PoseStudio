@@ -59,6 +59,24 @@ public static class Images
         return new Pixels(px, w, h);
     }
 
+    /// <summary>Ausschnitt (x, y, cw, ch) auf w × h skalieren; RGBA.</summary>
+    public static byte[] Resize(Pixels p, int x, int y, int cw, int ch, int w, int h)
+    {
+        var info = new SKImageInfo(p.Width, p.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var from = SKImage.FromPixelCopy(info, p.Data);
+        using var to = new SKBitmap(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using (var c = new SKCanvas(to)) c.DrawImage(from, new SKRect(x, y, x + cw, y + ch), new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), null);
+        var px = new byte[w * h * 4]; Marshal.Copy(to.GetPixels(), px, 0, px.Length);
+        return px;
+    }
+
+    /// <summary>Größe eines Bildes nach EXIF, ohne es ganz zu lesen.</summary>
+    public static (int W, int H) SizeOf(byte[] file)
+    {
+        using var data = SKData.CreateCopy(file); using var c = SKCodec.Create(data) ?? throw new InvalidDataException("Das Bildformat wird nicht unterstützt.");
+        return c.EncodedOrigin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom ? (c.Info.Height, c.Info.Width) : (c.Info.Width, c.Info.Height);
+    }
+
     /// <summary>Gewähltes Bild in den Datenordner kopieren. So bleibt es auch am Tablet nach einem Neustart erreichbar.</summary>
     public static string Import(string dataFolder, byte[] file)
     {

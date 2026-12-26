@@ -19,6 +19,11 @@ public sealed unsafe class EglOffscreen : IDisposable
     private readonly delegate* unmanaged<IntPtr, int> _terminate;
     private readonly delegate* unmanaged<IntPtr, IntPtr, int> _destroyContext, _destroySurface;
 
+    // Alle Kontexte teilen sich eine EGL-Anzeige. Terminate beendet sie für alle, deshalb erst mit dem letzten Kontext
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<IntPtr, int> Users = new();
+    private bool _closed;
+
     public GL Gl { get; }
     /// <summary>Grafikchip laut OpenGL (z. B. „ANGLE (… Direct3D11 …)“ oder „Adreno (TM) 725“).</summary>
     public string Renderer { get; }
@@ -54,7 +59,11 @@ public sealed unsafe class EglOffscreen : IDisposable
             _display = getDisplay(IntPtr.Zero);
         }
         int major, minor;
-        if (initialize(_display, &major, &minor) == 0) throw new InvalidOperationException($"EGL: Initialize fehlgeschlagen (0x{getError():X})");
+        lock (Gate)
+        {
+            if (initialize(_display, &major, &minor) == 0) throw new InvalidOperationException($"EGL: Initialize fehlgeschlagen (0x{getError():X})");
+            Users[_display] = Users.GetValueOrDefault(_display) + 1;
+        }
         bindApi(EGL_OPENGL_ES_API);
         var cfgAttr = stackalloc int[] { EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24,
             EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_NONE };
@@ -88,9 +97,11 @@ public sealed unsafe class EglOffscreen : IDisposable
 
     public void Dispose()
     {
+        if (_closed) return;
+        _closed = true;
         _makeCurrent(_display, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         _destroyContext(_display, _context);
         _destroySurface(_display, _surface);
-        _terminate(_display);
+        lock (Gate) { if (--Users[_display] > 0) return; Users.Remove(_display); _terminate(_display); }
     }
 }

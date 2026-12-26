@@ -1,0 +1,14 @@
+namespace PoseStudio.App;
+
+/// <summary>Was nur das Gerät kann; die Android-App trägt sich beim Start ein, am PC bleibt es leer.</summary>
+public static class Device
+{
+    /// <summary>Im Hintergrund weiterarbeiten: Text für die Benachrichtigung, null = nichts mehr zu tun.</summary>
+    public static Action<string?>? KeepAlive { get; set; }
+    /// <summary>Bild oder Video in die Galerie legen.</summary>
+    public static Func<string, Task>? SaveToGallery { get; set; }
+    /// <summary>Datei an eine andere App weitergeben.</summary>
+    public static Func<string, Task>? Share { get; set; }
+    /// <summary>Datei mit dem zuständigen Programm öffnen (Videos).</summary>
+    public static Func<string, Task>? Open { get; set; }
+}

@@ -986,6 +986,7 @@ public sealed partial class MainPage : ContentPage
         if (!await EnsureClientAsync()) return;
         int src = _t.Source;
         var s = S.CloneProfile();
+        s.LoraTagChoices = S.LoraTagChoices;   // gehört nicht zum Profil, wird aber für die Trigger-Wörter gebraucht
         string init = "", what;
         string? cn = null;
         try
@@ -1094,6 +1095,7 @@ public sealed partial class MainPage : ContentPage
         else
         {
             var s = S.CloneProfile();
+            s.LoraTagChoices = S.LoraTagChoices;   // gehört nicht zum Profil, wird aber für die Trigger-Wörter gebraucht
             s.UseInitImage = false; s.UseControlNet = false;
             baseParams = s.BuildParams("", 1024, 1024, null);
         }
@@ -1113,6 +1115,7 @@ public sealed partial class MainPage : ContentPage
             var (path, note) = await Task.Run(() => ForeignImage.Prepare(data, file.FileName));
             ReadUi();
             var s = S.CloneProfile();
+            s.LoraTagChoices = S.LoraTagChoices;   // gehört nicht zum Profil, wird aber für die Trigger-Wörter gebraucht
             s.UseInitImage = false; s.UseControlNet = false;
             var baseParams = Inpaint.ForeignBase(s.BuildParams("", 1024, 1024, null), meta);
             string info = string.Join(" · ", new[] { note, ImageMeta.Describe(meta) }.Where(x => x != ""));

@@ -23,7 +23,7 @@ internal static class Exporter
     public static string Stamp() => DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
 
     /// <summary>Hervorhebung ausblenden, solange gezeichnet wird: Sie soll nie im Bild stehen.</summary>
-    private static T Clean<T>(Scene s, Func<T> work)
+    internal static T Clean<T>(Scene s, Func<T> work)
     {
         var a = s.Active; var sel = a?.Selected; bool prop = a?.PropSelected == true;
         a?.Select(null); a?.SelectProp(false);

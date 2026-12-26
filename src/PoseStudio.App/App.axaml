@@ -204,6 +204,14 @@
       <Setter Property="FontSize" Value="14" />
     </Style>
     <Style Selector="ToggleSwitch"><Setter Property="FontSize" Value="14" /></Style>
+    <!-- Wort zum An- und Abwählen -->
+    <Style Selector="ToggleButton.tag">
+      <Setter Property="MinHeight" Value="38" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
     <Style Selector="ComboBox">
       <Setter Property="MinHeight" Value="44" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />

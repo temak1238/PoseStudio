@@ -30,4 +30,13 @@ public class RenderTests
             }
         }
     }
+
+    [Fact]
+    public void Schließen_eines_Kontexts_lässt_andere_leben()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var first = EglOffscreen.Create(); var second = EglOffscreen.Create(); second.Dispose();
+        first.MakeCurrent(); first.Gl.ClearColor(1, 0, 0, 1); first.Gl.Clear(Silk.NET.OpenGLES.ClearBufferMask.ColorBufferBit);
+        Assert.Equal(Silk.NET.OpenGLES.GLEnum.NoError, first.Gl.GetError());
+    }
 }

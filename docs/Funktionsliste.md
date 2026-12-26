@@ -12,7 +12,7 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 - ✅ Abschnitte einklappbar, Zustand bleibt gemerkt
 - ✅ Einstellungen im eigenen Ordner `PoseStudio-Neu`; die Daten der heutigen Apps bleiben unberührt
 - ✅ Tastenkürzel: Strg+Z / Strg+Y, Esc schließt Dialoge; in der Ansicht Alt = Licht, Strg = gewähltes Körperteil bewegen, Umschalt = Objekt drehen
-- ☐ „Generieren“ und „Ergebnisse“ in ein eigenes Fenster lösen (Stufe 3)
+- ☐ „Generieren“ und „Ergebnisse“ in ein eigenes Fenster lösen (nur PC, noch offen)
 - ☐ Updates suchen, Version überspringen; portabler Ordner „Daten“ (Stufe 5)
 
 ## Posieren (Stufe 2)
@@ -54,17 +54,18 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 
 ## Generieren und Ergebnisse (Stufe 3)
 
-- ☐ Server verbinden, Profile speichern/löschen, aus Historie übernehmen, Listen neu einlesen
-- ☐ Prompt, Negativ-Prompt, Charakter, Stil, Text je Figur (Regionen), Tag-Vorschläge, Textverlauf
-- ☐ Modell und LoRAs mit Vorschaubild, Suche, Ordnerfilter; LoRA-Stärke und Trigger-Wörter; Umbau für Anima 2.9B/3.8B
-- ☐ Bildformat, Steps, CFG, Sampler, Scheduler, VAE, Seed, Anzahl
-- ☐ Init-Bild: Szene, eigenes Bild, Creativity, Rauschen und Körnung für Hintergrund und Boden
-- ☐ ControlNet: Modell je Familie, Vorverarbeitung, eigenes Bild, Stärke/Start/Ende
-- ☐ Refiner für Gesicht, Hände und eigene Bereiche mit Prompt, LoRA und Vorlagen
-- ☐ Nachbessern: Modell, VAE, Upscaler, Steps/CFG, Kacheln, Turbo-Modelle
-- ☐ Warteschlange mit Fortschritt, Abbrechen, Leeren; Hintergrunddienst am Tablet
-- ☐ Ergebnisse: Kacheln, Vergrößern, Stern, Notiz, Details mit Kopieren, Seed/Einstellungen übernehmen, Ordner, Aufräumen
-- ☐ Aus einem SwarmUI-Bild übernehmen (auch nur Prompts)
+- ✅ Server verbinden, Profile speichern/löschen, aus Historie übernehmen, Listen neu einlesen
+- ✅ Prompt, Negativ-Prompt, Charakter, Stil, Text je Figur (Regionen), Tag-Vorschläge, Textverlauf
+- ✅ Modell und LoRAs mit Vorschaubild, Suche, Ordnerfilter; LoRA-Stärke und Trigger-Wörter; Umbau für Anima 2.9B/3.8B
+- ✅ Bildformat, Steps, CFG, Sampler, Scheduler, VAE, Seed, Anzahl
+- ✅ Init-Bild: Szene, eigenes Bild, Creativity, Rauschen und Körnung für Hintergrund und Boden
+- ✅ ControlNet: Modell je Familie, Vorverarbeitung, eigenes Bild, Stärke/Start/Ende
+- ✅ Refiner für Gesicht, Hände und eigene Bereiche mit Prompt, LoRA und Vorlagen
+- ✅ Nachbessern: Modell, VAE, Upscaler, Steps/CFG, Kacheln, Turbo-Modelle
+- ✅ Warteschlange mit Fortschritt, Abbrechen, Leeren; Hintergrunddienst am Tablet
+- ✅ Ergebnisse: Kacheln, Vergrößern, Stern, Details mit Kopieren, Seed/Einstellungen übernehmen, Ordner, Aufräumen
+- ✅ Aus einem SwarmUI-Bild übernehmen (auch nur Prompts)
+- ◐ Ablage im Speicherordner: neue Bilder werden auf Wunsch kopiert; Abgleich in beide Richtungen mit dem Ordner `SwarmUI-Tablet` und Übernahme alter Ergebnisse folgen in Stufe 5
 
 ## Bearbeiten, Video, Assistent (Stufe 4)
 

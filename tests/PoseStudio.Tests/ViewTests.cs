@@ -24,33 +24,34 @@ public class ViewTests
     private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.StartNew(typeof(HeadlessApp));
 
     // Func<Task<T>> statt Func<Task>: sonst wartet Dispatch nicht auf das Ende und verschluckt Fehler
-    private static Task Run(Func<Task> test) => Session.Dispatch(async () => { await test(); return true; }, CancellationToken.None);
+    internal static Task Run(Func<Task> test) => Session.Dispatch(async () => { await test(); return true; }, CancellationToken.None);
 
-    private static void Shot(Window w, string name)
+    internal static void Shot(Window w, string name)
     {
         var frame = w.CaptureRenderedFrame(); Assert.NotNull(frame);
         if (Environment.GetEnvironmentVariable("POSE_BILDER") is { Length: > 0 } dir) { Directory.CreateDirectory(dir); frame.Save(Path.Combine(dir, name + ".png"), new PngBitmapEncoderOptions()); }
     }
 
-    private static async Task<(Window, MainView)> Open(int w, int h, Settings? s = null)
+    internal static async Task<(Window, MainView)> Open(int w, int h, Settings? s = null)
     {
-        var view = new MainView(s ?? new Settings()); var win = new Window { Width = w, Height = h, Content = view };
+        SwarmHub.OldSettings = null; s ??= new Settings(); s.Swarm ??= new PoseStudio.Swarm.SwarmSettings { Url = "http://localhost:1" };   // Tests greifen nie auf echte Einstellungen oder Server zu
+        var view = new MainView(s); var win = new Window { Width = w, Height = h, Content = view };
         win.Show(); await Settle(win); return (win, view);
     }
 
-    private static async Task Settle(Window w) { for (int i = 0; i < 3; i++) { await Task.Delay(20); w.CaptureRenderedFrame(); } }
+    internal static async Task Settle(Window w) { for (int i = 0; i < 3; i++) { await Task.Delay(20); w.CaptureRenderedFrame(); } }
 
     private static Rect Box(Visual v, Visual root) => new Rect(v.Bounds.Size).TransformToAABB(v.TransformToVisual(root)!.Value);
 
     /// <summary>Kein sichtbarer Knopf und kein Text ragt seitlich aus dem Fenster oder ist abgeschnitten.</summary>
-    private static void CheckFits(Window w)
+    internal static void CheckFits(Window w)
     {
         foreach (var c in w.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible && c is Button and not RepeatButton or RadioButton or NumberSlider or ComboBox or ToggleSwitch))
         {
             var b = Box(c, w);
             Assert.True(b.X >= -0.5 && b.Right <= w.Width + 0.5, $"{c.GetType().Name} „{(c as ContentControl)?.Content}“ ragt heraus: {b}");
         }
-        foreach (var t in w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.FindAncestorOfType<RadioButton>() != null))
+        foreach (var t in w.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && (t.FindAncestorOfType<Button>() ?? (object?)t.FindAncestorOfType<SwitchRow>()) != null && t.TextTrimming == Avalonia.Media.TextTrimming.None))
             Assert.True(t.TextLayout.Width <= t.Bounds.Width + 1, $"„{t.Text}“ ist abgeschnitten ({t.TextLayout.Width:0} > {t.Bounds.Width:0})");
     }
 

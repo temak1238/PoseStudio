@@ -23,6 +23,9 @@ public sealed class MainView : UserControl, IHost
     private readonly Settings _settings;
     private readonly List<LayoutTransformControl> _scaled = new();
     private readonly PosePage _pose;
+    private readonly SwarmHub _hub;
+    private readonly GeneratePage _generate;
+    private readonly ResultsPage _results;
     private readonly AreaPage[] _pages;
     private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("*,Auto") };
     private readonly Panel _main = new() { ClipToBounds = true };
@@ -40,6 +43,9 @@ public sealed class MainView : UserControl, IHost
     private readonly TextBlock _pillText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer _pillTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private double _zoom = 1;
+    /// <summary>Höhe der Bildschirmtastatur; der Inhalt rückt darüber.</summary>
+    private double _keyboard;
+    private readonly Panel _root;
 
     public MainView() : this(new Settings()) { }
 
@@ -51,7 +57,9 @@ public sealed class MainView : UserControl, IHost
         this[!ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Text");
 
         _pose = new PosePage(settings, this);
-        _pages = [_pose, new GeneratePage(settings), new ResultsPage()];
+        _hub = new SwarmHub(settings, this, _pose); _generate = new GeneratePage(_hub); _results = new ResultsPage(_hub);
+        _generate.Open = r => _results.OpenAsync(r); _results.ToGenerate = then => { GoTo(Area.Generate); then(_generate); };
+        _pages = [_pose, _generate, _results];
 
         // ---- Kopfleiste
         _menu = Kit.Icon("menu", "Menü");
@@ -92,7 +100,7 @@ public sealed class MainView : UserControl, IHost
 
         // ---- Ansicht und Bedienfeld
         foreach (var p in _pages) _main.Children.Add(p.Main);
-        foreach (var c in _pose.Floating) Register(c);
+        foreach (var c in _pose.Floating.Concat(_generate.Floating).Concat(_results.Floating)) Register(c);
         _fold.Click += (_, _) => { _settings.PanelHidden = !_settings.PanelHidden; Arrange(); };
         var sides = new Panel(); foreach (var p in _pages) sides.Children.Add(p.Side);
         _side.Child = sides;
@@ -111,7 +119,7 @@ public sealed class MainView : UserControl, IHost
         _autoSave.Tick += (_, _) => { if (_pose.Dirty) SaveState(); };
         if (settings.DataFolder != null) _autoSave.Start();
 
-        Content = new Panel { Children = { new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { barScale, _body } }, _layers, pillScale } };
+        Content = _root = new Panel { Children = { new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { barScale, _body } }, _layers, pillScale } };
         ActualThemeVariantChanged += (_, _) => ShowTheme();
         SetScale(settings.Scale);
         GoTo(settings.Area);
@@ -121,6 +129,9 @@ public sealed class MainView : UserControl, IHost
     public Area Area => _settings.Area;
     public SceneView View => _pose.View;
     internal PosePage Pose => _pose;
+    internal SwarmHub Hub => _hub;
+    internal GeneratePage Generate => _generate;
+    internal ResultsPage Results => _results;
     /// <summary>Offener Dialog (für Tests).</summary>
     internal Control? Dialog => _dialogs.Count > 0 ? _dialogs[^1].Box : null;
     public Task Ready => _pose.Ready;
@@ -147,7 +158,10 @@ public sealed class MainView : UserControl, IHost
     {
         _settings.Area = area;
         _areas.Selected = (int)area;
-        for (int i = 0; i < _pages.Length; i++) _pages[i].Main.IsVisible = _pages[i].Side.IsVisible = i == (int)area;
+        _pose.Active = area == Area.Pose;
+        // Die 3D-Ansicht bleibt unter den anderen Bereichen bestehen: Sie zeichnet auch die Bilder zum Generieren
+        for (int i = 0; i < _pages.Length; i++) { _pages[i].Side.IsVisible = i == (int)area; _pages[i].Main.IsVisible = i == 0 || i == (int)area; }
+        _results.SetVisible(area == Area.Results); if (area == Area.Generate) _generate.Shown();
         _undo.IsVisible = _redo.IsVisible = _save.IsVisible = area == Area.Pose;
         Arrange();
     }
@@ -176,7 +190,7 @@ public sealed class MainView : UserControl, IHost
         // Maße des Bedienfelds vor dem Skalieren. Auf schmalen Fenstern bleibt der Ansicht mindestens die Hälfte.
         double width = portrait ? w / _zoom : Math.Min(SideWidth, w * 0.5 / _zoom);
         _side.Width = w > 0 ? width : SideWidth;
-        _side.Height = portrait ? h * 0.46 / _zoom : double.NaN;
+        _side.Height = portrait ? (_keyboard > 0 ? h : h * 0.46) / _zoom : double.NaN;
         _side.BorderThickness = portrait ? new Thickness(0, 1, 0, 0) : new Thickness(1, 0, 0, 0);
         ((StrokeIcon)_fold.Content!).Kind = (portrait, open) switch { (true, true) => "down", (true, false) => "up", (false, true) => "right", _ => "left" };
         string name = open ? "Bedienfeld ausblenden" : "Bedienfeld einblenden";
@@ -202,6 +216,7 @@ public sealed class MainView : UserControl, IHost
     {
         base.OnAttachedToVisualTree(e);
         if (TopLevel.GetTopLevel(this) is { } top) top.BackRequested += OnBack;
+        if (TopLevel.GetTopLevel(this)?.InputPane is { } keys) keys.StateChanged += (_, _) => { _keyboard = keys.State == Avalonia.Controls.Platform.InputPaneState.Open ? keys.OccludedRect.Height : 0; _root.Margin = new Thickness(0, 0, 0, _keyboard); Later(); };
         ShowTheme();
     }
 
@@ -245,6 +260,13 @@ public sealed class MainView : UserControl, IHost
 
     IStorageProvider? IHost.Storage => TopLevel.GetTopLevel(this)?.StorageProvider;
 
+    public Task<object?> ShowFullAsync(Control body)
+    {
+        var done = new TaskCompletionSource<object?>(); var scale = new LayoutTransformControl { Child = body, LayoutTransform = Kit.Zoom(_zoom) }; var shade = new Border { Background = Brushes.Black, Child = scale };
+        Register(scale); _layers.Children.Add(shade); _dialogs.Add((shade, scale, new Border(), false, done));
+        return done.Task;
+    }
+
     public Task<object?> ShowAsync(string title, Control body, bool large = false, params (string Text, object? Result)[] buttons)
     {
         var done = new TaskCompletionSource<object?>();
@@ -284,6 +306,17 @@ public sealed class MainView : UserControl, IHost
         string text = await Benchmark.RunAsync(_pose.Scene, View, _pose.SetName);
         _pill.IsVisible = false;
         await this.MessageAsync("Ergebnis des Messlaufs", text);
+    }
+
+    /// <summary>App kommt nach vorne: Warteschlange fortsetzen und fehlende Bilder nachholen.</summary>
+    public void Resumed() { if (_hub.Queue.Paused || _hub.Queue.Recovering > 0) _hub.Queue.Resume(); }
+
+    /// <summary>Beim Start: Aufträge, die beim letzten Mal offen blieben.</summary>
+    public async Task RestoreQueueAsync()
+    {
+        if (GenQueue.Pending(_hub.QueueFile) is not { } open || GenQueue.CountOf(open) is 0 and var _) return;
+        bool go = await this.ConfirmAsync("Warteschlange", $"Beim letzten Mal waren noch {GenQueue.CountOf(open)} Aufträge offen. Fertige Bilder holt Pose Studio in jedem Fall vom Server. Den Rest auch noch generieren?", "Generieren");
+        _hub.Queue.Restore(open, go);
     }
 
     public void SaveState() { _pose.Store(); _settings.Save(); }

@@ -28,7 +28,7 @@ internal sealed class TabPanel : DockPanel
 
     public TabPanel(string name, int narrowColumns, string selected, Action<string> picked, params (string Name, Control[] Sections)[] tabs)
     {
-        _narrowColumns = narrowColumns; _wideColumns = tabs.Length;
+        _narrowColumns = narrowColumns; _wideColumns = tabs.Length; _names = tabs.Select(t => t.Name).ToArray();
         int start = Math.Max(0, Array.FindIndex(tabs, t => t.Name == selected));
         Tabs = new Chips(name, tabs.Select(t => t.Name).ToArray(), narrowColumns, start) { Margin = new Thickness(14, 14, 14, 10) };
         _pages = tabs.Select((t, i) => { var p = new WrapPanel { IsVisible = i == start, Margin = new Thickness(18, 0, 10, 12) }; p.Children.AddRange(t.Sections); return p; }).ToArray();
@@ -40,6 +40,9 @@ internal sealed class TabPanel : DockPanel
     }
 
     public Chips Tabs { get; }
+    /// <summary>Reiter von außen wählen.</summary>
+    public void Select(string name) { int i = Array.IndexOf(_names, name); if (i >= 0) Tabs.Items[i].IsChecked = true; }
+    private readonly string[] _names;
 
     public void Arrange(double width)
     {
@@ -52,4 +55,13 @@ internal sealed class TabPanel : DockPanel
             foreach (var c in p.Children) c.Margin = new Thickness(0, 0, columns > 1 ? 18 : 8, 0);
         }
     }
+}
+
+/// <summary>Teil des Bedienfelds, der neu aufgebaut wird, wenn sich seine Möglichkeiten ändern (anderer Figurenstil, anderes Körperteil, neue Verbindung …).</summary>
+internal sealed class Group(Func<Binder> make, Action<Group> fill)
+{
+    public StackPanel Panel { get; } = new() { Spacing = 14 };
+    public Binder Bind { get; private set; } = null!;
+    public void Rebuild() { Panel.Children.Clear(); Bind = make(); fill(this); }
+    public void Add(params Control[] c) => Panel.Children.AddRange(c);
 }

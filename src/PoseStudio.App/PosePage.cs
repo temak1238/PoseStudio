@@ -17,15 +17,6 @@ internal sealed partial class PosePage : AreaPage
 {
     private static readonly string[] Looks = ["Normal", "Cel-Shading", "2D flach", "Strichzeichnung"];
 
-    /// <summary>Teil des Bedienfelds, der neu aufgebaut wird, wenn sich seine Möglichkeiten ändern (anderer Figurenstil, anderes Körperteil …).</summary>
-    private sealed class Group(PosePage page, Action<Group> fill)
-    {
-        public StackPanel Panel { get; } = new() { Spacing = 14 };
-        public Binder Bind { get; private set; } = null!;
-        public void Rebuild() { Panel.Children.Clear(); Bind = new Binder(page._host, page.Scene); fill(this); }
-        public void Add(params Control[] c) => Panel.Children.AddRange(c);
-    }
-
     private readonly Settings _s;
     private readonly IHost _host;
     private readonly List<Group> _groups = new();
@@ -61,7 +52,7 @@ internal sealed partial class PosePage : AreaPage
         View.Drawn += _ => { if (View.Error is { } e && _message.Text != e) Dispatcher.UIThread.Post(() => _message.Text = e); };
         _refresh.Tick += (_, _) => { _refresh.Stop(); RefreshControls(); };
 
-        Group New(Action<Group> fill) { var g = new Group(this, fill); _groups.Add(g); g.Rebuild(); return g; }
+        Group New(Action<Group> fill) { var g = new Group(() => new Binder(host, Scene), fill); _groups.Add(g); g.Rebuild(); return g; }
         Section Part(string area, string title, Group g) => new(s, area, title, g.Panel);
         _joint = New(FillJoint); _hands = New(FillHands); _photoGroup = New(FillPhoto); _figures = New(FillFigures); _figure = New(FillFigure); _prop = New(FillProp); _cloth = New(FillClothes); _hair = New(FillHair); _set = New(FillSet); _back = New(FillBackground);
         _side = new TabPanel("Werkzeuge", 3, s.PoseTab, t => { s.PoseTab = t; ShowTab(); },
@@ -86,6 +77,7 @@ internal sealed partial class PosePage : AreaPage
         _guides.Source = GuideData;
         _frame.Children.AddRange([View, _photo, _guides]);
         Main = new Panel { Background = Brush.Parse("#22262F"), ClipToBounds = true, Children = { _frame, _message, Floating[0], Floating[1] } };
+        View.SizeChanged += (_, _) => { if (Active && View.Bounds.Height > 0) _aspect = View.Aspect; };
         ShowFormat(); ShowTab(); ShowChips();
         Ready = BuildAsync();
     }
@@ -105,6 +97,11 @@ internal sealed partial class PosePage : AreaPage
     public Task Ready { get; }
     /// <summary>Seit dem letzten Speichern hat sich etwas geändert.</summary>
     public bool Dirty { get; set; }
+    /// <summary>Breite durch Höhe des Bildausschnitts, auch wenn gerade ein anderer Bereich zu sehen ist.</summary>
+    public double SceneAspect => _frame.Aspect > 0 ? _frame.Aspect : _aspect;
+    /// <summary>Dieser Bereich ist zu sehen. Die Ansicht selbst bleibt immer aktiv, weil sie auch die Bilder zum Generieren zeichnet.</summary>
+    public bool Active { get; set { field = value; foreach (var f in Floating) f.IsVisible = value; _message.IsVisible = value; } } = true;
+    private double _aspect = 0.75;
     public string SetName => SetSettings.Types.First(t => t.Type == _s.Set.Type).Name;
 
     public override void Arrange(bool portrait, double width) => _side.Arrange(width);
@@ -124,7 +121,7 @@ internal sealed partial class PosePage : AreaPage
         {
             var saved = _s.Figures is { Count: > 0 } f ? f.Select(PoseData.Clone).ToList() : [Default()];
             var built = await Task.Run(() => saved.Select(d => (Scene.Build(d), d.ReferenceImage)).ToList());
-            if (_s.DataFolder is { } dir) Images.Prune(dir, saved.Select(d => d.ReferenceImage).Append(_s.BackgroundImage));
+            if (_s.DataFolder is { } dir) Images.Prune(dir, saved.Select(d => d.ReferenceImage).Concat([_s.BackgroundImage, _s.SourceImage, _s.Swarm?.InitFile, _s.Swarm?.ControlFile]));
             await LoadBackgroundAsync();
             if (_s.Figures == null) { built[0].Item1.GroundToFloor(); }
             _message.Text = "";
@@ -217,7 +214,7 @@ internal sealed partial class PosePage : AreaPage
         {
             if (await TargetAsync() is not { } folder) return;
             _host.Say("Wird gespeichert …", 60);
-            var file = Scene.ToFile(); var (images, info) = await View.RenderAsync(r => Exporter.RenderTemplate(r, Scene, View.Aspect));
+            var file = Scene.ToFile(); var (images, info) = await View.RenderAsync(r => Exporter.RenderTemplate(r, Scene, SceneAspect));
             string dir = await SavedScenes.SaveAsync(folder, _s.SceneName, images, info, file);
             _host.Say($"Gespeichert: {dir}", 6);
         }

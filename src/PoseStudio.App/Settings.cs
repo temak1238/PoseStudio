@@ -54,6 +54,16 @@ public sealed class Settings
     /// <summary>Körper aus RTMW3D statt MediaPipe, wenn eingerichtet.</summary>
     public bool PhotoExact { get; set; } = true;
 
+    // ---- Generieren
+    public PoseStudio.Swarm.SwarmSettings? Swarm { get; set; }
+    public GenSource Source { get; set; }
+    /// <summary>Eigenes Bild als Quelle (Kopie im Datenordner).</summary>
+    public string? SourceImage { get; set; }
+    /// <summary>Bildformat ohne Szene (Schlüssel aus AspectFormat).</summary>
+    public string GenFormat { get; set; } = "3x4";
+    /// <summary>Fertige Bilder zusätzlich in den gewählten Ordner legen (Unterordner „Ergebnisse“).</summary>
+    public bool CopyResults { get; set; }
+
     // ---- Dateien
     /// <summary>Merkzeichen des gewählten Ordners für Bilder und Vorlagen; null = Standard.</summary>
     public string? Folder { get; set; }
@@ -87,7 +97,7 @@ public sealed class Settings
             try { File.Copy(file, file + ".defekt", true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
         }
         s._file = file; s.DataFolder = folder;
-        s.Set ??= new(); s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt"; s.Background ??= "#EEEEEE"; if (string.IsNullOrWhiteSpace(s.SceneName)) s.SceneName = "Pose"; s.Format ??= ""; s.Export ??= new(); s.Export.Clamp();
+        s.Set ??= new(); s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt"; s.Background ??= "#EEEEEE"; if (string.IsNullOrWhiteSpace(s.SceneName)) s.SceneName = "Pose"; s.Format ??= ""; s.Export ??= new(); s.GenFormat ??= "3x4"; if (!Enum.IsDefined(s.Source)) s.Source = GenSource.Scene; s.Export.Clamp();
         s.Set.Clamp(); s.Light.Clamp(); s.Scale = Math.Clamp(s.Scale, MinScale, MaxScale);
         if (!Enum.IsDefined(s.Area)) s.Area = Area.Pose;
         return s;
@@ -138,4 +148,5 @@ public sealed class ExportSettings
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(Settings))]
+[JsonSerializable(typeof(PoseStudio.Swarm.SwarmSettings))]
 internal sealed partial class SettingsJson : JsonSerializerContext;

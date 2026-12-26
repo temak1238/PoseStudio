@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" android:installLocation="auto">
   <uses-feature android:glEsVersion="0x00030000" android:required="true" />
-  <application android:icon="@mipmap/appicon" android:largeHeap="true" />
+  <!-- usesCleartextTraffic: SwarmUI läuft im Heimnetz über http:// -->
+  <application android:icon="@mipmap/appicon" android:largeHeap="true" android:usesCleartextTraffic="true">
+    <!-- Bilder zum Teilen und Öffnen an andere Apps geben -->
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="de.posestudio.neu.dateien" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/dateien" />
+    </provider>
+  </application>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Generierung im Hintergrund weiterlaufen lassen (Vordergrund-Dienst mit Benachrichtigung, CPU und WLAN wach halten) -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- Nur für Android 9 und älter: Bild in die Galerie speichern -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 </manifest>

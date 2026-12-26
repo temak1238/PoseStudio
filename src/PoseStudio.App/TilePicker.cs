@@ -8,7 +8,7 @@ using Avalonia.Media.Imaging;
 namespace PoseStudio.App;
 
 /// <summary>Eintrag der Kachel-Auswahl; das Bild wird erst geholt, wenn die Auswahl offen ist.</summary>
-internal sealed record Tile(string Name, string Category, object Value, Func<CancellationToken, Task<byte[]?>> Image) { public Func<Task>? Delete { get; init; } }
+internal sealed record Tile(string Name, string Category, object Value, Func<CancellationToken, Task<byte[]?>> Image) { public Func<Task>? Delete { get; init; } public string? Hint { get; init; } }
 
 /// <summary>Auswahl aus Kacheln mit Suche und Kategorie (Posen-Vorlagen, Frisuren). Schließt den Dialog mit dem gewählten Wert.</summary>
 internal sealed class TilePicker : DockPanel
@@ -21,11 +21,14 @@ internal sealed class TilePicker : DockPanel
     private readonly ComboBox _category = new();
     private readonly TextBlock _none = Kit.Text("Nichts gefunden.", "dim");
     private readonly CancellationTokenSource _stop = new();
+    /// <summary>Mehrfachauswahl: gewählte Werte; Antippen schaltet um, statt zu schließen.</summary>
+    private readonly ICollection<object>? _many;
 
-    public TilePicker(IHost host, IEnumerable<Tile> tiles, double width, double height, object? selected = null)
+    public TilePicker(IHost host, IEnumerable<Tile> tiles, double width, double height, object? selected = null, ICollection<object>? many = null)
     {
         _host = host;
-        foreach (var t in tiles) Add(t, width, height, Equals(t.Value, selected));
+        _many = many;
+        foreach (var t in tiles) Add(t, width, height, many?.Contains(t.Value) ?? Equals(t.Value, selected));
         _category.ItemsSource = new[] { All }.Concat(_items.Select(i => i.Tile.Category).Distinct()).ToArray();
         _category.SelectedIndex = 0;
         AutomationProperties.SetName(_search, "Suchen"); AutomationProperties.SetName(_category, "Kategorie");
@@ -48,9 +51,10 @@ internal sealed class TilePicker : DockPanel
             new Border { CornerRadius = new CornerRadius(8, 8, 0, 0), ClipToBounds = true, Background = Brushes.Gainsboro, Child = img },
             new TextBlock { Text = t.Name, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxLines = 2, Height = 36, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 5, 4, 3) } } };
         var b = new Button { Content = body, Padding = new Thickness(0), Margin = new Thickness(0, 0, 10, 10), HorizontalAlignment = HorizontalAlignment.Left };
-        if (selected) b[!Avalonia.Controls.Primitives.TemplatedControl.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Acc");
-        ToolTip.SetTip(b, t.Name); AutomationProperties.SetName(b, t.Name);
-        b.Click += (_, _) => _host.Close(t.Value);
+        void Mark(bool on) { b.BorderThickness = new Thickness(on ? 3 : 1); b[!Avalonia.Controls.Primitives.TemplatedControl.BorderBrushProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(on ? "Acc" : "Edge"); }
+        Mark(selected);
+        ToolTip.SetTip(b, t.Hint ?? t.Name); AutomationProperties.SetName(b, t.Name);
+        b.Click += (_, _) => { if (_many == null) _host.Close(t.Value); else if (_many.Remove(t.Value)) Mark(false); else { _many.Add(t.Value); Mark(true); } };
         if (t.Delete is { } delete)
         {
             var remove = Kit.Icon("clear", $"„{t.Name}“ löschen");
@@ -71,7 +75,7 @@ internal sealed class TilePicker : DockPanel
     private void Filter()
     {
         string cat = _category.SelectedItem as string ?? All, q = _search.Text?.Trim() ?? "";
-        foreach (var (t, b, _) in _items) b.IsVisible = (cat == All || t.Category == cat) && (q.Length == 0 || t.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase));
+        foreach (var (t, b, _) in _items) b.IsVisible = (cat == All || t.Category == cat) && (q.Length == 0 || t.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) || t.Hint?.Contains(q, StringComparison.CurrentCultureIgnoreCase) == true);
         _none.IsVisible = Shown == 0;
     }
 

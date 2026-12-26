@@ -35,24 +35,39 @@ internal static class Kit
     /// <summary>Beschriftung über einem Bedienelement.</summary>
     public static StackPanel Labeled(string text, Control c) { AutomationProperties.SetName(c, text); return new StackPanel { Spacing = 6, Children = { Text(text), c } }; }
 
-    public static ToggleSwitch Switch(string text, bool on, Action<bool> changed)
-    {
-        var s = new ToggleSwitch { OnContent = text, OffContent = text, IsChecked = on };
-        AutomationProperties.SetName(s, text);
-        s.IsCheckedChanged += (_, _) => changed(s.IsChecked == true);
-        return s;
-    }
+    public static SwitchRow Switch(string text, bool on, Action<bool> changed) { var s = new SwitchRow(text, on); s.Changed += changed; return s; }
 
     /// <summary>Raster mit gleich breiten Spalten und Abstand.</summary>
     public static UniformGrid Tiles(int columns, params Control[] items)
     {
         var g = new UniformGrid { Columns = columns, RowSpacing = 6, ColumnSpacing = 6, UseLayoutRounding = false };
+        // Wenig Rand, damit auch längere Beschriftungen in schmale Kacheln passen
+        foreach (var b in items.OfType<Button>()) if (b is not RadioButton && !b.Classes.Contains("menu")) b.Padding = new Thickness(6, 0);
         g.Children.AddRange(items);
         return g;
     }
 
     /// <summary>Verkleinert oder vergrößert seinen Inhalt; null = unverändert (bleibt pixelgenau).</summary>
     public static ScaleTransform? Zoom(double scale) => Math.Abs(scale - 1) < 0.001 ? null : new(scale, scale);
+}
+
+/// <summary>Schalter mit Beschriftung daneben, die bei Platzmangel umbricht; auch der Text schaltet um.</summary>
+internal sealed class SwitchRow : UserControl
+{
+    private readonly ToggleSwitch _switch;
+    public event Action<bool>? Changed;
+
+    public SwitchRow(string text, bool on)
+    {
+        _switch = new ToggleSwitch { IsChecked = on, OnContent = null, OffContent = null, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center }; AutomationProperties.SetName(_switch, text);
+        _switch.IsCheckedChanged += (_, _) => Changed?.Invoke(_switch.IsChecked == true);
+        var label = new TextBlock { Text = text, FontSize = 14, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
+        label.PointerPressed += (_, _) => _switch.IsChecked = _switch.IsChecked != true;
+        Grid.SetColumn(label, 1);
+        Content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), MinHeight = 40, Children = { _switch, label } };
+    }
+
+    public bool IsChecked { get => _switch.IsChecked == true; set => _switch.IsChecked = value; }
 }
 
 /// <summary>Auswahl aus wenigen Möglichkeiten nebeneinander, genau eine ist aktiv.</summary>
@@ -113,6 +128,7 @@ internal sealed class Section : UserControl
     }
 
     public Button Header { get; }
+    public void Open() { if (!IsOpen) Header.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
     public bool IsOpen { get => _body.IsVisible; private set { _body.IsVisible = value; _arrow.Kind = value ? "down" : "right"; } }
 }
 
@@ -126,28 +142,32 @@ public sealed class NumberSlider : UserControl
     };
     private readonly Slider _slider = new() { TickFrequency = 1, IsSnapToTickEnabled = true };
     private readonly int _min, _max;
+    private readonly double _unit;
     private int _value;
     private bool _sync;
 
     /// <summary>Nur bei Änderungen durch den Benutzer oder über <see cref="Value"/>.</summary>
     public event Action<int>? ValueChanged;
 
-    public NumberSlider(string label, int min, int max, int value, int? sliderMax = null)
+    /// <param name="unit">Wert eines Schritts im Zahlenfeld, z. B. 0,05: Der Regler zählt ganze Schritte, das Feld zeigt den Wert.</param>
+    public NumberSlider(string label, int min, int max, int value, int? sliderMax = null, double unit = 1)
     {
+        _unit = unit;
+        if (unit != 1) { _field.FormatString = "0.##"; _field.Increment = (decimal)unit; }
         _min = min; _max = max; _value = Math.Clamp(value, min, max);
         _label.Text = label;
         AutomationProperties.SetName(_field, label); AutomationProperties.SetName(_slider, label);
         // Die reine Zifferntastatur auf Android hat kein Minus
-        TextInputOptions.SetContentType(_field, min < 0 ? TextInputContentType.Number : TextInputContentType.Digits);
+        TextInputOptions.SetContentType(_field, min < 0 || unit != 1 ? TextInputContentType.Number : TextInputContentType.Digits);
         _slider.Minimum = min; _slider.Maximum = Math.Min(sliderMax ?? max, max);
-        _field.Minimum = min; _field.Maximum = max;
+        _field.Minimum = (decimal)(min * unit); _field.Maximum = (decimal)(max * unit);
         Update();
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(_field, 1);
         head.Children.AddRange([_label, _field]);
         Content = new StackPanel { Children = { head, _slider } };
         _slider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty && !_sync) Set((int)Math.Round(_slider.Value)); };
-        _field.ValueChanged += (_, e) => { if (!_sync && e.NewValue is { } v) Set((int)v); };
+        _field.ValueChanged += (_, e) => { if (!_sync && e.NewValue is { } v) Set((int)Math.Round((double)v / _unit)); };
         // Leeres Feld beim Verlassen wieder füllen
         _field.LostFocus += (_, _) => { if (_field.Value == null) Update(); };
     }
@@ -171,7 +191,7 @@ public sealed class NumberSlider : UserControl
     private void Update()
     {
         _sync = true;
-        try { _slider.Value = Math.Min(_value, _slider.Maximum); _field.Value = _value; }
+        try { _slider.Value = Math.Min(_value, _slider.Maximum); _field.Value = (decimal)Math.Round(_value * _unit, 4); }
         finally { _sync = false; }
     }
 }
@@ -190,6 +210,7 @@ public sealed class StrokeIcon : Control
         ["down"] = "M5 9L12 16L19 9",
         ["up"] = "M5 15L12 8L19 15",
         ["right"] = "M9 5L16 12L9 19",
+        ["gear"] = "M4 7H13M17 7H20M4 17H7M11 17H20M13 7A2 2 0 1 0 17 7A2 2 0 1 0 13 7M7 17A2 2 0 1 0 11 17A2 2 0 1 0 7 17",
         ["save"] = "M5 4H16L20 8V20H4V5A1 1 0 0 1 5 4ZM8 4V9H15V4M8 20V14H16V20",
         ["plus"] = "M12 5V19M5 12H19",
         ["clear"] = "M6 6L18 18M18 6L6 18",

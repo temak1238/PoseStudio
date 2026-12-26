@@ -15,6 +15,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        DeviceLink.Attach(this);
         PoseStudio.App.App.DarkChanged += ShowBars;
         ShowBars(PoseStudio.App.App.IsDark);
     }

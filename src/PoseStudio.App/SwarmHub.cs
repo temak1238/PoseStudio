@@ -1,0 +1,150 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using PoseStudio.Swarm;
+
+namespace PoseStudio.App;
+
+/// <summary>Verbindet Einstellungen, Szene, SwarmUI-Verbindung, Warteschlange und Ergebnisse. Die Bereiche „Generieren“ und „Ergebnisse“ zeigen nur, was hier passiert.</summary>
+internal sealed class SwarmHub
+{
+    private readonly Settings _s;
+    private readonly PosePage _pose;
+    private readonly Dictionary<string, byte[]> _web = new();
+    private readonly SemaphoreSlim _load = new(4);
+
+    public SwarmHub(Settings s, IHost host, PosePage pose)
+    {
+        _s = s; Host = host; _pose = pose;
+        s.Swarm ??= FromOldProgram(OldSettings) ?? new SwarmSettings(); s.Swarm.MigrateTriggers();
+        string data = s.DataFolder ?? Path.Combine(Path.GetTempPath(), "PoseStudio-Neu", Guid.NewGuid().ToString("N"));
+        Link = new SwarmLink(() => S); Results = new ResultList(Path.Combine(data, "Ergebnisse")); _cache = Path.Combine(data, "Vorschau", "Ergebnisse");
+        QueueFile = s.DataFolder is { } d ? Path.Combine(d, "warteschlange.json") : null;
+        Queue = new GenQueue(Results, Link.EnsureAsync, QueueFile);
+        Results.Finished += r => host.Run(() => CopyAsync(r));
+    }
+
+    private readonly string _cache;
+    public string? QueueFile { get; }
+    public IHost Host { get; }
+    public Settings All => _s;
+    public SwarmSettings S => _s.Swarm!;
+    public Scene Scene => _pose.Scene;
+    public SwarmLink Link { get; }
+    public ResultList Results { get; }
+    public GenQueue Queue { get; }
+
+    /// <summary>Einstellungen von außen ersetzt (Profil, Historie): alle Felder neu zeigen.</summary>
+    public event Action? Replaced;
+    public void Replace(Action change) { change(); _pose.Dirty = true; Replaced?.Invoke(); }
+    public void Touch() => _pose.Dirty = true;
+
+    // ================================================================= Übernahme aus den heutigen Programmen
+
+    /// <summary>Einstellungen des heutigen Windows-Programms; für Tests änderbar.</summary>
+    internal static string? OldSettings { get; set; } = OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PoseStudio", "settings.json") : null;
+
+    /// <summary>SwarmUI-Teil aus settings.json (PC) oder der Sicherung der Swarm-App (Tablet) lesen; die Datei bleibt unverändert.</summary>
+    public static SwarmSettings? FromOldProgram(string? file)
+    {
+        try { return file != null && File.Exists(file) ? Parse(File.ReadAllText(file)) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    public static SwarmSettings? Parse(string json) => JsonNode.Parse(json) is JsonObject o && o["Swarm"] is JsonObject swarm ? swarm.Deserialize(SettingsJson.Default.SwarmSettings) : null;
+
+    // ================================================================= Generieren
+
+    /// <summary>Seitenverhältnis des nächsten Bildes.</summary>
+    public double Aspect()
+    {
+        if (_s.Source == GenSource.Scene) return _pose.SceneAspect;
+        if (_s.Source == GenSource.Image && _s.SourceImage is { } f && File.Exists(f))
+        {
+            if (_aspectOf != f) try { var (w, h) = Images.SizeOf(File.ReadAllBytes(f)); (_aspectOf, _aspect) = (f, (double)w / h); } catch (InvalidDataException) { return 1; }
+            return _aspect;
+        }
+        return AspectFormat.All.FirstOrDefault(x => x.Key == _s.GenFormat)?.Aspect(3, 4) ?? 0.75;
+    }
+
+    private string? _aspectOf; private double _aspect;
+
+    public (int W, int H) Size() => S.SizeFor(Aspect());
+
+    private SwarmSettings Copy()
+    {
+        S.CharacterEdited(); if (S.TakeSegmentsFromPrompt(true)) Replaced?.Invoke();   // eingefügte <segment:…> werden zu Refinern
+        var c = S.CloneProfile(); c.LoraTagChoices = S.LoraTagChoices; return c;
+    }
+
+    public async Task GenerateAsync()
+    {
+        if (Queue.Paused && Queue.Waiting > 0) { Queue.Resume(); return; }
+        if (string.IsNullOrWhiteSpace(S.Model)) throw new InvalidOperationException("Bitte zuerst unter „Modell“ ein Modell wählen.");
+        await Link.EnsureAsync();
+        var s = Copy(); var source = _s.Source; var (w, h) = Size(); GenRequest.SceneImages? scene = null; byte[]? image = null;
+        if (source == GenSource.Scene) { await _pose.Ready; scene = await _pose.View.RenderAsync(r => GenRequest.Render(r, Scene, s, w, h)); }
+        else if (source == GenSource.Image && _s.SourceImage is { } f && File.Exists(f)) image = await File.ReadAllBytesAsync(f);
+        bool unused = GenRequest.PoseUnused(s, source); string family = Link.FamilyOf(s.Model);
+        var (p, what) = await Task.Run(() => GenRequest.Build(s, source, w, h, scene, image, family));
+        Queue.Add(p, Math.Clamp(s.Count, 1, 16), what);
+        if (unused) Host.Say("Init-Bild und ControlNet sind aus: Die Pose geht nicht in dieses Bild ein.", 7);
+    }
+
+    /// <summary>Am Tablet muss der Speicherordner einmal gewählt sein.</summary>
+    public bool NeedsFolder => _pose.Folders.NeedsChoice;
+    public Task ChooseFolderAsync() => _pose.Folders.ChooseAsync();
+
+    /// <summary>Dasselbe Bild noch einmal, verfeinert und hochskaliert.</summary>
+    public async Task RefineAsync(ResultItem r)
+    {
+        var sent = r.Sent ?? throw new InvalidOperationException("Zu diesem Bild sind keine Einstellungen gespeichert.");
+        await Link.EnsureAsync();
+        var turbo = TurboModels.Lookup(Link.Models); string? own = null;
+        // Bearbeitete Bilder: das fertige Bild nachbessern, nicht nur den Ausschnitt der Maske
+        if (Inpaint.IsInpaint(sent) && r.File is { } f) own = "data:image/png;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(f));
+        var p = S.BuildRefine(sent, r.Seed, id => Link.Model(id)?.Family, turbo, own);
+        Queue.Add(p, 1, $"Nachgebessert (Seed {r.Seed}, ×{GenRequest.F(S.RefinerUpscale)}, Refiner {GenRequest.F(S.RefinerControl * 100)} %" + (S.RefinerModel != "" ? ", Modell " + Path.GetFileName(S.RefinerModel) : "") + (S.RefineTurbo(sent, turbo) ? S.RefineTurboNote(p) : "") + ")");
+    }
+
+    // ================================================================= Ergebnisse
+
+    public async Task ToggleStarAsync(ResultItem r)
+    {
+        if (r.ServerPath == null) throw new InvalidOperationException("Zu diesem Bild ist der Ort in SwarmUI nicht bekannt.");
+        ResultList.SetStar(r, await (await Link.EnsureAsync()).ToggleStarAsync(r.ServerPath));
+    }
+
+    /// <summary>In SwarmUI gesetzte oder entfernte Sterne übernehmen.</summary>
+    public async Task SyncStarsAsync()
+    {
+        if (Link.Client is not { } c || Link.Status != SwarmLink.State.Ready) return;
+        try { var set = await c.ListStarredAsync(); foreach (var r in Results.Done.Where(r => r.ServerPath != null).ToList()) ResultList.SetStar(r, set.Contains(c.RelativePath(r.ServerPath!))); }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException or OperationCanceledException or JsonException) { }   // Sterne sind nur Zusatz
+    }
+
+    private async Task CopyAsync(ResultItem r)
+    {
+        if (!_s.CopyResults || r.File == null || _pose.Folders.NeedsChoice) return;
+        try { if (await _pose.Folders.OpenAsync() is { } root) await Folders.WriteAsync(await Folders.SubfolderAsync(root, "Ergebnisse"), Path.GetFileName(r.File), await File.ReadAllBytesAsync(r.File)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Host.Say("Die Kopie im gewählten Ordner hat nicht geklappt: " + e.Message, 7); }
+    }
+
+    public Task<byte[]?> ThumbAsync(ResultItem r) => Results.ThumbAsync(r, _cache);
+
+    /// <summary>Bild vom Server für eine Kachel, verkleinert und für diese Sitzung gemerkt.</summary>
+    public async Task<byte[]?> WebAsync(string? url)
+    {
+        if (url == null || Link.Client is not { } c) return null;
+        if (_web.TryGetValue(url, out var known)) return known;
+        await _load.WaitAsync();
+        try
+        {
+            var data = await c.DownloadAsync(url);
+            return _web[url] = await Task.Run(() => { var p = Images.Decode(data, 340, false); return Images.Encode(p.Data, p.Width, p.Height, false, 86); });
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidDataException or OperationCanceledException or FormatException) { return null; }
+        finally { _load.Release(); }
+    }
+
+    public string Import(byte[] file) { Images.SizeOf(file); return Images.Import(_s.DataFolder ?? Path.Combine(Path.GetTempPath(), "PoseStudio-Neu"), file); }
+}

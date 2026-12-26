@@ -1,0 +1,108 @@
+using System.Text.Json.Nodes;
+using PoseStudio.Swarm;
+
+namespace PoseStudio.App;
+
+/// <summary>Ein Bild (oder Video) der Ergebnisliste; vor der Fertigstellung ein Platzhalter der Warteschlange.</summary>
+public sealed class ResultItem
+{
+    public string Caption { get; set; } = "";
+    public string? File { get; set; }
+    public string? ServerPath { get; set; }
+    public long Seed { get; set; } = -1;
+    public bool Starred { get; set; }
+    public bool Done { get; set; }
+    /// <summary>Vorschau, während das Bild entsteht.</summary>
+    public byte[]? Preview { get; set; }
+    public double Progress { get; set; }
+    private JsonObject? _sent;
+
+    public bool IsVideo => ResultStore.IsVideo(File);
+    /// <summary>Gesendete Einstellungen; bei Bedarf aus der Begleitdatei gelesen (mit eingebetteten Bildern oft mehrere MB).</summary>
+    public JsonObject? Sent { get => _sent ?? (File is { } f ? ResultStore.ReadSent(f) : null); set => _sent = value; }
+
+    /// <summary>Etwas an dieser Kachel hat sich geändert.</summary>
+    public event Action? Changed;
+    public void Raise() => Changed?.Invoke();
+    /// <summary>Gesendete Einstellungen aus dem Speicher nehmen, sobald sie in der Begleitdatei stehen.</summary>
+    internal void Release() { _sent = null; Preview = null; }
+}
+
+/// <summary>Ergebnisliste, neueste zuerst. Ablage wie in den heutigen Apps: je Bild eine Begleitdatei, die Reihenfolge in results.json.</summary>
+public sealed class ResultList
+{
+    private readonly List<ResultItem> _items = new();
+
+    /// <param name="folder">Ordner der Bilder.</param>
+    public ResultList(string folder)
+    {
+        Folder = folder; Directory.CreateDirectory(folder);
+        foreach (var r in ResultStore.LoadLight(folder)) _items.Add(new ResultItem { File = r.Path, Caption = r.Caption, Seed = r.Seed, ServerPath = r.ServerPath, Starred = r.Starred, Done = true });
+    }
+
+    public string Folder { get; }
+    public IReadOnlyList<ResultItem> Items => _items;
+    public IEnumerable<ResultItem> Done => _items.Where(i => i.Done);
+    /// <summary>Einträge kamen dazu oder fielen weg.</summary>
+    public event Action? Changed;
+    /// <summary>Ein Bild ist fertig und gespeichert.</summary>
+    public event Action<ResultItem>? Finished;
+
+    public List<ResultItem> AddPlaceholders(int count, string caption, int at = 0)
+    {
+        var list = Enumerable.Range(0, count).Select(_ => new ResultItem { Caption = caption }).ToList();
+        _items.InsertRange(Math.Min(at, _items.Count), list); Changed?.Invoke(); return list;
+    }
+
+    public ResultItem AddAfter(ResultItem? last) { var i = new ResultItem(); _items.Insert(last == null ? 0 : _items.IndexOf(last) + 1, i); Changed?.Invoke(); return i; }
+
+    public void Remove(IEnumerable<ResultItem> items) { bool any = false; foreach (var i in items.ToList()) any |= _items.Remove(i); if (any) { SaveOrder(); Changed?.Invoke(); } }
+
+    public void SaveOrder() => ResultStore.SaveIndex(Folder, Done.Where(i => i.File != null).Select(i => i.File!));
+
+    /// <summary>Fertiges Bild in einen Platzhalter übernehmen und mit allen Angaben speichern.</summary>
+    public async Task FillAsync(ResultItem item, byte[] data, string serverPath, long seed, JsonObject sent, string caption, int index)
+    {
+        string file = Path.Combine(Folder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{index}{ResultStore.ExtensionOf(serverPath)}");
+        for (int n = 1; System.IO.File.Exists(file); n++) file = Path.Combine(Folder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{index}-{n}{ResultStore.ExtensionOf(serverPath)}");
+        await Task.Run(() => { System.IO.File.WriteAllBytes(file, data); ResultStore.Save(file, caption, seed, sent, serverPath); });
+        item.File = file; item.ServerPath = serverPath; item.Seed = seed; item.Caption = caption; item.Done = true;
+        item.Release(); SaveOrder(); item.Raise(); Finished?.Invoke(item);
+    }
+
+    /// <summary>Stern merken (gesetzt wird er in SwarmUI).</summary>
+    public static void SetStar(ResultItem i, bool on) { if (i.File is { } f && i.Starred != on) { ResultStore.Save(f, i.Caption, i.Seed, i.Sent, i.ServerPath, on); i.Starred = on; i.Raise(); } }
+
+    /// <summary>Aus der Liste nehmen und die lokale Kopie löschen; die Bilder auf dem SwarmUI-Server bleiben.</summary>
+    public void Delete(IEnumerable<ResultItem> items) { var list = items.Where(i => i.Done).ToList(); Remove(list); foreach (var i in list) if (i.File != null) DeleteFile(i.File); }
+
+    private static void DeleteFile(string file)
+    {
+        foreach (var f in new[] { file, file + ".json", ResultStore.PosterOf(file) })
+            try { System.IO.File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Was beim Aufräumen wegfiele: Einträge der Liste und Dateien, die nicht mehr in der Liste stehen.</summary>
+    public (List<ResultItem> Items, List<string> Files) ToPrune(int keepDays, bool keepStarred, DateTime now)
+    {
+        var gone = Done.Where(i => !ResultPrune.Keep(ResultPrune.DateOf(i.File, i.ServerPath), i.Starred, keepDays, keepStarred, now)).ToList();
+        return (gone, ResultPrune.FilesToPrune(Folder, keepDays, keepStarred, now, Done.Select(i => i.File!)));
+    }
+
+    public void Prune(int keepDays, bool keepStarred, DateTime now) { var (items, files) = ToPrune(keepDays, keepStarred, now); Delete(items); foreach (var f in files) DeleteFile(f); }
+
+    /// <summary>Kleines Bild für die Kachel, einmal erzeugt und daneben abgelegt.</summary>
+    public async Task<byte[]?> ThumbAsync(ResultItem i, string cache)
+    {
+        if (i.File is not { } file) return i.Preview;
+        string from = i.IsVideo ? ResultStore.PosterOf(file) : file, small = Path.Combine(cache, Path.GetFileName(file) + ".jpg");
+        return await Task.Run(() =>
+        {
+            if (System.IO.File.Exists(small)) return System.IO.File.ReadAllBytes(small);
+            if (!System.IO.File.Exists(from)) return null;
+            var p = Images.Decode(System.IO.File.ReadAllBytes(from), 420, false); var jpg = Images.Encode(p.Data, p.Width, p.Height, false, 86);
+            try { Directory.CreateDirectory(cache); System.IO.File.WriteAllBytes(small, jpg); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return jpg;
+        });
+    }
+}

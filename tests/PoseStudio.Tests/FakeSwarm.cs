@@ -1,0 +1,88 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using PoseStudio.App;
+
+namespace PoseStudio.Tests;
+
+/// <summary>Kleiner SwarmUI-Ersatz: Listen, Generierung über WebSocket, Historie, Sterne. Kann die Verbindung mitten in einem Auftrag kappen.</summary>
+public sealed class FakeSwarm : IDisposable
+{
+    private readonly HttpListener _http = new();
+    private readonly List<JsonObject> _history = new();
+    private readonly HashSet<string> _stars = new();
+    public static byte[] Png { get; } = Images.Encode(Enumerable.Repeat(new byte[] { 90, 140, 200, 255 }, 48 * 64).SelectMany(x => x).ToArray(), 48, 64, true);
+
+    public FakeSwarm()
+    {
+        var probe = new TcpListener(IPAddress.Loopback, 0); probe.Start(); int port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
+        Url = $"http://localhost:{port}"; _http.Prefixes.Add(Url + "/"); _http.Start(); _ = Task.Run(LoopAsync);
+    }
+
+    public string Url { get; }
+    /// <summary>Empfangene Aufträge.</summary>
+    public List<JsonObject> Jobs { get; } = new();
+    /// <summary>So viele Bilder liefern, dann die Verbindung kappen (gerechnet wird trotzdem alles); -1 = nie.</summary>
+    public int DropAfter { get; set; } = -1;
+    /// <summary>Beim Abbruch gehen so viele Bilder ganz verloren.</summary>
+    public int Lose { get; set; }
+    /// <summary>Der nächste Auftrag bleibt stehen, bis abgebrochen wird.</summary>
+    public bool Hang { get; set; }
+    public void Dispose() => _http.Close();
+
+    private async Task LoopAsync() { while (true) { HttpListenerContext c; try { c = await _http.GetContextAsync(); } catch (Exception) { return; } _ = Task.Run(async () => { try { await HandleAsync(c); } catch (Exception) { try { c.Response.Abort(); } catch (Exception) { } } }); } }
+
+    private static JsonObject Model(string name, string family, string? trigger = null) => new() { ["name"] = name, ["title"] = Path.GetFileNameWithoutExtension(name), ["preview_image"] = "/bild.png", ["trigger_phrase"] = trigger, ["architecture"] = family, ["compat_class"] = family };
+
+    private async Task HandleAsync(HttpListenerContext c)
+    {
+        string path = c.Request.Url!.AbsolutePath;
+        if (c.Request.IsWebSocketRequest) { await GenerateAsync((await c.AcceptWebSocketAsync(null)).WebSocket); return; }
+        if (!path.StartsWith("/API/")) { c.Response.ContentType = "image/png"; await c.Response.OutputStream.WriteAsync(Png); c.Response.Close(); return; }
+        using var r = new StreamReader(c.Request.InputStream); var q = JsonNode.Parse(await r.ReadToEndAsync())!.AsObject();
+        const string sdxl = "stable-diffusion-xl-v1";
+        JsonObject answer = path[5..] switch
+        {
+            "GetNewSession" => new() { ["session_id"] = "s1", ["user_id"] = "local", ["version"] = "Test 1" },
+            "ListModels" => new() { ["files"] = q["subtype"]!.ToString() switch
+            {
+                "Stable-Diffusion" => new JsonArray(Model("Illustrious/wai.safetensors", sdxl), Model("Anima/base.safetensors", "anima")),
+                "LoRA" => new JsonArray(Model("Stil/tusche.safetensors", sdxl, "ink style, monochrome"), Model("Figur/ritter.safetensors", sdxl)),
+                "ControlNet" => new JsonArray(Model("anima_3dpose.safetensors", "anima"), Model("noob-depth.safetensors", sdxl)), _ => new JsonArray(),
+            } },
+            "ListT2IParams" => new() { ["list"] = new JsonArray(P("sampler", "euler", "dpmpp_2m"), P("scheduler", "normal", "karras"), P("refinerupscalemethod", "pixel-lanczos"), P("refinermethod", "PostApply"), P("vae", "None"), P("yolomodelinternal", "face_yolov8m.pt")) },
+            "ListImages" => new() { ["files"] = new JsonArray((q["path"]?.ToString() == "Starred" ? _history.Where(h => _stars.Contains(h["src"]!.ToString())) : Enumerable.Reverse(_history)).Select(h => (JsonNode?)h.DeepClone()).ToArray()) },
+            "ToggleImageStarred" => new() { ["new_state"] = _stars.Remove(q["path"]!.ToString()) ? false : _stars.Add(q["path"]!.ToString()) },
+            "GetCurrentStatus" => new() { ["status"] = new JsonObject { ["waiting_gens"] = 0, ["live_gens"] = 0 } },
+            _ => new(),
+        };
+        if (path.EndsWith("InterruptAll")) Hang = false;
+        c.Response.ContentType = "application/json"; await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer.ToJsonString())); c.Response.Close();
+    }
+
+    private static JsonObject P(string id, params string[] values) => new() { ["id"] = id, ["values"] = new JsonArray(values.Select(v => (JsonNode?)v).ToArray()) };
+
+    private async Task GenerateAsync(WebSocket ws)
+    {
+        var buffer = new byte[1 << 20]; using var m = new MemoryStream(); WebSocketReceiveResult r;
+        do { r = await ws.ReceiveAsync(buffer, default); m.Write(buffer, 0, r.Count); } while (!r.EndOfMessage);
+        var p = JsonNode.Parse(m.ToArray())!.AsObject(); lock (Jobs) Jobs.Add(p);
+        Task Send(JsonObject o) => ws.SendAsync(Encoding.UTF8.GetBytes(o.ToJsonString()), WebSocketMessageType.Text, true, default);
+        while (Hang) await Task.Delay(20);
+        int n = int.Parse(p["images"]!.ToString()), drop = DropAfter; long seed = long.Parse(p["seed"]!.ToString()); bool cut = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (i == drop && !cut) { cut = true; DropAfter = -1; ws.Abort(); }
+            if (cut && Lose > 0) { Lose--; continue; }
+            string src = $"raw/2026-12-26/bild-{seed + i}-{Jobs.Count}.png"; var used = new JsonObject { ["prompt"] = p["prompt"]!.ToString(), ["seed"] = seed + i, ["width"] = p["width"]!.ToString(), ["height"] = p["height"]!.ToString(), ["model"] = p["model"]?.ToString(), ["steps"] = 20 };
+            if (p.ContainsKey("refinercontrolpercentage")) used["refinercontrolpercentage"] = 0.1;
+            string meta = new JsonObject { ["sui_image_params"] = used }.ToJsonString(); lock (_history) _history.Add(new JsonObject { ["src"] = src, ["metadata"] = meta });
+            if (cut) continue;
+            await Send(new JsonObject { ["gen_progress"] = new JsonObject { ["overall_percent"] = (i + 0.5) / n, ["current_percent"] = 0.5, ["preview"] = "data:image/png;base64," + Convert.ToBase64String(Png) } });
+            await Send(new JsonObject { ["image"] = new JsonObject { ["image"] = "View/local/" + src, ["metadata"] = meta } });
+        }
+        if (!cut) await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", default);
+    }
+}

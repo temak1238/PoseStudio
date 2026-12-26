@@ -46,3 +46,28 @@ internal static class SelfTest
         return log.ToString() + (page.View.Error is { } x ? "FEHLER " + x : "OK\n");
     }
 }
+
+/// <summary>Testmodus --swarm-test am PC gegen ein echtes SwarmUI: verbinden, Vorschaubilder laden, ein kleines Bild aus der Szene erzeugen. Eigener Prompt, keine Einstellungen des Benutzers außer Adresse und Modell.</summary>
+internal static class SwarmSelfTest
+{
+    public static async Task<string> RunAsync(MainView view, string dir)
+    {
+        var log = new StringBuilder(); var sw = Stopwatch.StartNew(); void Note(string t) { log.AppendLine($"{sw.ElapsedMilliseconds,6} ms  {t}"); sw.Restart(); }
+        var hub = view.Hub; var old = SwarmHub.FromOldProgram(SwarmHub.OldSettings) ?? new Swarm.SwarmSettings(); await view.Pose.Ready;
+        hub.All.Swarm = new Swarm.SwarmSettings { Url = old.Url, Model = old.Model, Vae = old.Vae, SideLength = 640, Count = 1, Creativity = 0.6, Prompt = "1girl, solo, brown hair, white t-shirt, blue skirt, walking, forest, daylight", Negative = "nsfw, text, watermark" };
+        view.GoTo(Area.Generate);
+        if (!await hub.Link.ConnectAsync()) return log + "FEHLER " + hub.Link.Text;
+        Note($"Verbunden: {hub.Link.Models.Count} Modelle, {hub.Link.Loras.Count} LoRAs, {hub.Link.ControlNets.Count} ControlNets, {hub.Link.Vaes.Count} VAEs, {hub.Link.Yolos.Count} YOLO-Modelle");
+        if (hub.S.Model == "" && (hub.Link.Models.FirstOrDefault(m => m.Name.Contains("JANKU", StringComparison.OrdinalIgnoreCase)) ?? hub.Link.Models.FirstOrDefault()) is { } pick) { hub.Link.UseModel(pick); Note("Modell: " + pick.Name); }
+        int got = 0; foreach (var m in hub.Link.Models.Take(12)) if (await hub.WebAsync(m.PreviewUrl) != null) got++; Note($"{got} von 12 Vorschaubildern geladen");
+        hub.Scene.Camera.Yaw = 20; hub.Scene.FitAll(0.75); hub.All.Set = new SetSettings { Type = SetType.Forest }; hub.Scene.Raise();
+        await hub.GenerateAsync(); Note("Auftrag eingereiht: " + hub.Results.Items[0].Caption);
+        for (int i = 0; i < 450 && (hub.Queue.Running || hub.Queue.Waiting > 0) && !hub.Queue.Paused; i++) await Task.Delay(200);
+        Note(hub.Queue.Status);
+        if (hub.Results.Done.FirstOrDefault() is not { } r) return log + "FEHLER kein Bild";
+        var data = await File.ReadAllBytesAsync(r.File!); var (w, h) = Images.SizeOf(data); var p = Images.Decode(data, 900, false); await File.WriteAllBytesAsync(Path.Combine(dir, "bild.jpg"), Images.Encode(p.Data, p.Width, p.Height, false, 90));
+        var sent = r.Sent!; if (sent["initimage"]?.ToString() is { } init) await File.WriteAllBytesAsync(Path.Combine(dir, "init.jpg"), Convert.FromBase64String(init[(init.IndexOf(',') + 1)..]));
+        Note($"Bild {w} × {h}, Seed {r.Seed}, Ort {r.ServerPath != null}");
+        await Task.Delay(600); return log + "OK\n";
+    }
+}
