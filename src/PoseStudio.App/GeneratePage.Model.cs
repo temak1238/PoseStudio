@@ -115,16 +115,18 @@ internal sealed partial class GeneratePage
 
     private static readonly int[] Sides = [512, 640, 768, 832, 896, 1024, 1152, 1280, 1408, 1536, 1792, 2048];
 
+    private static string Usual(string value) => value == "" ? "Standard" : $"Standard ({value})";
+
     private void FillParams(Group g)
     {
-        var own = Kit.Text("", "dim"); g.Bind.OnRefresh(() => { string t = OwnValues; own.IsVisible = t != ""; own.Text = "Eigene Werte: " + t + ". Ändern im Menü ☰ unter „Schritte, CFG und Sampler“."; });
         var size = Kit.Text("", "dim"); g.Bind.OnRefresh(() => { var (w, h) = _hub.Size(); size.Text = $"Ausgabe: {w} × {h} Pixel" + (_all.Source == GenSource.Scene ? ", Format wie die Ansicht im Bereich Posieren" : ""); });
         var formats = AspectFormat.All.Where(f => !f.IsCustom && !f.Fixed).ToArray(); int[] sides = [.. Sides.Append(S.SideLength).Distinct().Order()];
         var seed = g.Bind.Text("Seed", () => S.Seed < 0 ? "" : S.Seed.ToString(), v => Set(() => S.Seed = long.TryParse(v.Trim(), out var n) && n >= 0 ? n : -1), 1, "zufällig"); var dice = Kit.Button("Zufall", () => { Set(() => S.Seed = -1); seed.Text = ""; }); Grid.SetColumn(dice, 2);
         g.Add(g.Bind.When(Kit.Labeled("Bildformat", g.Bind.Combo("Bildformat", formats.Select(f => f.Name), () => Math.Max(0, Array.FindIndex(formats, f => f.Key == _all.GenFormat)), i => Set(() => _all.GenFormat = formats[i].Key))), () => _all.Source == GenSource.PromptOnly),
             Kit.Labeled("Bildgröße (Seitenlänge bei quadratischem Bild)", g.Bind.Combo("Bildgröße", sides.Select(x => x.ToString()), () => Math.Max(0, Array.IndexOf(sides, S.SideLength)), i => Set(() => S.SideLength = sides[i]))), size,
             Kit.Labeled("Seed", new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto"), Children = { seed, dice } }),
-            own,
+            g.Bind.Slider("Schritte (0 = Standard" + (_all.DefaultSteps > 0 ? $": {_all.DefaultSteps})" : ")"), 0, 150, () => S.Steps, v => Set(() => S.Steps = (int)v), 60), g.Bind.Slider("CFG (0 = Standard" + (_all.DefaultCfg > 0 ? $": {GenRequest.F(_all.DefaultCfg)})" : ")"), 0, 30, () => S.Cfg, v => Set(() => S.Cfg = v), 15, unit: 0.5),
+            Kit.Labeled("Sampler", g.Bind.Pick("Sampler", () => _hub.Link.Values("sampler"), () => S.Sampler, v => Set(() => S.Sampler = v), Usual(_all.DefaultSampler))), Kit.Labeled("Scheduler", g.Bind.Pick("Scheduler", () => _hub.Link.Values("scheduler"), () => S.Scheduler, v => Set(() => S.Scheduler = v), Usual(_all.DefaultScheduler))),
             Kit.Labeled("VAE", g.Bind.Pick("VAE", () => _hub.Link.Vaes, () => S.Vae, v => Set(() => S.Vae = v), "Standard")), Kit.Text("VAE „None“ nimmt die im Modell enthaltene, richtig für Illustrious und SDXL. Die Wahl wird je Modellfamilie gemerkt.", "dim"));
         g.Bind.Refresh();
     }

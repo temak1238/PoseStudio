@@ -126,12 +126,14 @@ public sealed class SwarmTests : IDisposable
         ViewTests.CheckFits(win); Press("Keine Verbindung: Server einstellen …"); await ViewTests.Settle(win); Find<TextBox>("Adresse von SwarmUI").Text = _server.Url; await ViewTests.Settle(win); Press("Verbinden");
         await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"server-{size}"); Press("Fertig"); await ViewTests.Settle(win);
         await view.Generate.ReloadAsync(); Assert.Equal(1, _server.Refreshes);
-        view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!)); Assert.Equal("", view.Generate.OwnValues);
+        view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!));
         var open = view.Generate.ShowDefaultsAsync(); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"werte-{size}");
-        view.Hub.S.Steps = 31; view.Hub.S.Sampler = "euler"; Press("Fertig"); await open; await Task.Delay(200); await ViewTests.Settle(win); ViewTests.Shot(win, $"modell-{size}");
-        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.StartsWith("Eigene Werte: Schritte 31 · euler") == true);
-        await view.Hub.GenerateAsync(); await Until(() => _server.Jobs.Count == 1, "Auftrag"); Assert.Equal("31", _server.Jobs[0]["steps"]!.ToString()); Assert.Equal("euler", _server.Jobs[0]["sampler"]!.ToString());
-        open = view.Generate.ShowDefaultsAsync(); await ViewTests.Settle(win); Press("Alle auf Standard"); await ViewTests.Settle(win); Assert.Equal("", view.Generate.OwnValues); Press("Fertig"); await open; win.Close();
+        s.DefaultSteps = 31; s.DefaultCfg = 4.5; s.DefaultSampler = "euler"; Press("Fertig"); await open; await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"modell-{size}");
+        Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Schritte (0 = Standard: 31)"); Assert.Equal(0, view.Hub.S.Steps);
+        async Task<System.Text.Json.Nodes.JsonObject> Send() { int n = _server.Jobs.Count; await view.Hub.GenerateAsync(); await Until(() => _server.Jobs.Count == n + 1 && !view.Hub.Queue.Running, "Auftrag"); return _server.Jobs[^1]; }
+        var p = await Send(); Assert.Equal("31", p["steps"]!.ToString()); Assert.Equal("4.5", p["cfgscale"]!.ToString()); Assert.Equal("euler", p["sampler"]!.ToString()); Assert.False(p.ContainsKey("scheduler"));
+        view.Hub.S.Steps = 12; view.Hub.S.Sampler = "dpmpp_2m"; p = await Send(); Assert.Equal("12", p["steps"]!.ToString()); Assert.Equal("dpmpp_2m", p["sampler"]!.ToString()); Assert.Equal("4.5", p["cfgscale"]!.ToString());
+        open = view.Generate.ShowDefaultsAsync(); await ViewTests.Settle(win); Press("Alle wie im Modell"); await ViewTests.Settle(win); Press("Fertig"); await open; view.Hub.S.Steps = 0; view.Hub.S.Sampler = ""; p = await Send(); Assert.False(p.ContainsKey("steps") || p.ContainsKey("cfgscale") || p.ContainsKey("sampler")); win.Close();
     });
 
     [Theory]
@@ -203,7 +205,7 @@ public sealed class SwarmTests : IDisposable
     {
         var s = Settings.Load(_dir); s.GenerateTab = "Modell"; s.Swarm = new SwarmSettings { Url = _server.Url, Model = "Illustrious/wai", Loras = { new SwarmLora { Name = "Stil/tusche" }, new SwarmLora { Name = "Figur/ritter" }, new SwarmLora { Name = "Alt/weg" } } };
         var (win, view) = await ViewTests.Open(w, h, s); string size = w > h ? "quer" : "hoch"; view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await Task.Delay(250); await ViewTests.Settle(win);
-        int Sliders() => view.Side.GetVisualDescendants().OfType<NumberSlider>().Count(c => c.IsEffectivelyVisible); Button Head(string name) => view.Side.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Einstellungen von " + name); void Press(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        int Sliders() => view.Side.GetVisualDescendants().OfType<NumberSlider>().Count(c => c.IsEffectivelyVisible && c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Stärke")); Button Head(string name) => view.Side.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Einstellungen von " + name); void Press(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(0, Sliders()); Assert.True(Head("tusche").IsEffectivelyVisible && Head("ritter").IsEffectivelyVisible); Assert.Contains(view.Side.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Auf dem Server nicht gefunden."); ViewTests.CheckFits(win); ViewTests.Shot(win, $"loras-{size}");
         Press(Head("tusche")); await ViewTests.Settle(win); Assert.Equal(1, Sliders()); ViewTests.CheckFits(win); ViewTests.Shot(win, $"loraauf-{size}"); view.SaveState(); Assert.Equal(["Stil/tusche"], Settings.Load(_dir).OpenLoras); Press(Head("tusche")); await ViewTests.Settle(win); Assert.Equal(0, Sliders()); win.Close();
     });

@@ -90,7 +90,7 @@ public sealed class MainView : UserControl, IHost
         {
             Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4), Children = {
                 Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
-                Kit.Tiles(1, Here("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Here("SwarmUI-Server …", _generate.ShowServerAsync), Here("Schritte, CFG und Sampler …", _generate.ShowDefaultsAsync), Here("Sprachmodell …", _generate.ShowModelSetupAsync)),
+                Kit.Tiles(1, Here("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Here("SwarmUI-Server …", _generate.ShowServerAsync), Here("Standardwerte …", _generate.ShowDefaultsAsync), Here("Sprachmodell …", _generate.ShowModelSetupAsync)),
                 Kit.Labeled("Design", design), _scale, test,
                 Kit.Text("Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
                 Kit.Text("Version " + Version, "dim") } },
@@ -111,7 +111,9 @@ public sealed class MainView : UserControl, IHost
         _sideScale = Scaled(_side);
         var foldScale = Scaled(_fold); foldScale.Margin = new Thickness(10);
         _main.Children.Add(foldScale);
-        _body.Children.AddRange([_main, _sideScale]);
+        _body.Children.AddRange([_main, _sideScale, _grip]);
+        double from = 0; _grip.Grabbed += () => from = IsPortrait ? Share : _side.Width; _grip.Dropped += SaveState; _grip.Reset += () => { if (IsPortrait) _settings.PanelShare = 0; else _settings.PanelWidth = 0; Arrange(); };
+        _grip.Dragged += d => { if (IsPortrait) _settings.PanelShare = Math.Clamp(from + d / Math.Max(1, _body.Bounds.Height), 0.2, 0.85); else _settings.PanelWidth = Math.Clamp(from + d / _zoom, 300, Math.Max(300, (Bounds.Width - 220) / _zoom)); Arrange(); };
         var barScale = Scaled(bar);
         Grid.SetRow(_body, 1);
 
@@ -182,6 +184,10 @@ public sealed class MainView : UserControl, IHost
 
     private void Later() => Dispatcher.UIThread.Post(Arrange, DispatcherPriority.Loaded);
 
+    private readonly PaneGrip _grip = new();
+    internal PaneGrip Grip => _grip;
+    private double Share => _settings.PanelShare > 0 ? Math.Clamp(_settings.PanelShare, 0.2, 0.85) : 0.46;
+
     private void Arrange()
     {
         double w = Bounds.Width, h = _body.Bounds.Height > 0 ? _body.Bounds.Height : Bounds.Height;
@@ -191,11 +197,12 @@ public sealed class MainView : UserControl, IHost
         Grid.SetColumn(_sideScale, portrait ? 0 : 1); Grid.SetRow(_sideScale, portrait ? 1 : 0);
         Grid.SetRowSpan(_main, 1); Grid.SetColumnSpan(_main, 1);
         // Maße des Bedienfelds vor dem Skalieren. Auf schmalen Fenstern bleibt der Ansicht mindestens die Hälfte.
-        double width = portrait ? w / _zoom : Math.Min(SideWidth, w * 0.5 / _zoom);
+        double width = portrait ? w / _zoom : _settings.PanelWidth > 0 ? Math.Clamp(_settings.PanelWidth, Math.Min(300, w * 0.5 / _zoom), Math.Max(300, (w - 220) / _zoom)) : Math.Min(SideWidth, w * 0.5 / _zoom);
         _side.Width = w > 0 ? width : SideWidth;
-        _side.Height = portrait ? (_keyboard > 0 ? h : h * 0.46) / _zoom : double.NaN;
+        _side.Height = portrait ? (_keyboard > 0 ? h : h * Share) / _zoom : double.NaN;
         _side.BorderThickness = portrait ? new Thickness(0, 1, 0, 0) : new Thickness(1, 0, 0, 0);
         ((StrokeIcon)_fold.Content!).Kind = (portrait, open) switch { (true, true) => "down", (true, false) => "up", (false, true) => "right", _ => "left" };
+        _grip.Portrait = portrait; _grip.IsVisible = open && _keyboard == 0; Grid.SetColumn(_grip, portrait ? 0 : 1); Grid.SetRow(_grip, portrait ? 1 : 0);
         string name = open ? "Bedienfeld ausblenden" : "Bedienfeld einblenden";
         ToolTip.SetTip(_fold, name); AutomationProperties.SetName(_fold, name);
         var fold = (Control)_fold.Parent!;

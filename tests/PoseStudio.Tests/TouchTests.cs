@@ -57,4 +57,16 @@ public class TouchTests
         f.Scroll.Offset = default; await ViewTests.Settle(f.Win); f.Combo.Focus(); f.Win.MouseWheel(Mid(f, f.Combo), new Vector(0, -1)); await ViewTests.Settle(f.Win); Assert.Equal(1, f.Combo.SelectedIndex); Assert.True(f.Scroll.Offset.Y > 0);
         f.Scroll.Offset = default; await ViewTests.Settle(f.Win); var s = Part<Slider>(f.Slider); f.Win.MouseDown(Mid(f, s, 0.9), Avalonia.Input.MouseButton.Left); f.Win.MouseUp(Mid(f, s, 0.9), Avalonia.Input.MouseButton.Left); await ViewTests.Settle(f.Win); Assert.NotEqual(20, f.Slider.Value); f.Win.Close();   // Maus wie bisher
     });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task Bedienfeld_lässt_sich_mit_dem_Finger_vergrößern(int w, int h) => ViewTests.Run(async () =>
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "pose-test-" + Guid.NewGuid().ToString("N")); var (win, view) = await ViewTests.Open(w, h, Settings.Load(dir)); bool wide = w > h; string size = wide ? "quer" : "hoch"; view.GoTo(Area.Generate); await ViewTests.Settle(win);
+        double Now() => wide ? view.Side.Bounds.Width : view.Side.Bounds.Height; async Task Pull(double by) { var at = view.Grip.TranslatePoint(new Point(view.Grip.Bounds.Width / 2, view.Grip.Bounds.Height / 2), win)!.Value; var t = win.TouchBegin(at); for (int i = 1; i <= 8; i++) { win.TouchMove(t, at - (wide ? new Vector(by * i / 8, 0) : new Vector(0, by * i / 8))); await Task.Delay(5); } win.TouchEnd(t, at - (wide ? new Vector(by, 0) : new Vector(0, by))); await ViewTests.Settle(win); }
+        double start = Now(); ViewTests.Shot(win, $"griff-{size}"); await Pull(270); Assert.InRange(Now(), start + 262, start + 278); ViewTests.CheckFits(win); ViewTests.Shot(win, $"breit-{size}"); await Pull(-3000); double least = Now(); Assert.True(least < start); ViewTests.CheckFits(win); await Pull(3000); Assert.True(wide ? view.Side.Bounds.Width <= w - 219 : view.Side.Bounds.Height < h * 0.9); ViewTests.CheckFits(win);
+        await Pull(-150); double kept = Now(); view.SaveState(); win.Close(); (win, view) = await ViewTests.Open(w, h, Settings.Load(dir)); Assert.InRange(Now(), kept - 2, kept + 2);
+        var mid = view.Grip.TranslatePoint(new Point(view.Grip.Bounds.Width / 2, view.Grip.Bounds.Height / 2), win)!.Value; for (int i = 0; i < 2; i++) { win.MouseDown(mid, Avalonia.Input.MouseButton.Left); win.MouseUp(mid, Avalonia.Input.MouseButton.Left); } await ViewTests.Settle(win); Assert.InRange(Now(), start - 2, start + 2); win.Close(); Directory.Delete(dir, true);
+    });
 }

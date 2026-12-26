@@ -73,7 +73,10 @@ internal sealed class SwarmHub
     private SwarmSettings Copy()
     {
         S.CharacterEdited(); if (S.TakeSegmentsFromPrompt(true)) Replaced?.Invoke();   // eingefügte <segment:…> werden zu Refinern
-        var c = S.CloneProfile(); c.LoraTagChoices = S.LoraTagChoices; return c;
+        var c = S.CloneProfile(); c.LoraTagChoices = S.LoraTagChoices;
+        // „Standard“ heißt: Wert aus dem Fenster „Standardwerte“
+        if (c.Steps <= 0) c.Steps = _s.DefaultSteps; if (c.Cfg <= 0) c.Cfg = _s.DefaultCfg; if (string.IsNullOrEmpty(c.Sampler)) c.Sampler = _s.DefaultSampler; if (string.IsNullOrEmpty(c.Scheduler)) c.Scheduler = _s.DefaultScheduler;
+        return c;
     }
 
     public async Task GenerateAsync()

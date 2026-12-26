@@ -46,7 +46,9 @@ internal sealed class EditorPage : UserControl, IGuarded
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private int _pending, _resolution;
     private SwarmModel? _model; private string? _vae;
+    private readonly PaneGrip _grip = new();
     private bool _portrait;
+    private string _grid = "";
 
     public EditorPage(SwarmHub hub, byte[] image, JsonObject based, string note)
     {
@@ -84,7 +86,9 @@ internal sealed class EditorPage : UserControl, IGuarded
             _extendPart, _pastePart, Part("Modell und Feinheiten", Kit.Labeled("Modell", _modelButton), _modelNote, Kit.Labeled("Auflösung", resolution), Kit.Text("„Fein“ rechnet große Stellen schärfer. „1,5×“ und „2×“ vergrößern das ganze Bild, neue Details entstehen nur in der Markierung.", "dim"), context, Kit.Labeled("Seed", _seed), _steps, _cfg)]);
         _columns.Margin = new Thickness(18, 0, 0, 12);
         _side = new DockPanel { Children = { top, new ScrollViewer { Content = _columns } } }; var panel = new Border { Child = _side, BorderThickness = new Thickness(1, 1, 0, 0) }; Paint(panel, "Panel"); _panel = panel;
-        var stage = new Border { Child = _canvas, Background = new SolidColorBrush(0xFF101214) }; _body = new Grid { Children = { stage, panel } };
+        var stage = new Border { Child = _canvas, Background = new SolidColorBrush(0xFF101214) }; _body = new Grid { Children = { stage, panel, _grip } };
+        double from = 0; _grip.Grabbed += () => from = _portrait ? _panel.Bounds.Height / Math.Max(1, _body.Bounds.Height) : _panel.Bounds.Width; _grip.Dropped += hub.Touch; _grip.Reset += () => { if (_portrait) hub.All.PanelShare = 0; else hub.All.PanelWidth = 0; InvalidateMeasure(); };
+        _grip.Dragged += d => { if (_portrait) hub.All.PanelShare = Math.Clamp(from + d / Math.Max(1, _body.Bounds.Height), 0.2, 0.85); else hub.All.PanelWidth = Math.Clamp(from + d, 300, Math.Max(300, Bounds.Width - 220)); InvalidateMeasure(); };
         var all = new DockPanel { Children = { head, _body } }; all[!Panel.BackgroundProperty] = Res("Ground"); Content = all;
 
         _layers.Changed += ShowButtons; ShowButtons(); Say("Übermale, was neu entstehen soll." + (note == "" ? "" : " " + note));
@@ -111,11 +115,12 @@ internal sealed class EditorPage : UserControl, IGuarded
     protected override Size MeasureOverride(Size available)
     {
         // Quer: Bedienfeld rechts; hochkant: darunter, bei genug Breite in zwei Spalten
-        bool portrait = available.Height > available.Width; double wide = portrait ? available.Width : 380;
-        if (portrait != _portrait || _body.ColumnDefinitions.Count + _body.RowDefinitions.Count == 0)
+        bool portrait = available.Height > available.Width; var a = _hub.All; double share = a.PanelShare > 0 ? Math.Clamp(a.PanelShare, 0.2, 0.85) : 0.5, wide = portrait ? available.Width : a.PanelWidth > 0 ? Math.Clamp(a.PanelWidth, 300, Math.Max(300, available.Width - 220)) : 380;
+        _portrait = _grip.Portrait = portrait; string want = portrait ? FormattableString.Invariant($"{1 - share:0.###}*,{share:0.###}*") : FormattableString.Invariant($"*,{wide:0.#}");
+        if (want != _grid)
         {
-            _portrait = portrait; _body.ColumnDefinitions.Clear(); _body.RowDefinitions.Clear();
-            if (portrait) { _body.RowDefinitions = new RowDefinitions("*,*"); Grid.SetRow(_panel, 1); Grid.SetColumn(_panel, 0); } else { _body.ColumnDefinitions = new ColumnDefinitions("*,380"); Grid.SetColumn(_panel, 1); Grid.SetRow(_panel, 0); }
+            _grid = want; _body.ColumnDefinitions.Clear(); _body.RowDefinitions.Clear(); if (portrait) _body.RowDefinitions = new RowDefinitions(want); else _body.ColumnDefinitions = new ColumnDefinitions(want);
+            foreach (var c in new Control[] { _panel, _grip }) { Grid.SetRow(c, portrait ? 1 : 0); Grid.SetColumn(c, portrait ? 0 : 1); }
         }
         _columns.Columns = wide >= 640 ? 2 : 1; return base.MeasureOverride(available);
     }

@@ -65,6 +65,14 @@ public sealed class Settings
     public bool CopyResults { get; set; }
     /// <summary>Werte des Bearbeiters.</summary>
     public EditSettings Edit { get; set; } = new();
+    /// <summary>Breite des Bedienfelds quer (vor dem Skalieren) und sein Anteil an der Höhe hochkant; 0 = üblich.</summary>
+    public double PanelWidth { get; set; }
+    public double PanelShare { get; set; }
+    /// <summary>Gilt für Bilder, bei denen Schritte, CFG, Sampler oder Scheduler auf „Standard“ stehen; 0 bzw. leer = was im Modell oder in SwarmUI hinterlegt ist.</summary>
+    public int DefaultSteps { get; set; }
+    public double DefaultCfg { get; set; }
+    public string DefaultSampler { get; set; } = "";
+    public string DefaultScheduler { get; set; } = "";
     /// <summary>LoRAs, deren Einstellungen aufgeklappt sind; sonst zeigt die Liste nur Bild und Name.</summary>
     public HashSet<string> OpenLoras { get; set; } = new();
 
@@ -101,7 +109,7 @@ public sealed class Settings
             try { File.Copy(file, file + ".defekt", true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
         }
         s._file = file; s.DataFolder = folder;
-        s.Set ??= new(); s.Edit ??= new(); s.OpenLoras ??= new(); s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt"; s.Background ??= "#EEEEEE"; if (string.IsNullOrWhiteSpace(s.SceneName)) s.SceneName = "Pose"; s.Format ??= ""; s.Export ??= new(); s.GenFormat ??= "3x4"; if (!Enum.IsDefined(s.Source)) s.Source = GenSource.Scene; s.Export.Clamp();
+        s.Set ??= new(); s.Edit ??= new(); s.OpenLoras ??= new(); s.DefaultSampler ??= ""; s.DefaultScheduler ??= ""; s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt"; s.Background ??= "#EEEEEE"; if (string.IsNullOrWhiteSpace(s.SceneName)) s.SceneName = "Pose"; s.Format ??= ""; s.Export ??= new(); s.GenFormat ??= "3x4"; if (!Enum.IsDefined(s.Source)) s.Source = GenSource.Scene; s.Export.Clamp();
         s.Set.Clamp(); s.Light.Clamp(); s.Scale = Math.Clamp(s.Scale, MinScale, MaxScale);
         if (!Enum.IsDefined(s.Area)) s.Area = Area.Pose;
         return s;
