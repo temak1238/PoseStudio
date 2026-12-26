@@ -45,6 +45,15 @@ Drei Bereiche, immer an derselben Stelle umschaltbar:
   Fenster lösen (zweiter Bildschirm), wie heute das SwarmUI-Fenster.
 - **Aussehen:** Farben und Bausteine aus `Plan-Design.md`; Regler immer mit Zahlenfeld (`NumberSlider` aus StichIT).
 
+### Festgelegt am Mockup (2026-12-26)
+
+- Die Aufteilung in die drei Bereiche ist vom Benutzer bestätigt.
+- **„Generieren“** steht nur im Bereich Generieren, fest am unteren Rand des Bedienfelds und nicht in der Kopfleiste.
+- **Keine Option entfällt oder wird versteckt:** Die Reiter Prompt, Modell, Vorlage und Feinschliff zeigen alles, was SwarmUI-Fenster und Tablet-App
+  heute können. Einstellungen von Init-Bild, ControlNet und Bereichs-Refinern erscheinen, sobald sie eingeschaltet sind.
+- **Nachbessern:** Die Einstellungen öffnen sich am ausgewählten Ergebnis, dort wo sie gebraucht werden.
+- **Details zum Bild** bleiben ein eigenes Fenster mit Kopierknöpfen.
+
 ### Projekte
 
 | Projekt | Inhalt |
