@@ -190,3 +190,10 @@ Neue Funktionen, neues Dateiformat, eine gemeinsame Bibliothek mit StichIT und V
 - Rückmeldung 2026-12-26: Beim Scrollen wurden Regler und Felder mitbedient. Regler folgen dem Finger jetzt erst bei waagerechter Bewegung, Felder öffnen sich erst beim Antippen, das Mausrad verstellt keine Felder (`TouchGuard`).
 - Rückmeldung 2026-12-26 zu Test 6: Die Leiste unter dem Bild zeigt auch das laufende und wartende Bilder; ein gewähltes Bild bleibt stehen, bis man das laufende antippt. LoRAs sind einzeln einklappbar (Bild und Name).
 - Rückmeldung 2026-12-26: Schritte, CFG, Sampler und Scheduler sind pro Bild im Reiter Modell einstellbar; das Fenster „Standardwerte“ legt fest, was „Standard“ dort bedeutet. Das Bedienfeld lässt sich an seiner Kante in Breite bzw. Höhe ziehen (`PaneGrip`), Doppeltippen setzt es zurück.
+
+### Stand Stufe 5 (2026-12-26, in Arbeit)
+
+- `-p:PoseStudioFinal=true` baut die endgültige Ausgabe: am PC `PoseStudio.exe`, am Tablet die Kennung der Swarm-App (`Edition.cs`). Ohne die Angabe entsteht weiter die getrennte Testversion.
+- `Takeover` liest beim ersten Start die alten Einstellungen, sichert sie nach `Sicherung-vor-Umstieg` und verändert die Originale nie. Ergebnisse werden nicht kopiert, die App arbeitet im bisherigen Ordner weiter.
+- Nicht übernommen wird am Tablet der API-Schlüssel des Sprachmodells (anderer Speicher).
+- Am Tablet gibt es nach dem Umstieg keinen Weg zurück zur alten App, ohne sie neu zu installieren. Vorher dort eine Sicherung anlegen.

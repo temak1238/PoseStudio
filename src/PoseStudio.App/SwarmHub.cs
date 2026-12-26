@@ -17,7 +17,7 @@ internal sealed class SwarmHub
         _s = s; Host = host; _pose = pose;
         s.Swarm ??= FromOldProgram(OldSettings) ?? new SwarmSettings(); s.Swarm.MigrateTriggers();
         string data = s.DataFolder ?? Path.Combine(Path.GetTempPath(), "PoseStudio-Neu", Guid.NewGuid().ToString("N"));
-        Link = new SwarmLink(() => S); Results = new ResultList(Path.Combine(data, "Ergebnisse")); _cache = Path.Combine(data, "Vorschau", "Ergebnisse");
+        Link = new SwarmLink(() => S); Results = new ResultList(s.ResultsFolder ?? (s.OldResults && OperatingSystem.IsWindows() ? pose.Folders.OldResults : Path.Combine(data, "Ergebnisse"))); _cache = Path.Combine(data, "Vorschau", "Ergebnisse");
         QueueFile = s.DataFolder is { } d ? Path.Combine(d, "warteschlange.json") : null;
         Queue = new GenQueue(Results, Link.EnsureAsync, QueueFile);
         Results.Finished += r => host.Run(() => CopyAsync(r));
@@ -94,7 +94,28 @@ internal sealed class SwarmHub
     }
 
     /// <summary>Am Tablet muss der Speicherordner einmal gewählt sein.</summary>
-    public bool NeedsFolder => _pose.Folders.NeedsChoice;
+    public bool NeedsFolder => _s.CopyFolder == null && _pose.Folders.NeedsChoice;
+
+    private async Task<Avalonia.Platform.Storage.IStorageFolder?> CopyTargetAsync()
+    {
+        Avalonia.Platform.Storage.IStorageFolder? root = _s.CopyFolder is { } own && Host.Storage is { } st ? await st.OpenFolderBookmarkAsync(own) : null; root ??= await _pose.Folders.OpenAsync();
+        return root == null ? null : await Folders.SubfolderAsync(root, _s.CopyName ?? "Ergebnisse");
+    }
+
+    /// <summary>Bilder aus dem Ordner der Kopien in die Liste holen, z. B. nach einer Neuinstallation oder von einem anderen Gerät. Liefert die Anzahl.</summary>
+    public async Task<int> ReadCopiesAsync()
+    {
+        if (NeedsFolder && !await _pose.Folders.ChooseAsync()) return 0;
+        if (await CopyTargetAsync() is not { } from) throw new IOException("Der Ordner ist nicht erreichbar.");
+        var files = new Dictionary<string, Avalonia.Platform.Storage.IStorageFile>(StringComparer.OrdinalIgnoreCase); await foreach (var i in from.GetItemsAsync()) if (i is Avalonia.Platform.Storage.IStorageFile f) files[f.Name] = f;
+        int n = 0;
+        foreach (var name in files.Keys.Where(k => ResultPrune.IsResultImage(k) && !File.Exists(Path.Combine(Results.Folder, k))).ToList())
+        {
+            foreach (var part in new[] { name + ".json", ResultStore.PosterOf(name), name }) if (files.TryGetValue(part, out var f)) await File.WriteAllBytesAsync(Path.Combine(Results.Folder, part), await Folders.ReadAsync(f));
+            n++;
+        }
+        if (n > 0) Results.Merge(); return n;
+    }
     public Task ChooseFolderAsync() => _pose.Folders.ChooseAsync();
 
     /// <summary>Dasselbe Bild noch einmal, verfeinert und hochskaliert.</summary>
@@ -161,8 +182,13 @@ internal sealed class SwarmHub
 
     private async Task CopyAsync(ResultItem r)
     {
-        if (!_s.CopyResults || r.File == null || _pose.Folders.NeedsChoice) return;
-        try { if (await _pose.Folders.OpenAsync() is { } root) await Folders.WriteAsync(await Folders.SubfolderAsync(root, "Ergebnisse"), Path.GetFileName(r.File), await File.ReadAllBytesAsync(r.File)); }
+        if (!_s.CopyResults || r.File == null || NeedsFolder) return;
+        try
+        {
+            if (await CopyTargetAsync() is not { } to) return;
+            // Mit den Angaben zum Bild, damit es sich später wieder einlesen lässt
+            foreach (var f in new[] { r.File, r.File + ".json", ResultStore.PosterOf(r.File) }) if (File.Exists(f)) await Folders.WriteAsync(to, Path.GetFileName(f), await File.ReadAllBytesAsync(f), true);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Host.Say("Die Kopie im gewählten Ordner hat nicht geklappt: " + e.Message, 7); }
     }
 

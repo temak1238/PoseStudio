@@ -10,7 +10,7 @@ namespace PoseStudio.Desktop;
 internal static class KeyFile
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("PoseStudio/LlmKeys/v1");
-    private static readonly string Own = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PoseStudio-Neu", "llm-keys.dat");
+    private static readonly string Own = PoseStudio.App.Edition.Final ? Path.Combine(PoseStudio.App.Edition.RoamingFolder, "llm-keys.dat") : Path.Combine(PoseStudio.App.Edition.DataFolder, "llm-keys.dat");
     private static readonly string Old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PoseStudio", "llm-keys.dat");
 
     public static void Register()

@@ -80,6 +80,18 @@ public sealed class Settings
     /// <summary>Merkzeichen des gewählten Ordners für Bilder und Vorlagen; null = Standard.</summary>
     public string? Folder { get; set; }
     public string? FolderName { get; set; }
+    /// <summary>Zielordner je Windows-PC (Rechnername → Pfad): Bei synchronisiertem Datenordner hat jeder seinen eigenen.</summary>
+    public Dictionary<string, string>? PcFolders { get; set; }
+    /// <summary>Ergebnisse der bisherigen Programme weiterführen: fester Ordner (Tablet) bzw. „SwarmUI“ im Zielordner (PC). Sonst „Ergebnisse“ im Datenordner.</summary>
+    public string? ResultsFolder { get; set; }
+    public bool OldResults { get; set; }
+    /// <summary>Eigener Ordner für die Kopien fertiger Bilder und sein Unterordner; leer = Speicherordner, „Ergebnisse“.</summary>
+    public string? CopyFolder { get; set; }
+    public string? CopyName { get; set; }
+    /// <summary>Beim ersten Start aus den bisherigen Programmen übernommen und noch nicht gemeldet.</summary>
+    public bool TakenOver { get; set; }
+    public bool CheckUpdates { get; set; } = true;
+    public string? SkipUpdate { get; set; }
     public ExportSettings Export { get; set; } = new();
 
     public const int MinScale = 60, MaxScale = 130;
@@ -90,15 +102,16 @@ public sealed class Settings
     private string? _file;
     private string _saved = "";
 
-    public static string DefaultFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "PoseStudio-Neu");
+    public static string DefaultFolder => Edition.DataFolder;
 
     /// <param name="folder">Ablage; null = nichts speichern (Tests).</param>
-    public static Settings Load(string? folder)
+    public static Settings Load(string? folder, OldData? old = null)
     {
         if (folder == null) return new Settings();
         string file = Path.Combine(folder, "einstellungen.json");
         Settings s = new();
+        // Erster Start: Daten der bisherigen Programme übernehmen. Scheitert das, beginnt die App leer, die alten Dateien bleiben
+        if (old != null && !File.Exists(file)) try { s = Takeover.Run(old, folder) ?? s; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { s = new(); }
         try
         {
             if (File.Exists(file)) s = JsonSerializer.Deserialize(File.ReadAllText(file), SettingsJson.Default.Settings) ?? s;

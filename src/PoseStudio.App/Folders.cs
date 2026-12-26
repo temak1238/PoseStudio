@@ -8,9 +8,16 @@ public sealed class Folders(Settings settings, Func<IStorageProvider?> storage)
 {
     public const string UserFolder = "Eigene Vorlagen";
 
+    /// <summary>Ein eigener Ordner ist gewählt.</summary>
+    public bool Chosen => settings.Folder != null || PcFolder != null;
+    /// <summary>Ordner der bisherigen Ergebnisse am PC: „SwarmUI“ im Zielordner.</summary>
+    public string OldResults => Path.Combine(PcFolder ?? DefaultPath, "SwarmUI");
     public bool NeedsChoice => settings.Folder == null && OperatingSystem.IsAndroid();
-    public string Label => settings.FolderName ?? (OperatingSystem.IsAndroid() ? "Noch kein Ordner gewählt" : DefaultPath);
+    public string Label => PcFolder ?? settings.FolderName ?? (OperatingSystem.IsAndroid() ? "Noch kein Ordner gewählt" : DefaultPath);
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "PoseStudio");
+
+    /// <summary>Für diesen PC eingetragener Zielordner.</summary>
+    private string? PcFolder => OperatingSystem.IsWindows() ? settings.PcFolders?.FirstOrDefault(p => p.Key.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).Value : null;
 
     public async Task<bool> ChooseAsync()
     {
@@ -19,6 +26,7 @@ public sealed class Folders(Settings settings, Func<IStorageProvider?> storage)
         if (picked.Count == 0) return false;
         settings.Folder = await picked[0].SaveBookmarkAsync() ?? throw new IOException("Der Zugriff auf diesen Ordner lässt sich nicht merken.");
         settings.FolderName = picked[0].TryGetLocalPath() ?? picked[0].Name;
+        if (OperatingSystem.IsWindows() && picked[0].TryGetLocalPath() is { } path) { (settings.PcFolders ??= new())[Environment.MachineName] = path; settings.Folder = settings.FolderName = null; }
         return true;
     }
 
@@ -26,6 +34,7 @@ public sealed class Folders(Settings settings, Func<IStorageProvider?> storage)
     public async Task<IStorageFolder?> OpenAsync()
     {
         if (storage() is not { } s) return null;
+        if (PcFolder is { } pc) { Directory.CreateDirectory(pc); return await s.TryGetFolderFromPathAsync(new Uri(Path.GetFullPath(pc) + Path.DirectorySeparatorChar)); }
         if (settings.Folder is { } mark) return await s.OpenFolderBookmarkAsync(mark);
         if (OperatingSystem.IsAndroid()) return null;
         Directory.CreateDirectory(DefaultPath);
@@ -90,7 +99,7 @@ public sealed class Templates(Settings settings, Folders folders)
     public async Task<List<Template>> LoadAsync()
     {
         var all = new Dictionary<string, Template>(StringComparer.CurrentCultureIgnoreCase);
-        if (settings.Folder != null)
+        if (folders.Chosen)
             try
             {
                 if (await folders.OpenAsync() is { } root && await Folders.FindAsync(root, Folders.UserFolder) is IStorageFolder dir)
@@ -136,7 +145,7 @@ public sealed class Templates(Settings settings, Folders folders)
     {
         name = Folders.SafeName(name);
         var json = System.Text.Encoding.UTF8.GetBytes(pose.ToJson());
-        if (settings.Folder != null && await folders.OpenAsync() is { } root)
+        if (folders.Chosen && await folders.OpenAsync() is { } root)
         {
             var dir = await Folders.SubfolderAsync(root, Folders.UserFolder);
             await Folders.WriteAsync(dir, name + Ext, json, true); await Folders.WriteAsync(dir, name + ".png", png, true);

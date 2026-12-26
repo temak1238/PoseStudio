@@ -37,5 +37,10 @@ public class MainActivity : AvaloniaMainActivity
 [Application]
 public class MainApplication(nint handle, JniHandleOwnership transfer) : AvaloniaAndroidApplication<PoseStudio.App.App>(handle, transfer)
 {
-    protected override AppBuilder CustomizeAppBuilder(AppBuilder builder) => base.CustomizeAppBuilder(builder).WithInterFont();
+    protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
+    {
+        // Ablage der Swarm-App, die diese Ausgabe ablöst
+        if (PoseStudio.App.Edition.Final && FilesDir?.AbsolutePath is { } files) PoseStudio.App.Device.OldData = new(files, true, GetExternalFilesDir(null)?.AbsolutePath is { } ext ? System.IO.Path.Combine(ext, "SwarmUI") : null, null);
+        return base.CustomizeAppBuilder(builder).WithInterFont();
+    }
 }

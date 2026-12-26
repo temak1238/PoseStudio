@@ -25,9 +25,9 @@ public partial class App : Application
             // Testmodus: --shot <datei.png> [Kulisse] = Messlauf, Fensterbild und Zahlen speichern, beenden; ohne eigene Einstellungen
             bool shot = desktop.Args is ["--shot" or "--pose-test" or "--swarm-test", _, ..], swarm = shot && desktop.Args![0] == "--swarm-test", pose = swarm || shot && desktop.Args![0] == "--pose-test";
             if (pose) Directory.CreateDirectory(desktop.Args![1]);
-            var view = new MainView(Settings.Load(pose ? desktop.Args![1] : shot ? null : Settings.DefaultFolder));
-            var w = desktop.MainWindow = new Window { Title = "Pose Studio (Testversion)", Width = 1280, Height = 800, MinWidth = 480, MinHeight = 480, Content = view };
-            if (!shot) w.Opened += (_, _) => ((IHost)view).Run(view.RestoreQueueAsync);
+            var view = new MainView(shot ? Settings.Load(pose ? desktop.Args![1] : null) : Settings.Load(Settings.DefaultFolder, Edition.Old));
+            var w = desktop.MainWindow = new Window { Title = Edition.Final ? "Pose Studio" : "Pose Studio (Testversion)", Width = 1280, Height = 800, MinWidth = 480, MinHeight = 480, Content = view };
+            if (!shot) w.Opened += (_, _) => ((IHost)view).Run(view.StartAsync);
             if (!shot) w.Closing += (_, _) => view.SaveState();
             if (shot) w.Opened += async (_, _) =>
             {
@@ -44,11 +44,11 @@ public partial class App : Application
 
     private MainView Mobile()
     {
-        var view = new MainView(Settings.Load(Settings.DefaultFolder));
+        var view = new MainView(Settings.Load(Settings.DefaultFolder, Edition.Old));
         // Android darf Apps im Hintergrund jederzeit beenden
         if (this.TryGetFeature<IActivatableLifetime>() is { } life) { life.Deactivated += (_, _) => view.SaveState(); life.Activated += (_, _) => view.Resumed(); }
         view.AttachedToVisualTree += Restore;
-        void Restore(object? sender, VisualTreeAttachmentEventArgs e) { view.AttachedToVisualTree -= Restore; ((IHost)view).Run(view.RestoreQueueAsync); }
+        void Restore(object? sender, VisualTreeAttachmentEventArgs e) { view.AttachedToVisualTree -= Restore; ((IHost)view).Run(view.StartAsync); }
         return view;
     }
 }

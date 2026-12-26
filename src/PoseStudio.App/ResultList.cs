@@ -48,6 +48,19 @@ public sealed class ResultList
     /// <summary>Ein Bild ist fertig und gespeichert.</summary>
     public event Action<ResultItem>? Finished;
 
+    /// <summary>Bilder im Ordner aufnehmen, die noch nicht in der Liste stehen; einsortiert nach dem Zeitstempel im Namen.</summary>
+    public void Merge()
+    {
+        var known = _items.Where(i => i.File != null).Select(i => Path.GetFileName(i.File!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in Directory.EnumerateFiles(Folder).Where(f => ResultPrune.IsResultImage(Path.GetFileName(f)) && !known.Contains(Path.GetFileName(f))).ToList())
+        {
+            var m = (Caption: (string?)null, Seed: -1L, Server: (string?)null, Starred: false); try { if (System.IO.File.Exists(f + ".json")) m = ResultStore.ReadMeta(System.IO.File.ReadAllBytes(f + ".json")); } catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+            var item = new ResultItem { File = f, Caption = m.Caption ?? Path.GetFileName(f), Seed = m.Seed, ServerPath = m.Server, Starred = m.Starred, Done = true };
+            int at = _items.FindIndex(i => i.Done && string.CompareOrdinal(Path.GetFileName(i.File), Path.GetFileName(f)) < 0); _items.Insert(at < 0 ? _items.Count : at, item);
+        }
+        SaveOrder(); Changed?.Invoke();
+    }
+
     public List<ResultItem> AddPlaceholders(int count, string caption, int at = 0)
     {
         var list = Enumerable.Range(0, count).Select(_ => new ResultItem { Caption = caption }).ToList();

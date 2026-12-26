@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
   <files-path name="daten" path="." />
+  <!-- Ergebnisse der bisherigen Swarm-App -->
+  <external-files-path name="ergebnisse" path="." />
 </paths>

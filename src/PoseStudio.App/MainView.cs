@@ -16,7 +16,7 @@ namespace PoseStudio.App;
 
 /// <summary>Rahmen der App: Kopfleiste mit den drei Bereichen und Menü, darunter die Ansicht und das Bedienfeld.
 /// Quer steht das Bedienfeld rechts, hochkant unten. Die 3D-Ansicht wird von der Größe der Bedienung nicht mitskaliert und bleibt scharf.</summary>
-public sealed class MainView : UserControl, IHost
+public sealed partial class MainView : UserControl, IHost
 {
     private const double SideWidth = 372;
 
@@ -93,7 +93,8 @@ public sealed class MainView : UserControl, IHost
                 Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
                 Kit.Tiles(1, Here("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Here("SwarmUI-Server …", _generate.ShowServerAsync), Here("Standardwerte …", _generate.ShowDefaultsAsync), Here("Sprachmodell …", _generate.ShowModelSetupAsync)),
                 Kit.Labeled("Design", design), _scale, test,
-                Kit.Text("Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
+                Kit.Tiles(1, Here("Nach Updates suchen", () => CheckUpdateAsync(true))), Kit.Switch("Beim Start nach Updates sehen", settings.CheckUpdates, v => _settings.CheckUpdates = v),
+                Kit.Text(Edition.Final ? "" : "Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
                 Kit.Text("Version " + Version, "dim") } },
         };
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = _menuScale };

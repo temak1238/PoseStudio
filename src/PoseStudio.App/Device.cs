@@ -9,6 +9,10 @@ public static class Device
     public static Func<string, Task>? SaveToGallery { get; set; }
     /// <summary>Datei an eine andere App weitergeben.</summary>
     public static Func<string, Task>? Share { get; set; }
+    /// <summary>Adresse im Browser öffnen.</summary>
+    public static Action<string>? OpenUrl { get; set; }
+    /// <summary>Daten der abgelösten Swarm-App (nur in der endgültigen Ausgabe).</summary>
+    public static OldData? OldData { get; set; }
     /// <summary>Datei mit dem zuständigen Programm öffnen (Videos).</summary>
     public static Func<string, Task>? Open { get; set; }
 }

@@ -35,6 +35,7 @@ internal static class DeviceLink
             return Task.Run(() => SaveToGallery(file));
         };
         Device.Share = file => { activity.StartActivity(Intent.CreateChooser(For(Intent.ActionSend, file), "Teilen")); return Task.CompletedTask; };
+        Device.OpenUrl = url => activity.StartActivity(new Intent(Intent.ActionView, Android.Net.Uri.Parse(url)));
         Device.Open = file =>
         {
             try { activity.StartActivity(For(Intent.ActionView, file)); } catch (ActivityNotFoundException) { throw new InvalidOperationException("Auf diesem Gerät ist kein Programm für diese Datei installiert."); }
@@ -46,7 +47,7 @@ internal static class DeviceLink
 
     private static Intent For(string action, string file)
     {
-        var uri = FileProvider.GetUriForFile(Ctx, "de.posestudio.neu.dateien", new Java.IO.File(file))!; var i = new Intent(action);
+        var uri = FileProvider.GetUriForFile(Ctx, Ctx.PackageName + ".dateien", new Java.IO.File(file))!; var i = new Intent(action);
         if (action == Intent.ActionSend) { i.SetType(Mime(file)); i.PutExtra(Intent.ExtraStream, uri); i.ClipData = ClipData.NewRawUri("", uri); } else i.SetDataAndType(uri, Mime(file));
         i.AddFlags(ActivityFlags.GrantReadUriPermission); return i;
     }

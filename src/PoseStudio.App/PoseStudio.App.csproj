@@ -3,6 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>PoseStudio.App</RootNamespace>
+    <!-- Endgültige Ausgabe, siehe Edition.cs -->
+    <DefineConstants Condition="'$(PoseStudioFinal)' == 'true'">$(DefineConstants);POSE_FINAL</DefineConstants>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>

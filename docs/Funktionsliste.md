@@ -13,7 +13,7 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 - ✅ Einstellungen im eigenen Ordner `PoseStudio-Neu`; die Daten der heutigen Apps bleiben unberührt
 - ✅ Tastenkürzel: Strg+Z / Strg+Y, Esc schließt Dialoge; in der Ansicht Alt = Licht, Strg = gewähltes Körperteil bewegen, Umschalt = Objekt drehen
 - ☐ „Generieren“ und „Ergebnisse“ in ein eigenes Fenster lösen (nur PC, noch offen)
-- ☐ Updates suchen, Version überspringen; portabler Ordner „Daten“ (Stufe 5)
+- ✅ Updates suchen, Version überspringen; portabler Ordner „Daten“ (nur in der endgültigen Ausgabe)
 
 ## Posieren (Stufe 2)
 
@@ -65,7 +65,7 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 - ✅ Warteschlange mit Fortschritt, Abbrechen, Leeren; Hintergrunddienst am Tablet
 - ✅ Ergebnisse: Kacheln, Vergrößern, Stern, Details mit Kopieren, Seed/Einstellungen übernehmen, Ordner, Aufräumen
 - ✅ Aus einem SwarmUI-Bild übernehmen (auch nur Prompts)
-- ◐ Ablage im Speicherordner: neue Bilder werden auf Wunsch kopiert; Abgleich in beide Richtungen mit dem Ordner `SwarmUI-Tablet` und Übernahme alter Ergebnisse folgen in Stufe 5
+- ✅ Ablage im Speicherordner: Kopien neuer Bilder samt Angaben, „Bilder von dort einlesen“
 
 ## Bearbeiten, Video, Assistent (Stufe 4)
 
@@ -76,5 +76,7 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 
 ## Umstieg (Stufe 5)
 
-- ☐ Einstellungen, Vorlagen, Server, Profile und Ordner-Freigaben übernehmen, vorher sichern
-- ☐ Updater auf dem PC, Update-Hinweis am Tablet, alte Projekte entfernen
+- ◐ Einstellungen, Vorlagen, Server, Profile, Ordner, Warteschlange und Ergebnisse übernehmen, vorher sichern (am PC mit echten Einstellungen geprüft, am Tablet offen)
+- ◐ Update-Funktion am PC, Update-Hinweis am Tablet (gebaut, Prüfung mit einem echten Release offen)
+- ✅ Kopien fertiger Bilder mit allen Angaben im Ergebnis-Ordner, wieder einlesbar
+- ☐ Release-Skripte umstellen, Release 0.24.0, alte Projekte entfernen

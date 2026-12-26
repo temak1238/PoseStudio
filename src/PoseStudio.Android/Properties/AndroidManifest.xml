@@ -4,7 +4,7 @@
   <!-- usesCleartextTraffic: SwarmUI läuft im Heimnetz über http:// -->
   <application android:icon="@mipmap/appicon" android:largeHeap="true" android:usesCleartextTraffic="true">
     <!-- Bilder zum Teilen und Öffnen an andere Apps geben -->
-    <provider android:name="androidx.core.content.FileProvider" android:authorities="de.posestudio.neu.dateien" android:exported="false" android:grantUriPermissions="true">
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.dateien" android:exported="false" android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/dateien" />
     </provider>
   </application>
