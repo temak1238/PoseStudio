@@ -1,6 +1,6 @@
 # Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
 
-Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) gebaut, Test am Tablet offen. Vorbild: StichIT und VektorStudio.
+Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) gebaut und am Tablet gemessen. Vorbild: StichIT und VektorStudio.
 
 ## Ziel
 
@@ -132,6 +132,8 @@ Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es 
 - Tempo: Muster aus einer Zufallstabelle statt vier Berechnungen je Abfrage, verdeckte Flächen und Himmel werden nicht mehr berechnet. In Software etwa
   doppelt so schnell; das Muster im Detail weicht leicht ab. Reicht das nicht, zeichnet die Ansicht beim Bewegen gröber und in Ruhe wieder scharf.
 - Tests in `tests/PoseStudio.Tests`: Rahmen in beiden Lagen bei 60, 100 und 130 %, Einstellungen, Flackern der Kulissen.
+- Messung am Tablet: ganze Ansicht (1600 × 2352) im Schnee 93 Bilder/s beim Drehen statt 27, mit offenem Bedienfeld 125–143. Beim Ziehen der Hand 41–44 Bilder/s;
+  dort bremst das Berechnen der Figur (17–18 ms je Schritt), nicht die Grafik.
 
 ## Testen
 
