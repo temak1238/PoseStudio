@@ -22,6 +22,7 @@ internal sealed partial class GeneratePage : AreaPage
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 1, Height = 6, MinHeight = 6 };
     private readonly StackPanel _strip = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly Button _go, _cancel, _clear;
+    private readonly Control _busy;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly Group _figures, _profiles, _model, _loras, _params, _source, _init, _control, _segments, _refine;
     private readonly Section? _figureSection;
@@ -47,10 +48,12 @@ internal sealed partial class GeneratePage : AreaPage
         Avalonia.Automation.AutomationProperties.SetName(count, "Anzahl Bilder"); ToolTip.SetTip(count, "Anzahl Bilder");
         count.ValueChanged += (_, e) => { if (e.NewValue is { } v) { S.Count = (int)v; _hub.Touch(); } };
         _hub.Replaced += () => count.Value = Math.Clamp(S.Count, 1, 16);
-        _go = Kit.Button("Generieren", () => _host.Run(_hub.GenerateAsync), "go"); _cancel = Kit.Button("Abbrechen", () => _host.Run(_hub.Queue.CancelAsync)); _clear = Kit.Button("", _hub.Queue.ClearWaiting);
+        _go = Kit.Button("Generieren", () => { if (!_hub.Queue.Running) _follow = true; _host.Run(_hub.GenerateAsync); }, "go"); _cancel = Kit.Button("Abbrechen", () => _host.Run(_hub.Queue.CancelAsync)); _clear = Kit.Button("", _hub.Queue.ClearWaiting);
         ToolTip.SetTip(_clear, "Wartende Aufträge verwerfen, der laufende läuft weiter");
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), ColumnSpacing = 8, Children = { count, _cancel, _go, _clear } }; Grid.SetColumn(_cancel, 1); Grid.SetColumn(_go, 2); Grid.SetColumn(_clear, 3);
-        var foot = new Border { Padding = new Thickness(14, 10), BorderThickness = new Thickness(0, 1, 0, 0), Child = row };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, Children = { count, _go } }; Grid.SetColumn(_go, 1);
+        // Eigene Zeile, sonst bleibt neben beiden Knöpfen kein Platz für „Einreihen“
+        _busy = Kit.Tiles(2, _cancel, _clear);
+        var foot = new Border { Padding = new Thickness(14, 10), BorderThickness = new Thickness(0, 1, 0, 0), Child = new StackPanel { Spacing = 8, Children = { _busy, row } } };
         foot[!Border.BackgroundProperty] = Res("Bar"); foot[!Border.BorderBrushProperty] = Res("Line");
         DockPanel.SetDock(foot, Dock.Bottom);
         Side = new DockPanel { Children = { foot, _tabs } };
@@ -67,7 +70,7 @@ internal sealed partial class GeneratePage : AreaPage
         _refresh.Tick += (_, _) => { _refresh.Stop(); foreach (var g in _groups) if (g.Panel.IsEffectivelyVisible) g.Bind.Refresh(); ShowQueue(); };
         _hub.Replaced += () => { Rebuild(_figures, _profiles, _model, _loras, _params, _source, _init, _control, _segments, _refine); Later(); };
         _hub.Link.Changed += () => Dispatcher.UIThread.Post(() => { if (_hub.Link.Status == SwarmLink.State.Ready) Rebuild(_model, _loras, _control, _segments, _figures); Later(); });
-        _hub.Queue.Changed += Later; _hub.Results.Changed += () => { ShowStrip(); Later(); }; _hub.Results.Finished += r => { Show(r); ShowStrip(); };
+        _hub.Queue.Changed += Later; _hub.Results.Changed += () => { ShowStrip(); Later(); }; _hub.Results.Finished += r => { if (_follow) Show(r); ShowStrip(); };
         _hub.Scene.Restructured += () => Dispatcher.UIThread.Post(() => _figures.Rebuild());
         ShowStrip(); if (_hub.Results.Done.FirstOrDefault() is { } last) Show(last); ShowQueue();
     }
@@ -102,11 +105,12 @@ internal sealed partial class GeneratePage : AreaPage
     {
         var q = _hub.Queue; int n = q.Waiting;
         _go.Content = q.Paused && n > 0 ? $"Fortsetzen ({n})" : q.Running ? "Einreihen" : "Generieren";
-        _cancel.IsVisible = q.Running; _clear.IsVisible = n > 0; _clear.Content = $"{n} warten ✕";
+        _cancel.IsEnabled = q.Running; _clear.IsEnabled = n > 0; _busy.IsVisible = q.Running || n > 0; _clear.Content = n == 0 ? "Nichts wartet" : $"Verwerfen ({n})";
         _progress.IsVisible = q.Running; _progress.Value = q.Progress;
         string text = q.Status != "" ? q.Status : _hub.Link.Status == SwarmLink.State.Ready ? "" : _hub.Link.Text;
         _status.Text = text; ((Control)_statusBox.Child!).IsVisible = text != "" || q.Running;
-        if (q.Running && _hub.Results.Items.FirstOrDefault(i => !i.Done && i.Preview != null) is { } now && !ReferenceEquals(now.Preview, _shownPreview)) Show(now);
+        if (!ReferenceEquals(q.Current, _current)) ShowStrip();
+        if (_follow && q.Current is { Preview: not null } now && !ReferenceEquals(now.Preview, _shownPreview)) { Show(now); Mark(); }
         _empty.IsVisible = _shown == null;
     }
 
@@ -122,16 +126,46 @@ internal sealed partial class GeneratePage : AreaPage
         catch (Exception) { }   // unlesbare Vorschau: das nächste Bild kommt gleich
     }
 
+    /// <summary>Das entstehende Bild zeigen, sobald es sich ändert. Aus, solange ein anderes Bild gewählt ist.</summary>
+    private bool _follow = true;
+    private ResultItem? _current;
+    private readonly List<(ResultItem Item, Action Update)> _live = new();
+    private readonly List<(ResultItem Item, Button Tile)> _stripTiles = new();
+    internal IReadOnlyList<(ResultItem Item, Button Tile)> Strip => _stripTiles;
+    internal ResultItem? ShownItem => _shown;
+
+    private void Choose(ResultItem r)
+    {
+        // Das laufende oder ein wartendes Bild antippen heißt: wieder mitlaufen
+        _follow = !r.Done; if (r.Done) Show(r); else if (_hub.Queue.Current is { Preview: not null } now) Show(now); Mark();
+    }
+
+    private void Mark()
+    {
+        foreach (var (r, b) in _stripTiles) { bool on = ReferenceEquals(r, _shown) || _follow && ReferenceEquals(r, _hub.Queue.Current); b.BorderThickness = new Thickness(on ? 3 : 1); b[!Avalonia.Controls.Primitives.TemplatedControl.BorderBrushProperty] = Res(on ? "Acc" : "Edge"); }
+    }
+
+    /// <summary>Leiste unter dem Bild: zuerst das laufende, dann wartende, dann die neuesten fertigen Bilder.</summary>
     private void ShowStrip()
     {
-        _strip.Children.Clear();
-        foreach (var r in _hub.Results.Done.Take(12))
+        foreach (var (item, update) in _live) item.Changed -= update;
+        _live.Clear(); _stripTiles.Clear(); _strip.Children.Clear(); _current = _hub.Queue.Current;
+        var waiting = _hub.Results.Items.Where(i => !i.Done && !ReferenceEquals(i, _current)).Reverse().Take(5);
+        foreach (var r in (_current == null ? [] : new[] { _current }).Concat(waiting).Concat(_hub.Results.Done.Take(12)))
         {
-            var img = new Image { Width = 62, Height = 78, Stretch = Stretch.UniformToFill };
-            var b = Kit.Button("", () => Show(r)); b.Content = img; b.Padding = new Thickness(0); b.ClipToBounds = true; Avalonia.Automation.AutomationProperties.SetName(b, r.Caption); _strip.Children.Add(b);
-            _ = LoadAsync(img, _hub.ThumbAsync(r));
+            var img = new Image { Width = 62, Height = 78, Stretch = Stretch.UniformToFill }; var b = Kit.Button("", () => Choose(r)); b.Padding = new Thickness(0); b.ClipToBounds = true; b.Content = img;
+            if (r.Done) { Avalonia.Automation.AutomationProperties.SetName(b, r.Caption); _ = LoadAsync(img, _hub.ThumbAsync(r)); }
+            else
+            {
+                bool now = ReferenceEquals(r, _current); var text = new TextBlock { Text = now ? "läuft" : "wartet", FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2) }; Avalonia.Automation.AutomationProperties.SetName(b, now ? "Laufendes Bild" : "Wartendes Bild");
+                b.Content = new Panel { Width = 62, Height = 78, Children = { img, new Border { Background = new SolidColorBrush(0xB0000000), VerticalAlignment = VerticalAlignment.Bottom, Child = text } } };
+                byte[]? seen = null;
+                void Update() { if (now && r.Progress > 0) text.Text = $"{r.Progress * 100:0} %"; if (r.Preview is { } p && !ReferenceEquals(p, seen)) { seen = p; _ = LoadAsync(img, Task.FromResult<byte[]?>(p)); } }
+                Update(); r.Changed += Update; _live.Add((r, Update));
+            }
+            _stripTiles.Add((r, b)); _strip.Children.Add(b);
         }
-        ((Control)_stripBox.Child!).IsVisible = _strip.Children.Count > 0;
+        Mark(); ((Control)_stripBox.Child!).IsVisible = _strip.Children.Count > 0;
     }
 
     internal static async Task LoadAsync(Image image, Task<byte[]?> from)

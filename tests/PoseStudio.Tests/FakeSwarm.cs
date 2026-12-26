@@ -32,6 +32,8 @@ public sealed class FakeSwarm : IDisposable
     public bool Hang { get; set; }
     /// <summary>So oft wurde das Neu-Einlesen verlangt.</summary>
     public int Refreshes { get; private set; }
+    /// <summary>Beim ersten Bild stehen bleiben und immer neue Vorschauen schicken.</summary>
+    public bool KeepDrawing { get; set; }
     public void Dispose() => _http.Close();
 
     private async Task LoopAsync() { while (true) { HttpListenerContext c; try { c = await _http.GetContextAsync(); } catch (Exception) { return; } _ = Task.Run(async () => { try { await HandleAsync(c); } catch (Exception) { try { c.Response.Abort(); } catch (Exception) { } } }); } }
@@ -105,6 +107,7 @@ public sealed class FakeSwarm : IDisposable
             string meta = new JsonObject { ["sui_image_params"] = used }.ToJsonString(); lock (_history) _history.Add(new JsonObject { ["src"] = src, ["metadata"] = meta });
             if (cut) continue;
             await Send(new JsonObject { ["gen_progress"] = new JsonObject { ["overall_percent"] = (i + 0.5) / n, ["current_percent"] = 0.5, ["preview"] = "data:image/png;base64," + Convert.ToBase64String(Png) } });
+            for (int k = 0; KeepDrawing; k++) { await Task.Delay(40); await Send(new JsonObject { ["gen_progress"] = new JsonObject { ["overall_percent"] = 0.5, ["current_percent"] = 0.5, ["preview"] = "data:image/png;base64," + Convert.ToBase64String(Png) } }); }
             await Send(new JsonObject { ["image"] = new JsonObject { ["image"] = "View/local/" + src, ["metadata"] = meta } });
         }
         if (!cut) await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", default);

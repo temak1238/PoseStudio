@@ -188,3 +188,4 @@ Neue Funktionen, neues Dateiformat, eine gemeinsame Bibliothek mit StichIT und V
 - Unter Windows nie aus zwei Threads gleichzeitig zeichnen: ANGLE stürzt sonst ab. Die Tests mit Grafikkontext laufen deshalb nacheinander.
 - Am Tablet noch zu prüfen: Malen mit dem Finger, Ablage des API-Schlüssels im Android Keystore, Tempo bei großen Bildern.
 - Rückmeldung 2026-12-26: Beim Scrollen wurden Regler und Felder mitbedient. Regler folgen dem Finger jetzt erst bei waagerechter Bewegung, Felder öffnen sich erst beim Antippen, das Mausrad verstellt keine Felder (`TouchGuard`).
+- Rückmeldung 2026-12-26 zu Test 6: Die Leiste unter dem Bild zeigt auch das laufende und wartende Bilder; ein gewähltes Bild bleibt stehen, bis man das laufende antippt. LoRAs sind einzeln einklappbar (Bild und Name).

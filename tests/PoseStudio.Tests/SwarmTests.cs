@@ -180,4 +180,31 @@ public sealed class SwarmTests : IDisposable
         Assert.EndsWith(".mp4", made.File); Assert.True(File.Exists(ResultStore.PosterOf(made.File!))); Assert.NotNull(await view.Hub.ThumbAsync(made)); Assert.Equal("Video/h3-fl2v", view.Hub.S.Video.Model);
         view.Results.Select(made); await Task.Delay(150); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"videoerg-{size}"); win.Close();
     });
+
+    [Fact]
+    public Task Laufendes_Bild_steht_in_der_Leiste_und_drängt_sich_nicht_vor() => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 1, Model = "Illustrious/wai" };
+        var (win, view) = await ViewTests.Open(1280, 800, s); var g = view.Generate; view.GoTo(Area.Generate); void Press(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Press(g.GoButton); await Until(() => view.Hub.Results.Done.Count() == 1, "erstes Bild"); var first = view.Hub.Results.Done.Single(); await Until(() => g.ShownItem == first, "fertiges Bild gezeigt");
+        _server.KeepDrawing = true; Press(g.GoButton); await Until(() => view.Hub.Queue.Current?.Preview != null, "Vorschau"); var now = view.Hub.Queue.Current!; await Until(() => g.ShownItem == now, "läuft mit"); Press(g.GoButton); await Until(() => view.Hub.Queue.Waiting == 1, "wartet"); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.Shot(win, "leiste");
+        Assert.True(g.GoButton.Bounds.Width > 150, "Einreihen ist zusammengedrückt"); ViewTests.CheckFits(win);
+        Assert.Equal(3, g.Strip.Count); Assert.Same(now, g.Strip[0].Item); Assert.False(g.Strip[1].Item.Done); Assert.Same(first, g.Strip[2].Item);
+        Press(g.Strip[2].Tile); await Task.Delay(500); Assert.Same(first, g.ShownItem); Assert.Equal(3, g.Strip[2].Tile.BorderThickness.Left);   // trotz neuer Vorschauen
+        Press(g.Strip[0].Tile); await Until(() => g.ShownItem == now, "wieder mitlaufen"); Press(g.Strip[2].Tile);
+        _server.KeepDrawing = false; await Until(() => view.Hub.Results.Done.Count() == 3 && !view.Hub.Queue.Running, "Ende"); await Task.Delay(200); Assert.Same(first, g.ShownItem); Assert.All(g.Strip, t => Assert.True(t.Item.Done));
+        Press(g.GoButton); await Until(() => view.Hub.Results.Done.Count() == 4, "neuer Lauf"); await Until(() => g.ShownItem == view.Hub.Results.Done.First(), "neues Bild gezeigt"); win.Close();
+    });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task LoRAs_zeigen_zugeklappt_nur_Bild_und_Name(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.GenerateTab = "Modell"; s.Swarm = new SwarmSettings { Url = _server.Url, Model = "Illustrious/wai", Loras = { new SwarmLora { Name = "Stil/tusche" }, new SwarmLora { Name = "Figur/ritter" }, new SwarmLora { Name = "Alt/weg" } } };
+        var (win, view) = await ViewTests.Open(w, h, s); string size = w > h ? "quer" : "hoch"; view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await Task.Delay(250); await ViewTests.Settle(win);
+        int Sliders() => view.Side.GetVisualDescendants().OfType<NumberSlider>().Count(c => c.IsEffectivelyVisible); Button Head(string name) => view.Side.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Einstellungen von " + name); void Press(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, Sliders()); Assert.True(Head("tusche").IsEffectivelyVisible && Head("ritter").IsEffectivelyVisible); Assert.Contains(view.Side.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Auf dem Server nicht gefunden."); ViewTests.CheckFits(win); ViewTests.Shot(win, $"loras-{size}");
+        Press(Head("tusche")); await ViewTests.Settle(win); Assert.Equal(1, Sliders()); ViewTests.CheckFits(win); ViewTests.Shot(win, $"loraauf-{size}"); view.SaveState(); Assert.Equal(["Stil/tusche"], Settings.Load(_dir).OpenLoras); Press(Head("tusche")); await ViewTests.Settle(win); Assert.Equal(0, Sliders()); win.Close();
+    });
 }

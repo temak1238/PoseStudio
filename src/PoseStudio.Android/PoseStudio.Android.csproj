@@ -11,8 +11,8 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <TrimMode>partial</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
-    <ApplicationDisplayVersion>Test 6</ApplicationDisplayVersion>
-    <ApplicationVersion>6</ApplicationVersion>
+    <ApplicationDisplayVersion>Test 7</ApplicationDisplayVersion>
+    <ApplicationVersion>7</ApplicationVersion>
     <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' And Exists('C:\Android\Sdk')">C:\Android\Sdk</AndroidSdkDirectory>
     <JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == '' And Exists('C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot')">C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot</JavaSdkDirectory>
   </PropertyGroup>

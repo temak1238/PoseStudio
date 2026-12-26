@@ -30,6 +30,8 @@ public sealed class GenQueue
     public bool Running => _running != null;
     /// <summary>Keine Verbindung: Die Aufträge warten, bis „Fortsetzen“ gedrückt wird oder die App wieder nach vorne kommt.</summary>
     public bool Paused { get; private set; }
+    /// <summary>Bild, das gerade entsteht.</summary>
+    public ResultItem? Current => _running?.Open.FirstOrDefault(i => !i.Done);
     public int Recovering => _lost.Sum(l => l.Open.Count(i => !i.Done));
     public double Progress { get; private set; }
     public string Status { get; private set; } = "";

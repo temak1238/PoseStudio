@@ -62,15 +62,19 @@ internal sealed partial class GeneratePage
     private Control LoraRow(Group g, List<SwarmLora> list, SwarmLora l)
     {
         var info = _hub.Link.Lora(l.Name); var tags = S.TagChoice(l.Name)?.All() ?? [];
-        var remove = Kit.Icon("clear", $"{l.Name} entfernen", () => { Set(() => list.Remove(l)); Dispatcher.UIThread.Post(g.Rebuild); }); Grid.SetColumn(remove, 2);
-        var name = new TextBlock { Text = info?.Short ?? Short(l.Name), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) }; Grid.SetColumn(name, 1);
+        var remove = Kit.Icon("clear", $"{l.Name} entfernen", () => { Set(() => { list.Remove(l); _all.OpenLoras.Remove(l.Name); }); Dispatcher.UIThread.Post(g.Rebuild); }); Grid.SetColumn(remove, 1);
+        var name = new TextBlock { Text = info?.Short ?? Short(l.Name), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0) };
         var on = g.Bind.Switch("Trigger-Wörter in den Prompt", () => l.Trigger != false, v => Set(() => l.Trigger = v));
         var words = Kit.Button("", () => _host.Run(() => TriggerAsync(l, info, g))); words.HorizontalContentAlignment = HorizontalAlignment.Left;
         words.Content = new TextBlock { Text = tags.Count > 0 ? string.Join(", ", tags) : info != null && string.IsNullOrWhiteSpace(info.Trigger) ? "Keine hinterlegt – eigene eintragen …" : "Trigger-Wörter wählen …", TextTrimming = TextTrimming.CharacterEllipsis };
-        var body = new StackPanel { Spacing = 8, Children = { new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { Picture(info?.PreviewUrl, 44, 44), name, remove } },
-            g.Bind.Slider("Stärke", -1, 2, () => l.Weight, v => Set(() => l.Weight = v), unit: 0.05), on, g.Bind.When(words, () => l.Trigger != false) } };
-        if (info == null && _hub.Link.Status == SwarmLink.State.Ready) body.Children.Insert(1, Kit.Text("Auf dem Server nicht gefunden.", "dim"));
-        var card = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12), Child = body }; card[!Border.BorderBrushProperty] = Res("Edge"); return card;
+        // Zugeklappt nur Bild und Name; Antippen der Zeile zeigt die Einstellungen
+        var more = new StackPanel { Spacing = 8, Margin = new Thickness(0, 8, 0, 0), IsVisible = _all.OpenLoras.Contains(l.Name), Children = { g.Bind.Slider("Stärke", -1, 2, () => l.Weight, v => Set(() => l.Weight = v), unit: 0.05), on, g.Bind.When(words, () => l.Trigger != false) } };
+        var arrow = new StrokeIcon { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center }; var pic = Picture(info?.PreviewUrl, 44, 44); Grid.SetColumn(pic, 1); Grid.SetColumn(name, 2);
+        var head = new Button { Classes = { "section" }, BorderThickness = new Thickness(0), Content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), Children = { arrow, pic, name } } }; AutomationProperties.SetName(head, "Einstellungen von " + (info?.Short ?? Short(l.Name)));
+        void Fold() { arrow.Kind = more.IsVisible ? "down" : "right"; } Fold();
+        head.Click += (_, _) => { more.IsVisible = !more.IsVisible; if (more.IsVisible) _all.OpenLoras.Add(l.Name); else _all.OpenLoras.Remove(l.Name); Fold(); };
+        var body = new StackPanel { Children = { new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { head, remove } }, more } }; if (info == null && _hub.Link.Status == SwarmLink.State.Ready) body.Children.Insert(1, Kit.Text("Auf dem Server nicht gefunden.", "dim"));
+        var card = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(12, 8), Child = body }; card[!Border.BorderBrushProperty] = Res("Edge"); return card;
     }
 
     private void FillLoras(Group g)
