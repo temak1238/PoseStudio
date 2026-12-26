@@ -65,9 +65,16 @@ public sealed class ResultList
     {
         string file = Path.Combine(Folder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{index}{ResultStore.ExtensionOf(serverPath)}");
         for (int n = 1; System.IO.File.Exists(file); n++) file = Path.Combine(Folder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{index}-{n}{ResultStore.ExtensionOf(serverPath)}");
-        await Task.Run(() => { System.IO.File.WriteAllBytes(file, data); ResultStore.Save(file, caption, seed, sent, serverPath); });
+        await Task.Run(() => { System.IO.File.WriteAllBytes(file, data); ResultStore.Save(file, caption, seed, sent, serverPath); if (ResultStore.IsVideo(file) && Poster(sent) is { } still) System.IO.File.WriteAllBytes(ResultStore.PosterOf(file), still); });
         item.File = file; item.ServerPath = serverPath; item.Seed = seed; item.Caption = caption; item.Done = true;
         item.Release(); SaveOrder(); item.Raise(); Finished?.Invoke(item);
+    }
+
+    /// <summary>Standbild eines Videos für die Kachel: das gesendete Startbild.</summary>
+    private static byte[]? Poster(JsonObject sent)
+    {
+        if (sent["initimage"]?.ToString() is not { } url || !url.StartsWith("data:")) return null;
+        try { return Convert.FromBase64String(url[(url.IndexOf(',') + 1)..]); } catch (FormatException) { return null; }
     }
 
     /// <summary>Stern merken (gesetzt wird er in SwarmUI).</summary>

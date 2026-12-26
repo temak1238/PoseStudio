@@ -13,6 +13,8 @@ public sealed class SwarmLink(Func<SwarmSettings> settings) : IDisposable
     public State Status { get; private set; }
     public string Text { get; private set; } = "Noch nicht verbunden.";
     public IReadOnlyList<SwarmModel> Models { get; private set; } = [];
+    /// <summary>Videomodelle; sie stehen nicht unter den Bildmodellen.</summary>
+    public IReadOnlyList<SwarmModel> Videos { get; private set; } = [];
     public IReadOnlyList<SwarmModel> Loras { get; private set; } = [];
     public IReadOnlyList<SwarmModel> ControlNets { get; private set; } = [];
     public IReadOnlyList<string> Vaes { get; private set; } = [];
@@ -50,11 +52,11 @@ public sealed class SwarmLink(Func<SwarmSettings> settings) : IDisposable
             {
                 string version = await c.ConnectAsync();
                 if (refresh) { Text = "SwarmUI liest seine Ordner neu ein …"; Changed?.Invoke(); await c.TriggerRefreshAsync(); }
-                var models = (await c.ListModelsAsync("Stable-Diffusion")).Where(m => VideoModels.FamilyOf(m) == null).ToArray();
+                var all = await c.ListModelsAsync("Stable-Diffusion"); var models = all.Where(m => VideoModels.FamilyOf(m) == null).ToArray();
                 var loras = await c.ListModelsAsync("LoRA"); var vaes = await c.ListModelsAsync("VAE"); var nets = await c.ListModelsAsync("ControlNet");
                 var values = await c.ListParamValuesAsync(["sampler", "scheduler", "refinerupscalemethod", "refinermethod", "vae", "yolomodelinternal"]);
                 // Der alte Client bleibt offen: Ein laufender Auftrag kann ihn noch brauchen
-                Client = c; Models = models; Loras = loras; ControlNets = nets; _values = values; Vaes = SwarmClient.VaeChoices(values.GetValueOrDefault("vae"), vaes); Yolos = values.GetValueOrDefault("yolomodelinternal") ?? [];
+                Client = c; Models = models; Videos = VideoModels.VideoModelsOf(all); Loras = loras; ControlNets = nets; _values = values; Vaes = SwarmClient.VaeChoices(values.GetValueOrDefault("vae"), vaes); Yolos = values.GetValueOrDefault("yolomodelinternal") ?? [];
                 SwarmSettings.PersonYolo = SwarmSettings.FindPersonYolo(Yolos);
                 if (s.ControlModel == "" && ControlNetsFor(s.Model).FirstOrDefault(n => n.Contains("3dpose", StringComparison.OrdinalIgnoreCase)) is { } pose) s.ControlModel = pose;
                 Status = State.Ready; Text = $"Verbunden mit SwarmUI {version}: {Models.Count} Modelle, {Loras.Count} LoRAs.";

@@ -51,8 +51,8 @@ public sealed class FakeSwarm : IDisposable
             "GetNewSession" => new() { ["session_id"] = "s1", ["user_id"] = "local", ["version"] = "Test 1" },
             "ListModels" => new() { ["files"] = q["subtype"]!.ToString() switch
             {
-                "Stable-Diffusion" => new JsonArray(Model("Illustrious/wai.safetensors", sdxl), Model("Anima/base.safetensors", "anima")),
-                "LoRA" => new JsonArray(Model("Stil/tusche.safetensors", sdxl, "ink style, monochrome"), Model("Figur/ritter.safetensors", sdxl)),
+                "Stable-Diffusion" => new JsonArray(Model("Illustrious/wai.safetensors", sdxl), Model("Anima/base.safetensors", "anima"), Model("Video/h3-fl2v.safetensors", "minimax-h3")),
+                "LoRA" => new JsonArray(Model("Stil/tusche.safetensors", sdxl, "ink style, monochrome"), Model("Figur/ritter.safetensors", sdxl), Model("Video/h3_fl2v_4step.safetensors", "minimax-h3/lora")),
                 "ControlNet" => new JsonArray(Model("anima_3dpose.safetensors", "anima"), Model("noob-depth.safetensors", sdxl)), _ => new JsonArray(),
             } },
             "ListT2IParams" => new() { ["list"] = new JsonArray(P("sampler", "euler", "dpmpp_2m"), P("scheduler", "normal", "karras"), P("refinerupscalemethod", "pixel-lanczos"), P("refinermethod", "PostApply"), P("vae", "None"), P("yolomodelinternal", "face_yolov8m.pt")) },
@@ -100,7 +100,7 @@ public sealed class FakeSwarm : IDisposable
         {
             if (i == drop && !cut) { cut = true; DropAfter = -1; ws.Abort(); }
             if (cut && Lose > 0) { Lose--; continue; }
-            string src = $"raw/2026-12-26/bild-{seed + i}-{Jobs.Count}.png"; var used = new JsonObject { ["prompt"] = p["prompt"]!.ToString(), ["seed"] = seed + i, ["width"] = p["width"]!.ToString(), ["height"] = p["height"]!.ToString(), ["model"] = p["model"]?.ToString(), ["steps"] = 20 };
+            string src = $"raw/2026-12-26/bild-{seed + i}-{Jobs.Count}" + (p.ContainsKey("videomodel") ? ".mp4" : ".png"); var used = new JsonObject { ["prompt"] = p["prompt"]!.ToString(), ["seed"] = seed + i, ["width"] = p["width"]!.ToString(), ["height"] = p["height"]!.ToString(), ["model"] = p["model"]?.ToString(), ["steps"] = 20 };
             if (p.ContainsKey("refinercontrolpercentage")) used["refinercontrolpercentage"] = 0.1;
             string meta = new JsonObject { ["sui_image_params"] = used }.ToJsonString(); lock (_history) _history.Add(new JsonObject { ["src"] = src, ["metadata"] = meta });
             if (cut) continue;

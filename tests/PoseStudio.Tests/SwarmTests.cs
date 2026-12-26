@@ -162,4 +162,22 @@ public sealed class SwarmTests : IDisposable
         ((Border)p.Children[0]).Height = 20; Lay(); Assert.Equal([0, 400, 400, 400], p.Children.Select(c => c.Bounds.X));
         p.Children[1].IsVisible = false; Lay(); Assert.Equal(0, p.Children[0].Bounds.X); Assert.Equal(400, p.Children[2].Bounds.X); p.Columns = 1; Lay(); Assert.All(p.Children.Where(c => c.IsVisible), c => Assert.Equal(0, c.Bounds.X)); return Task.CompletedTask;
     });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task Video_aus_einem_Ergebnis(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 2, Model = "Illustrious/wai" };
+        var (win, view) = await ViewTests.Open(w, h, s); string size = w > h ? "quer" : "hoch"; view.GoTo(Area.Generate); await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == 2, "Bilder"); view.GoTo(Area.Results); await ViewTests.Settle(win);
+        T? Get<T>(string name) where T : Control => win.GetVisualDescendants().OfType<T>().LastOrDefault(c => c.IsEffectivelyVisible && (Avalonia.Automation.AutomationProperties.GetName(c) == name || (c as ContentControl)?.Content as string == name));
+        async Task Press(string name) { Get<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); await ViewTests.Settle(win); }
+        await Press("Video daraus …"); await Until(() => Get<Button>("Video erzeugen") != null, "Fenster"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"video-{size}");
+        await Press("Video erzeugen"); await Until(() => Get<Button>("Schließen") != null, "Hinweis ohne Prompt"); await Press("Schließen"); await Until(() => Get<Button>("+ winkt") != null, "Fenster wieder da"); await Press("+ winkt");
+        await Press("Ergebnis …"); await Until(() => win.GetVisualDescendants().OfType<TilePicker>().Any(), "Auswahl"); win.GetVisualDescendants().OfType<TilePicker>().First().GetVisualDescendants().OfType<Button>().First(b => b.Content is StackPanel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); await Task.Delay(200); await ViewTests.Settle(win);
+        await Press("Video erzeugen"); await Until(() => view.Hub.Results.Done.Any(r => r.IsVideo), "Video"); var p = _server.Jobs[^1]; var made = view.Hub.Results.Done.First(r => r.IsVideo);
+        Assert.Equal("Video/h3-fl2v", p["videomodel"]!.ToString()); Assert.Equal("4", p["videosteps"]!.ToString()); Assert.Equal("Illustrious/wai", p["model"]!.ToString()); Assert.Contains("waves at the camera", p["prompt"]!.ToString()); Assert.Contains("<video> <lora:Video/h3_fl2v_4step", p["prompt"]!.ToString()); Assert.True(p.ContainsKey("videoendimage")); Assert.Equal(1, _server.Refreshes);
+        Assert.EndsWith(".mp4", made.File); Assert.True(File.Exists(ResultStore.PosterOf(made.File!))); Assert.NotNull(await view.Hub.ThumbAsync(made)); Assert.Equal("Video/h3-fl2v", view.Hub.S.Video.Model);
+        view.Results.Select(made); await Task.Delay(150); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"videoerg-{size}"); win.Close();
+    });
 }

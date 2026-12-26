@@ -106,6 +106,28 @@ internal sealed class SwarmHub
         Queue.Add(p, 1, $"Nachgebessert (Seed {r.Seed}, ×{GenRequest.F(S.RefinerUpscale)}, Refiner {GenRequest.F(S.RefinerControl * 100)} %" + (S.RefinerModel != "" ? ", Modell " + Path.GetFileName(S.RefinerModel) : "") + (S.RefineTurbo(sent, turbo) ? S.RefineTurboNote(p) : "") + ")");
     }
 
+    private bool _videoRead;
+
+    /// <summary>Video aus einem Ergebnis: Fenster zeigen und den Auftrag einreihen. Falsch = abgebrochen.</summary>
+    public async Task<bool> VideoAsync(ResultItem r)
+    {
+        var c = await Link.EnsureAsync();
+        if (Link.Videos.Count == 0) { await Host.MessageAsync("Video", "Auf dem SwarmUI-Server ist kein Videomodell installiert, z. B. MiniMax H3 oder Wan 2.2."); return false; }
+        var panel = new VideoPanel(this, r, await File.ReadAllBytesAsync(r.File!));
+        while (await Host.ShowAsync("Video aus dem Bild", panel, true, ("Abbrechen", null), ("Video erzeugen", true)) is true)
+        {
+            try
+            {
+                var (p, what, lora) = await panel.BuildAsync();
+                // Neu installierte LoRAs kennt der Server erst nach dem Neu-Einlesen (einmal je Sitzung)
+                if (lora && !_videoRead) { Host.Say("SwarmUI liest die LoRAs neu ein …", 60); await c.TriggerRefreshAsync(); _videoRead = true; }
+                Queue.Add(p, 1, what); Host.Say("Video ist eingereiht."); return true;
+            }
+            catch (InvalidOperationException ex) { await Host.MessageAsync("Video", ex.Message); }
+        }
+        return false;
+    }
+
     // ================================================================= Ergebnisse
 
     public async Task ToggleStarAsync(ResultItem r)

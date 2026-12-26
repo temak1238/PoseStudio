@@ -275,7 +275,7 @@ public sealed class MainView : UserControl, IHost
         for (int i = 0; i < buttons.Length; i++) { var (text, result) = buttons[i]; row.Children.Add(Kit.Button(text, () => Close(result), i == buttons.Length - 1 && result != null ? "go" : null)); }
         var head = Kit.Text(title, "title"); head.Margin = new Thickness(0, 0, 0, 14);
         DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(row, Dock.Bottom);
-        var box = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(16), Child = new DockPanel { Children = { head, row, body is ScrollViewer or DockPanel ? body : new ScrollViewer { Content = body } } } };
+        var box = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(16), Child = new DockPanel { Children = { head, row, body is ScrollViewer or DockPanel ? body : new ScrollViewer { Name = "Rolle", Padding = new Thickness(0, 0, 12, 0), Content = body } } } };
         Paint(box, Border.BackgroundProperty, "Panel");
         var scale = new LayoutTransformControl { Child = box, LayoutTransform = Kit.Zoom(_zoom), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var shade = new Border { Background = new SolidColorBrush(0xA0000000), Child = scale };
@@ -295,6 +295,8 @@ public sealed class MainView : UserControl, IHost
         if (_dialogs.Count == 0) return;
         var d = _dialogs[^1]; _dialogs.RemoveAt(_dialogs.Count - 1);
         _layers.Children.Remove(d.Shade); _scaled.Remove(d.Scale);
+        // Inhalt freigeben, damit derselbe Dialog noch einmal gezeigt werden kann
+        if (d.Box.Child is DockPanel p) { foreach (var s in p.Children.OfType<ScrollViewer>()) if (s.Name == "Rolle") s.Content = null; p.Children.Clear(); }
         d.Done.TrySetResult(result);
     }
 
