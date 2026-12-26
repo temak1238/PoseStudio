@@ -46,7 +46,11 @@ public sealed unsafe class SceneRenderer : IDisposable
 {
     private const int ShadowRes = 2048;
     private readonly GL _gl;
-    private readonly uint _figProg, _depthProg, _floorProg, _setProg, _backProg;
+    private readonly uint _figProg, _depthProg, _floorProg;
+    // Kulisse und Himmel: je Oberfläche bzw. Silhouette ein eigenes kleines Programm, übersetzt erst bei Bedarf. In einem Stück dauerte
+    // das unter Windows (Direct3D) über 10 s – bei jedem Programmstart, auch ohne Kulisse.
+    private readonly Dictionary<int, uint> _setProgs = new(), _backProgs = new();
+    private uint _setProg, _backProg;
     private readonly uint _floorVao, _floorVbo, _emptyVao;
     private readonly uint _shadowFbo, _shadowTex;
     private readonly Dictionary<Part, GpuMesh> _meshes = new();
@@ -76,8 +80,6 @@ public sealed unsafe class SceneRenderer : IDisposable
         _figProg = Program(Shaders.FigureVs, Shaders.FigureFs);
         _depthProg = Program(Shaders.FigureVs, Shaders.DepthFs);
         _floorProg = Program(Shaders.FloorVs, Shaders.FloorFs);
-        _setProg = Program(Shaders.SetVs, Shaders.SetFs);
-        _backProg = Program(Shaders.BackVs, Shaders.BackFs);
         _emptyVao = _gl.GenVertexArray();
 
         // Boden: 40 × 40 m bei y = 0
@@ -154,10 +156,28 @@ public sealed unsafe class SceneRenderer : IDisposable
         EnsureTarget(width, height, o.Samples);
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
         DrawScene(figures, cam, o, width, height, Kind.Scene, false);
-        _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _fbSamples > 0 ? _msFbo : _fbo);
-        _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, screenFbo);
-        _gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        if (_fbSamples > 0 && !_twoStep)
+        {
+            if (!_blitChecked) while (_gl.GetError() != GLEnum.NoError) { }
+            Blit(_msFbo, screenFbo, width, height);
+            // Mehrfachabtastung lässt sich nur in das gleiche Farbformat auflösen; andere Zielpuffer (z. B. BGRA von Avalonia) brauchen einen Zwischenschritt
+            if (!_blitChecked) { _blitChecked = true; _twoStep = _gl.GetError() == GLEnum.InvalidOperation; }
+        }
+        if (_fbSamples <= 0 || _twoStep)
+        {
+            if (_fbSamples > 0) Blit(_msFbo, _fbo, width, height);
+            Blit(_fbo, screenFbo, width, height);
+        }
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
+    }
+
+    private bool _blitChecked, _twoStep;
+
+    private void Blit(uint from, uint to, int width, int height)
+    {
+        _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, from);
+        _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, to);
+        _gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
     }
 
     /// <summary>Szene in den aktuell gebundenen Framebuffer zeichnen.</summary>
@@ -272,14 +292,13 @@ public sealed unsafe class SceneRenderer : IDisposable
         {
             if (set.Sky is { } sky)
             {
-                _gl.UseProgram(_backProg);
-                Int(_backProg, "uMode", 0);
+                UseBack(sky.Ridge);
                 _gl.Uniform4(Loc(_backProg, "uRect"), -1f, -1f, 1f, 1f);
                 Vec(_backProg, "uTop", C(skyCol.Top)); Vec(_backProg, "uHorizon", C(skyCol.Horizon));
                 Vec(_backProg, "uLook", look); Vec(_backProg, "uRight", right); Vec(_backProg, "uUp", up);
                 float ty = (float)Math.Tan(cam.VerticalFov * Math.PI / 360);
                 _gl.Uniform2(Loc(_backProg, "uTan"), ty * width / height, ty);
-                Flt(_backProg, "uClouds", (float)sky.Clouds); Int(_backProg, "uRidge", sky.Ridge); Vec(_backProg, "uRidgeCol", C(skyCol.Ridge));
+                Flt(_backProg, "uClouds", (float)sky.Clouds); Vec(_backProg, "uRidgeCol", C(skyCol.Ridge));
                 Flt(_backProg, "uEve", (float)day.Evening); Flt(_backProg, "uNight", (float)day.Night); Vec(_backProg, "uSun", V(day.Sun)); Vec(_backProg, "uMoon", V(day.Moon));
                 _gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
             }
@@ -302,7 +321,8 @@ public sealed unsafe class SceneRenderer : IDisposable
         // ---- Kulisse
         if (set != null)
         {
-            _gl.UseProgram(_setProg);
+            void Common(SetScene3D set)
+            {
             Mat(_setProg, "uViewProj", viewProj);
             Lights(_setProg, setAmb, setKeyDir, setKeyCol, fillDir, fillCol, rimDir, rimCol);
             Int(_setProg, "uShadowMap", 0);
@@ -319,12 +339,16 @@ public sealed unsafe class SceneRenderer : IDisposable
             Flt(_setProg, "uShadowStrength", setShadow);
             Flt(_setProg, "uShadowSpread", spread);
             Blobs(_setProg, figures, blobs, blobOpacity);
+            }
+            var ready = new HashSet<uint>();
             _gl.Enable(EnableCap.CullFace); _gl.CullFace(TriangleFace.Back);
             foreach (var (gm, part) in _setMeshes)
             {
                 var mat = part.Material;
+                UseSet((int)mat.Surface);
+                if (ready.Add(_setProg)) Common(set);
                 Vec(_setProg, "uColor", C(mat.Color));
-                Vec(_setProg, "uColor2", C(mat.Color2)); Int(_setProg, "uKind", (int)mat.Surface); Flt(_setProg, "uSeed", (float)mat.Seed);
+                Vec(_setProg, "uColor2", C(mat.Color2)); Flt(_setProg, "uSeed", (float)mat.Seed);
                 Flt(_setProg, "uSpot", mat.Spot ? 1 : 0); Flt(_setProg, "uProp", mat.Prop ? 1 : 0);
                 _gl.Uniform4(Loc(_setProg, "uWall"), (float)(mat.Wall?.N.X ?? 0), (float)(mat.Wall?.N.Y ?? 0), (float)(mat.Wall?.N.Z ?? 0), (float)(mat.Wall?.D ?? 0));
                 if (mat.TwoSided) _gl.Disable(EnableCap.CullFace); else _gl.Enable(EnableCap.CullFace);
@@ -480,8 +504,7 @@ public sealed unsafe class SceneRenderer : IDisposable
             _ => (w, h),
         };
         float x0 = (float)(-dw / width), x1 = (float)(dw / width), y0 = (float)(-dh / height), y1 = (float)(dh / height);
-        _gl.UseProgram(_backProg);
-        Int(_backProg, "uMode", 1);
+        UseBack(-1);
         Int(_backProg, "uTex", 1);
         _gl.Uniform4(Loc(_backProg, "uRect"), x0, y0, x1, y1);
         _gl.ActiveTexture(TextureUnit.Texture1);
@@ -720,10 +743,26 @@ public sealed unsafe class SceneRenderer : IDisposable
         DeleteTarget();
         _gl.DeleteFramebuffer(_shadowFbo); _gl.DeleteTexture(_shadowTex);
         _gl.DeleteVertexArray(_floorVao); _gl.DeleteBuffer(_floorVbo); _gl.DeleteVertexArray(_emptyVao);
-        foreach (var p in new[] { _figProg, _depthProg, _floorProg, _setProg, _backProg }) _gl.DeleteProgram(p);
+        foreach (var p in new[] { _figProg, _depthProg, _floorProg }.Concat(_setProgs.Values).Concat(_backProgs.Values)) _gl.DeleteProgram(p);
     }
 
     // ================================================================= Hilfen
+
+    private void UseSet(int kind)
+    {
+        if (!_setProgs.TryGetValue(kind, out _setProg)) _setProgs[kind] = _setProg = Program(Shaders.SetVs, Define(Shaders.SetFs, $"#define uKind {kind}"));
+        _gl.UseProgram(_setProg);
+    }
+
+    /// <summary>ridge = Silhouette am Horizont, -1 = Bild statt Himmel.</summary>
+    private void UseBack(int ridge)
+    {
+        if (!_backProgs.TryGetValue(ridge, out _backProg))
+            _backProgs[ridge] = _backProg = Program(Shaders.BackVs, Define(Shaders.BackFs, $"#define uMode {(ridge < 0 ? 1 : 0)}\n#define uRidge {Math.Max(0, ridge)}"));
+        _gl.UseProgram(_backProg);
+    }
+
+    private static string Define(string src, string lines) { int i = src.IndexOf('\n') + 1; return src[..i] + lines + "\n" + src[i..]; }
 
     private uint Program(string vs, string fs)
     {

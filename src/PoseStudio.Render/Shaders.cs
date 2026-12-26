@@ -210,7 +210,6 @@ internal static class Shaders
         in vec3 vWorld;
         in vec3 vNrm;
         in vec2 vUv;
-        uniform int uKind;
         uniform vec3 uColor;
         uniform vec3 uColor2;
         uniform float uSeed;
@@ -447,13 +446,11 @@ internal static class Shaders
         precision highp float;
         precision highp int;
         in vec2 vUv;               // v = 0 oben
-        uniform int uMode;         // 0 Himmel, 1 Bild
         uniform vec3 uTop;
         uniform vec3 uHorizon;
         uniform vec3 uLook; uniform vec3 uRight; uniform vec3 uUp;
         uniform vec2 uTan;         // halbes Sichtfeld (x, y)
         uniform float uClouds;
-        uniform int uRidge;        // 0 keine, 1 Hügel, 2 Berge, 3 Tafelberge, 4 Bäume, 5 Inseln
         uniform vec3 uRidgeCol;
         uniform float uEve; uniform float uNight;   // Anteil Abend, Nacht
         uniform vec3 uSun; uniform vec3 uMoon;
