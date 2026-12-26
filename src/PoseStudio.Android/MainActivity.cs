@@ -1,6 +1,8 @@
 using Android.App;
 using Android.Content.PM;
+using Android.OS;
 using Android.Runtime;
+using AndroidX.Core.View;
 using Avalonia;
 using Avalonia.Android;
 
@@ -8,7 +10,28 @@ namespace PoseStudio.Droid;
 
 [Activity(Theme = "@style/PoseStudio", Icon = "@mipmap/appicon", MainLauncher = true, Exported = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.UiMode | ConfigChanges.Density)]
-public class MainActivity : AvaloniaMainActivity;
+public class MainActivity : AvaloniaMainActivity
+{
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        PoseStudio.App.App.DarkChanged += ShowBars;
+        ShowBars(PoseStudio.App.App.IsDark);
+    }
+
+    protected override void OnDestroy()
+    {
+        PoseStudio.App.App.DarkChanged -= ShowBars;
+        base.OnDestroy();
+    }
+
+    /// <summary>Uhr und Akku auf hellem Grund dunkel zeichnen und umgekehrt.</summary>
+    private void ShowBars(bool dark)
+    {
+        if (Window is not { } w || WindowCompat.GetInsetsController(w, w.DecorView) is not { } bars) return;
+        bars.AppearanceLightStatusBars = bars.AppearanceLightNavigationBars = !dark;
+    }
+}
 
 [Application]
 public class MainApplication(nint handle, JniHandleOwnership transfer) : AvaloniaAndroidApplication<PoseStudio.App.App>(handle, transfer)

@@ -1,6 +1,6 @@
 # Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
 
-Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) gebaut und am Tablet getestet: CoreCLR ist flüssig, Mono nicht. Vorbild: StichIT und VektorStudio.
+Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) gebaut, Test am Tablet offen. Vorbild: StichIT und VektorStudio.
 
 ## Ziel
 
@@ -120,8 +120,18 @@ Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es 
   Oberfläche, erst bei Bedarf.
 - Test am Tablet durch den Benutzer (Adreno 732, 1600 × 2474): CoreCLR flüssig, Zieh-Schritt 21 ms, 27 Bilder/s (Schnee). Mono unbrauchbar, Zieh-Schritt
   575 ms, 2 Bilder/s (Wald). **Festlegung: CoreCLR.** Die Laufzeit-Anzeige im Prototyp stimmt nicht, sie zeigt auch bei Mono „CoreCLR“.
-- Offen für Stufe 1: Auch reines Drehen erreicht nur 23–27 Bilder/s, obwohl das Zeichnen den Prozessor nur 3–6 ms kostet. Ursache suchen (vermutlich
-  Grafikkarte bei voller Auflösung). Drehen des Geräts und Wechsel in andere Apps sind noch nicht bestätigt.
+- Drehen des Geräts und Wechsel in andere Apps vom Benutzer bestätigt. Ohne Kulisse 133 Bilder/s beim Drehen, mit Kulisse 23–27; dazu flackerten
+  Schatten der Kulisse. Beides in Stufe 1 bearbeitet.
+
+### Stand Stufe 1 (2026-12-26)
+
+- Rahmen mit den drei Bereichen, Bedienfeld quer rechts und hochkant unten, einklappbar; Menü mit Design, Größe der Bedienung und Messlauf;
+  Bausteine in `Kit.cs`, Einstellungen in `Settings.cs`. Im Bereich Posieren gehen schon Szene, Kamera, Ziehen und Rückgängig.
+- `docs/Funktionsliste.md` ist die Liste, an der jede weitere Stufe abgehakt wird.
+- Flackern: Die dunklen Flecken unter Bäumen lagen auf gleicher Höhe übereinander und wechselten sich ab. Jetzt gewinnt immer der dunkelste.
+- Tempo: Muster aus einer Zufallstabelle statt vier Berechnungen je Abfrage, verdeckte Flächen und Himmel werden nicht mehr berechnet. In Software etwa
+  doppelt so schnell; das Muster im Detail weicht leicht ab. Reicht das nicht, zeichnet die Ansicht beim Bewegen gröber und in Ruhe wieder scharf.
+- Tests in `tests/PoseStudio.Tests`: Rahmen in beiden Lagen bei 60, 100 und 130 %, Einstellungen, Flackern der Kulissen.
 
 ## Testen
 

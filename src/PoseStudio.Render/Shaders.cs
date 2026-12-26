@@ -214,8 +214,6 @@ internal static class Shaders
         uniform vec3 uColor2;
         uniform float uSeed;
         uniform float uSpot;
-        uniform float uProp;
-        uniform vec4 uWall;         // Wand, an der das Teil hängt (Normale, Abstand); 0 = keine
         uniform vec3 uCamPos;
         uniform vec3 uLook;
         uniform float uFigDist;     // Abstand Kamera–Figur in Blickrichtung
@@ -235,6 +233,7 @@ internal static class Shaders
         uniform vec3 uFillDir; uniform vec3 uFillCol;
         uniform vec3 uRimDir;  uniform vec3 uRimCol;
         uniform sampler2DShadow uShadowMap;
+        uniform highp sampler2D uNoise;
         uniform mat4 uLightVP;
         uniform float uShadowOn;
         uniform float uShadowStrength;
@@ -251,7 +250,8 @@ internal static class Shaders
         }
         float noise(vec2 p) {
             vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+            vec4 h = texelFetch(uNoise, ivec2(i) & 255, 0);   // Zufallswerte der vier Ecken, vorberechnet (SceneRenderer.NoiseTexture)
+            return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
         }
         float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; } return s / 0.9375; }
         // Anteil einer Linie (Breite w) am Rasterrand, kantengeglättet
@@ -310,8 +310,7 @@ internal static class Shaders
 
         void main() {
             vec3 v = vWorld - uCamPos; float dist = length(v); v /= max(dist, 1e-4);
-            if (uProp > 0.5 && dot(vWorld - uCamPos, uLook) < uFigDist - 0.9) discard;   // steht vor der Figur
-            if (dot(uWall.xyz, uWall.xyz) > 0.5 && dot(uCamPos, uWall.xyz) < uWall.w) discard;            // Kamera hinter der Wand
+            if (uCut == 1 && dot(vWorld - uCamPos, uLook) < uFigDist - 0.9) discard;   // Gegenstand vor der Figur
             vec3 n = normalize(vNrm); if (dot(n, v) > 0.0 && (uKind == 11 || uKind == 19 || uKind == 21 || uKind == 22 || uKind == 0)) n = -n;
             vec2 p = vWorld.xz; vec3 base = uColor; vec3 add = vec3(0.0); float recv = 1.0, near = clamp(1.6 - dist / 16.0, 0.0, 1.0);
             if (uKind == 1) {            // Gras
@@ -437,7 +436,7 @@ internal static class Shaders
         void main() {
             vec2 c = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
             vUv = vec2(c.x, 1.0 - c.y);
-            gl_Position = vec4(mix(uRect.xy, uRect.zw, c), 0.0, 1.0);
+            gl_Position = vec4(mix(uRect.xy, uRect.zw, c), 1.0, 1.0);   // ganz hinten
         }
         """;
 
@@ -456,6 +455,7 @@ internal static class Shaders
         uniform vec3 uSun; uniform vec3 uMoon;
         vec3 tm(vec3 d, vec3 e, vec3 n) { return mix(mix(d, e, uEve), n, uNight); }
         uniform sampler2D uTex;
+        uniform highp sampler2D uNoise;
         out vec4 fragColor;
         float hash(vec2 p) {
             uvec2 q = uvec2(ivec2(floor(p)) + ivec2(32768));
@@ -464,7 +464,8 @@ internal static class Shaders
         }
         float noise(vec2 p) {
             vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+            vec4 h = texelFetch(uNoise, ivec2(i) & 255, 0);   // Zufallswerte der vier Ecken, vorberechnet (SceneRenderer.NoiseTexture)
+            return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
         }
         float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; } return s / 0.96875; }
         void main() {

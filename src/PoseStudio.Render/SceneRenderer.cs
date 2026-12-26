@@ -52,7 +52,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly Dictionary<int, uint> _setProgs = new(), _backProgs = new();
     private uint _setProg, _backProg;
     private readonly uint _floorVao, _floorVbo, _emptyVao;
-    private readonly uint _shadowFbo, _shadowTex;
+    private readonly uint _shadowFbo, _shadowTex, _noiseTex;
     private readonly Dictionary<Part, GpuMesh> _meshes = new();
     private readonly Dictionary<G.MeshGeometry3D, GpuMesh> _extras = new(ReferenceEqualityComparer.Instance);
     private readonly List<GpuMesh> _extraMeshes = new();
@@ -91,6 +91,8 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gl.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 12, (void*)0);
         _gl.EnableVertexAttribArray(0);
         _gl.BindVertexArray(0);
+
+        _noiseTex = NoiseTexture();
 
         // Schattenkarte (Tiefentextur mit Vergleich → Hardware-PCF)
         _shadowTex = _gl.GenTexture();
@@ -144,40 +146,44 @@ public sealed unsafe class SceneRenderer : IDisposable
     }
 
     /// <summary>Auf den Bildschirm (Framebuffer <paramref name="screenFbo"/>) zeichnen – mit Kantenglättung über einen
-    /// eigenen Mehrfachabtastungs-Puffer, da Fensterpuffer auf Android meist ohne MSAA kommen.</summary>
-    public void DrawToScreen(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height, uint screenFbo = 0)
+    /// eigenen Mehrfachabtastungs-Puffer, da Fensterpuffer auf Android meist ohne MSAA kommen. <paramref name="quality"/> unter 1 rechnet
+    /// mit weniger Bildpunkten und vergrößert (während einer Bewegung auf langsamen Geräten).</summary>
+    public void DrawToScreen(IReadOnlyList<Mannequin> figures, OrbitCamera cam, GlSceneOptions o, int width, int height, uint screenFbo = 0, double quality = 1)
     {
-        if (o.Samples <= 0)
+        bool full = quality >= 0.999;
+        if (o.Samples <= 0 && full)
         {
             _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
             DrawScene(figures, cam, o, width, height, Kind.Scene, false);
             return;
         }
-        EnsureTarget(width, height, o.Samples);
+        int w = full ? width : Math.Max(1, (int)(width * quality)), h = full ? height : Math.Max(1, (int)(height * quality));
+        EnsureTarget(w, h, o.Samples);
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbSamples > 0 ? _msFbo : _fbo);
-        DrawScene(figures, cam, o, width, height, Kind.Scene, false);
-        if (_fbSamples > 0 && !_twoStep)
+        DrawScene(figures, cam, o, w, h, Kind.Scene, false);
+        bool direct = full && _fbSamples > 0 && !_twoStep;
+        if (direct)
         {
             if (!_blitChecked) while (_gl.GetError() != GLEnum.NoError) { }
-            Blit(_msFbo, screenFbo, width, height);
+            Blit(_msFbo, screenFbo, w, h, width, height);
             // Mehrfachabtastung lässt sich nur in das gleiche Farbformat auflösen; andere Zielpuffer (z. B. BGRA von Avalonia) brauchen einen Zwischenschritt
             if (!_blitChecked) { _blitChecked = true; _twoStep = _gl.GetError() == GLEnum.InvalidOperation; }
         }
-        if (_fbSamples <= 0 || _twoStep)
+        if (!direct || _twoStep)
         {
-            if (_fbSamples > 0) Blit(_msFbo, _fbo, width, height);
-            Blit(_fbo, screenFbo, width, height);
+            if (_fbSamples > 0) Blit(_msFbo, _fbo, w, h, w, h);
+            Blit(_fbo, screenFbo, w, h, width, height);
         }
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, screenFbo);
     }
 
     private bool _blitChecked, _twoStep;
 
-    private void Blit(uint from, uint to, int width, int height)
+    private void Blit(uint from, uint to, int w, int h, int toW, int toH)
     {
         _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, from);
         _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, to);
-        _gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        _gl.BlitFramebuffer(0, 0, w, h, 0, 0, toW, toH, ClearBufferMask.ColorBufferBit, w == toW && h == toH ? BlitFramebufferFilter.Nearest : BlitFramebufferFilter.Linear);
     }
 
     /// <summary>Szene in den aktuell gebundenen Framebuffer zeichnen.</summary>
@@ -288,11 +294,13 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         _gl.Disable(EnableCap.DepthTest);
         _gl.BindVertexArray(_emptyVao);
-        if (set != null && !o.Transparent)
+        // Himmel erst hinter allem anderen: verdeckte Bildpunkte kosten dann nichts. Mit Hintergrundbild muss er vor dem Bild kommen.
+        bool lateSky = set?.Sky != null && !o.Transparent && o.BackgroundImage == null;
+        void DrawSky()
         {
-            if (set.Sky is { } sky)
+            if (set?.Sky is { } sky)
             {
-                UseBack(sky.Ridge);
+                UseBack(sky.Ridge); Noise(_backProg);
                 _gl.Uniform4(Loc(_backProg, "uRect"), -1f, -1f, 1f, 1f);
                 Vec(_backProg, "uTop", C(skyCol.Top)); Vec(_backProg, "uHorizon", C(skyCol.Horizon));
                 Vec(_backProg, "uLook", look); Vec(_backProg, "uRight", right); Vec(_backProg, "uUp", up);
@@ -300,14 +308,16 @@ public sealed unsafe class SceneRenderer : IDisposable
                 _gl.Uniform2(Loc(_backProg, "uTan"), ty * width / height, ty);
                 Flt(_backProg, "uClouds", (float)sky.Clouds); Vec(_backProg, "uRidgeCol", C(skyCol.Ridge));
                 Flt(_backProg, "uEve", (float)day.Evening); Flt(_backProg, "uNight", (float)day.Night); Vec(_backProg, "uSun", V(day.Sun)); Vec(_backProg, "uMoon", V(day.Moon));
+                _gl.BindVertexArray(_emptyVao);
                 _gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
             }
-            else if (set.Backdrop is { } bd)
+            else if (set?.Backdrop is { } bd)
             {
                 _gl.ClearColor(bd.R / 255f, bd.G / 255f, bd.B / 255f, 1f);
                 _gl.Clear(ClearBufferMask.ColorBufferBit);
             }
         }
+        if (set != null && !o.Transparent && !lateSky) DrawSky();
         if (kind == Kind.Scene && o.BackgroundImage is { } img) DrawImage(img, o.BackgroundStretch, width, height);
 
         _gl.Enable(EnableCap.DepthTest);
@@ -318,14 +328,14 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gl.ActiveTexture(TextureUnit.Texture0);
         _gl.BindTexture(TextureTarget.Texture2D, _shadowTex);
 
-        // ---- Kulisse
-        if (set != null)
+        // ---- Kulisse (nach den Figuren, dann Himmel, zuletzt die Flecken unter Bäumen und Gegenständen)
+        void DrawSet(SetScene3D set)
         {
             void Common(SetScene3D set)
             {
             Mat(_setProg, "uViewProj", viewProj);
             Lights(_setProg, setAmb, setKeyDir, setKeyCol, fillDir, fillCol, rimDir, rimCol);
-            Int(_setProg, "uShadowMap", 0);
+            Int(_setProg, "uShadowMap", 0); Noise(_setProg);
             Vec(_setProg, "uCamPos", V(cam.Position)); Vec(_setProg, "uLook", look);
             // Gegenstände vor der vordersten Figur ausblenden
             Flt(_setProg, "uFigDist", figures.Count == 0 ? 0 : figures.Min(f => Vector3.Dot(V(f.PelvisWorld) - V(cam.Position), look)));
@@ -341,20 +351,29 @@ public sealed unsafe class SceneRenderer : IDisposable
             Blobs(_setProg, figures, blobs, blobOpacity);
             }
             var ready = new HashSet<uint>();
-            _gl.Enable(EnableCap.CullFace); _gl.CullFace(TriangleFace.Back);
-            foreach (var (gm, part) in _setMeshes)
+            void DrawPart(GpuMesh gm, SetMaterial mat)
             {
-                var mat = part.Material;
-                UseSet((int)mat.Surface);
+                // hängt an einer Wand, hinter der die Kamera steht: unsichtbar
+                if (mat.Wall is { } wall && Vector3.Dot(V(cam.Position), V(wall.N)) < (float)wall.D) return;
+                UseSet((int)mat.Surface, mat.Prop);
                 if (ready.Add(_setProg)) Common(set);
                 Vec(_setProg, "uColor", C(mat.Color));
                 Vec(_setProg, "uColor2", C(mat.Color2)); Flt(_setProg, "uSeed", (float)mat.Seed);
-                Flt(_setProg, "uSpot", mat.Spot ? 1 : 0); Flt(_setProg, "uProp", mat.Prop ? 1 : 0);
-                _gl.Uniform4(Loc(_setProg, "uWall"), (float)(mat.Wall?.N.X ?? 0), (float)(mat.Wall?.N.Y ?? 0), (float)(mat.Wall?.N.Z ?? 0), (float)(mat.Wall?.D ?? 0));
+                Flt(_setProg, "uSpot", mat.Spot ? 1 : 0);
                 if (mat.TwoSided) _gl.Disable(EnableCap.CullFace); else _gl.Enable(EnableCap.CullFace);
                 _gl.BindVertexArray(gm.Vao);
                 _gl.DrawElements(PrimitiveType.Triangles, (uint)gm.Count, DrawElementsType.UnsignedInt, null);
             }
+            _gl.Enable(EnableCap.CullFace); _gl.CullFace(TriangleFace.Back);
+            // Gegenstände zuerst, dann der große Boden: was sie verdecken, muss nicht berechnet werden
+            foreach (var (gm, part) in _setMeshes) if (part.Material is { Spot: false, Prop: true }) DrawPart(gm, part.Material);
+            foreach (var (gm, part) in _setMeshes) if (part.Material is { Spot: false, Prop: false }) DrawPart(gm, part.Material);
+            _gl.Disable(EnableCap.CullFace);
+            if (lateSky) DrawSky();
+            // Flecken liegen auf gleicher Höhe übereinander. Der jeweils dunkelste gewinnt – so ist die Reihenfolge egal und nichts flackert.
+            _gl.Enable(EnableCap.Blend); _gl.BlendEquation(BlendEquationModeEXT.Min); _gl.DepthMask(false);
+            foreach (var (gm, part) in _setMeshes) if (part.Material.Spot) DrawPart(gm, part.Material);
+            _gl.DepthMask(true); _gl.BlendEquation(BlendEquationModeEXT.FuncAdd); _gl.Disable(EnableCap.Blend);
             _gl.Disable(EnableCap.CullFace);
         }
 
@@ -476,6 +495,7 @@ public sealed unsafe class SceneRenderer : IDisposable
             _gl.CullFace(TriangleFace.Back);
             Flt(_figProg, "uExtrude", 0);
         }
+        if (set != null) DrawSet(set);
         _gl.Disable(EnableCap.CullFace);
         _gl.BindVertexArray(0);
     }
@@ -683,6 +703,37 @@ public sealed unsafe class SceneRenderer : IDisposable
         return id;
     }
 
+    /// <summary>Zufallswerte für das Muster-Rauschen der Kulissen: je Zelle die vier Ecken in einem Bildpunkt. Ein Zugriff statt vier Berechnungen –
+    /// am Tablet war das Rechnen der Muster die Bremse. Wiederholt sich alle 256 Zellen; Werte wie hash() im Shader.</summary>
+    private uint NoiseTexture()
+    {
+        const int n = 256;
+        static float Hash(int x, int y)
+        {
+            unchecked
+            {
+                if (x >= n / 2) x -= n; if (y >= n / 2) y -= n;
+                uint h = (uint)(x + 32768) * 374761393u + (uint)(y + 32768) * 668265263u; h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xffffffu) / 16777215f;
+            }
+        }
+        var d = new float[n * n * 4];
+        for (int y = 0, k = 0; y < n; y++)
+            for (int x = 0; x < n; x++) { int x1 = (x + 1) % n, y1 = (y + 1) % n; d[k++] = Hash(x, y); d[k++] = Hash(x1, y); d[k++] = Hash(x, y1); d[k++] = Hash(x1, y1); }
+        uint id = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture2D, id);
+        fixed (float* p = d) _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba16f, n, n, 0, PixelFormat.Rgba, PixelType.Float, p);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+        return id;
+    }
+
+    private void Noise(uint prog)
+    {
+        Int(prog, "uNoise", 2);
+        _gl.ActiveTexture(TextureUnit.Texture2); _gl.BindTexture(TextureTarget.Texture2D, _noiseTex); _gl.ActiveTexture(TextureUnit.Texture0);
+    }
+
     /// <summary>Hintergrundbild freigeben (z. B. wenn ein neues gewählt wurde).</summary>
     public void ForgetImage(GlImage img)
     {
@@ -741,16 +792,18 @@ public sealed unsafe class SceneRenderer : IDisposable
         foreach (var id in _textures.Values) _gl.DeleteTexture(id);
         _textures.Clear();
         DeleteTarget();
-        _gl.DeleteFramebuffer(_shadowFbo); _gl.DeleteTexture(_shadowTex);
+        _gl.DeleteFramebuffer(_shadowFbo); _gl.DeleteTexture(_shadowTex); _gl.DeleteTexture(_noiseTex);
         _gl.DeleteVertexArray(_floorVao); _gl.DeleteBuffer(_floorVbo); _gl.DeleteVertexArray(_emptyVao);
         foreach (var p in new[] { _figProg, _depthProg, _floorProg }.Concat(_setProgs.Values).Concat(_backProgs.Values)) _gl.DeleteProgram(p);
     }
 
     // ================================================================= Hilfen
 
-    private void UseSet(int kind)
+    /// <summary>cut = Gegenstand, der vor der Figur ausgeblendet wird. Ohne dieses Verwerfen kann die Grafikkarte verdeckte Flächen früh aussortieren.</summary>
+    private void UseSet(int kind, bool cut)
     {
-        if (!_setProgs.TryGetValue(kind, out _setProg)) _setProgs[kind] = _setProg = Program(Shaders.SetVs, Define(Shaders.SetFs, $"#define uKind {kind}"));
+        int key = kind * 2 + (cut ? 1 : 0);
+        if (!_setProgs.TryGetValue(key, out _setProg)) _setProgs[key] = _setProg = Program(Shaders.SetVs, Define(Shaders.SetFs, $"#define uKind {kind}\n#define uCut {(cut ? 1 : 0)}"));
         _gl.UseProgram(_setProg);
     }
 

@@ -1,0 +1,250 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+namespace PoseStudio.App;
+
+/// <summary>Rahmen der App: Kopfleiste mit den drei Bereichen und Menü, darunter die Ansicht und das Bedienfeld.
+/// Quer steht das Bedienfeld rechts, hochkant unten. Die 3D-Ansicht wird von der Größe der Bedienung nicht mitskaliert und bleibt scharf.</summary>
+public sealed class MainView : UserControl
+{
+    private const double SideWidth = 372;
+
+    private readonly Settings _settings;
+    private readonly List<LayoutTransformControl> _scaled = new();
+    private readonly PosePage _pose;
+    private readonly AreaPage[] _pages;
+    private readonly Grid _body = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("*,Auto") };
+    private readonly Panel _main = new() { ClipToBounds = true };
+    private readonly Border _side = new();
+    private readonly LayoutTransformControl _sideScale;
+    private readonly Button _fold = Kit.Icon("right", "Bedienfeld ausblenden");
+    private readonly Button _undo, _redo, _menu;
+    private readonly Chips _areas;
+    private readonly LayoutTransformControl _menuScale = new();
+    private readonly NumberSlider _scale;
+    private readonly Border _shade, _pill;
+    private readonly TextBlock _dialogTitle = Kit.Text("", "title"), _pillText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly SelectableTextBlock _dialogText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 14, LineHeight = 21 };
+    private readonly DispatcherTimer _pillTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private double _zoom = 1;
+
+    public MainView() : this(new Settings()) { }
+
+    public MainView(Settings settings)
+    {
+        _settings = settings;
+        if (Application.Current is { } app) app.RequestedThemeVariant = App.ThemeOf(settings.Dark);
+        this[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Ground");
+        this[!ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Text");
+
+        _pose = new PosePage(settings);
+        _pages = [_pose, new GeneratePage(settings), new ResultsPage()];
+
+        // ---- Kopfleiste
+        _menu = Kit.Icon("menu", "Menü");
+        _areas = new Chips("Bereiche", ["Posieren", "Generieren", "Ergebnisse"], 3, (int)settings.Area, "area");
+        _areas.Picked += i => GoTo((Area)i);
+        _undo = Kit.Icon("undo", "Rückgängig (Strg+Z)", _pose.Undo);
+        _redo = Kit.Icon("redo", "Wiederholen (Strg+Y)", _pose.Redo);
+        _pose.HistoryChanged += UpdateUndo;
+        var areaBox = new Border { Padding = new Thickness(4), CornerRadius = new CornerRadius(13), Child = _areas };
+        Paint(areaBox, Border.BackgroundProperty, "Field");
+        var bar = new Border { Padding = new Thickness(12, 7), BorderThickness = new Thickness(0, 0, 0, 1), Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _menu, areaBox, _undo, _redo } } };
+        Paint(bar, Border.BackgroundProperty, "Bar"); Paint(bar, Border.BorderBrushProperty, "Line");
+
+        // ---- Menü
+        var design = new Chips("Design", ["Automatisch", "Hell", "Dunkel"], 3, settings.Dark switch { false => 1, true => 2, _ => 0 });
+        design.Picked += i => { _settings.Dark = i switch { 1 => false, 2 => true, _ => null }; if (Application.Current is { } a) a.RequestedThemeVariant = App.ThemeOf(_settings.Dark); };
+        _scale = new NumberSlider("Größe der Bedienung in %", Settings.MinScale, Settings.MaxScale, settings.Scale);
+        _scale.ValueChanged += SetScale;
+        var test = Kit.Button("Messlauf der 3D-Ansicht (10 Sekunden)", async () => await MeasureAsync(), "menu");
+        _menuScale.Child = new ScrollViewer
+        {
+            Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4), Children = {
+                Kit.Labeled("Design", design), _scale, test,
+                Kit.Text("Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
+                Kit.Text("Version " + Version, "dim") } },
+        };
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = _menuScale };
+        // Erst beim Öffnen anpassen: Der Regler würde sonst unter dem Finger wegrutschen
+        flyout.Opening += (_, _) => { _menuScale.LayoutTransform = Kit.Zoom(_zoom); _menuScale.MaxHeight = Math.Max(200, Bounds.Height - 70 * _zoom - 30); };
+        flyout.Closed += (_, _) => SaveState();
+        _menu.Flyout = flyout;
+
+        // ---- Ansicht und Bedienfeld
+        foreach (var p in _pages) _main.Children.Add(p.Main);
+        foreach (var c in _pose.Floating) Register(c);
+        _fold.Click += (_, _) => { _settings.PanelHidden = !_settings.PanelHidden; Arrange(); };
+        var sides = new Panel(); foreach (var p in _pages) sides.Children.Add(p.Side);
+        _side.Child = sides;
+        Paint(_side, Border.BackgroundProperty, "Panel"); Paint(_side, Border.BorderBrushProperty, "Line");
+        _sideScale = Scaled(_side);
+        var foldScale = Scaled(_fold); foldScale.Margin = new Thickness(10);
+        _main.Children.Add(foldScale);
+        _body.Children.AddRange([_main, _sideScale]);
+        var barScale = Scaled(bar);
+        Grid.SetRow(_body, 1);
+
+        // ---- Hinweis und Dialog
+        _pill = new Border { Classes = { "float" }, Padding = new Thickness(16, 10), Margin = new Thickness(20, 0, 20, 78), MaxWidth = 460, IsVisible = false, IsHitTestVisible = false, Child = _pillText };
+        var pillScale = Scaled(_pill); pillScale.HorizontalAlignment = HorizontalAlignment.Center; pillScale.VerticalAlignment = VerticalAlignment.Bottom; pillScale.IsHitTestVisible = false;
+        _pillTimer.Tick += (_, _) => { _pillTimer.Stop(); _pill.IsVisible = false; };
+        var dialog = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(16), Width = 440, Child = new StackPanel { Spacing = 14, Children = { _dialogTitle, _dialogText, Kit.Button("Schließen", CloseDialog, "go") } } };
+        Paint(dialog, Border.BackgroundProperty, "Panel");
+        var dialogScale = Scaled(dialog); dialogScale.HorizontalAlignment = HorizontalAlignment.Center; dialogScale.VerticalAlignment = VerticalAlignment.Center;
+        _shade = new Border { Background = new SolidColorBrush(0xA0000000), IsVisible = false, Child = dialogScale };
+
+        Content = new Panel { Children = { new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { barScale, _body } }, pillScale, _shade } };
+        ActualThemeVariantChanged += (_, _) => ShowTheme();
+        SetScale(settings.Scale);
+        GoTo(settings.Area);
+        UpdateUndo();
+    }
+
+    public Area Area => _settings.Area;
+    public SceneView Scene => _pose.Scene;
+    public Task Ready => _pose.Ready;
+    /// <summary>Bedienfeld steht unten statt rechts.</summary>
+    public bool IsPortrait { get; private set; }
+    public double Zoom => _zoom;
+    internal Control Side => _side;
+    internal Chips Areas => _areas;
+    internal NumberSlider ScaleInput => _scale;
+    internal Button FoldButton => _fold;
+    internal Button UndoButton => _undo;
+
+    public static string Version => typeof(MainView).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?";
+
+    // ------------------------------------------------------------------ Anordnung
+
+    private static void Paint(Control c, AvaloniaProperty p, string key) => c[!p] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(key);
+
+    private LayoutTransformControl Scaled(Control c) { var l = new LayoutTransformControl { Child = c }; Register(l); return l; }
+    private void Register(LayoutTransformControl l) => _scaled.Add(l);
+
+    public void GoTo(Area area)
+    {
+        _settings.Area = area;
+        _areas.Selected = (int)area;
+        for (int i = 0; i < _pages.Length; i++) _pages[i].Main.IsVisible = _pages[i].Side.IsVisible = i == (int)area;
+        _undo.IsVisible = _redo.IsVisible = area == Area.Pose;
+        Arrange();
+    }
+
+    private void SetScale(int percent)
+    {
+        _settings.Scale = percent;
+        _zoom = percent / 100.0;
+        foreach (var l in _scaled) l.LayoutTransform = Kit.Zoom(_zoom);
+        Later();
+    }
+
+    private void Later() => Dispatcher.UIThread.Post(Arrange, DispatcherPriority.Loaded);
+
+    private void Arrange()
+    {
+        double w = Bounds.Width, h = _body.Bounds.Height > 0 ? _body.Bounds.Height : Bounds.Height;
+        bool portrait = IsPortrait = w > 0 && w < Bounds.Height;
+        bool open = !_settings.PanelHidden;
+        _sideScale.IsVisible = open;
+        Grid.SetColumn(_sideScale, portrait ? 0 : 1); Grid.SetRow(_sideScale, portrait ? 1 : 0);
+        Grid.SetRowSpan(_main, 1); Grid.SetColumnSpan(_main, 1);
+        // Maße des Bedienfelds vor dem Skalieren. Auf schmalen Fenstern bleibt der Ansicht mindestens die Hälfte.
+        double width = portrait ? w / _zoom : Math.Min(SideWidth, w * 0.5 / _zoom);
+        _side.Width = w > 0 ? width : SideWidth;
+        _side.Height = portrait ? h * 0.46 / _zoom : double.NaN;
+        _side.BorderThickness = portrait ? new Thickness(0, 1, 0, 0) : new Thickness(1, 0, 0, 0);
+        ((StrokeIcon)_fold.Content!).Kind = (portrait, open) switch { (true, true) => "down", (true, false) => "up", (false, true) => "right", _ => "left" };
+        string name = open ? "Bedienfeld ausblenden" : "Bedienfeld einblenden";
+        ToolTip.SetTip(_fold, name); AutomationProperties.SetName(_fold, name);
+        var fold = (Control)_fold.Parent!;
+        fold.HorizontalAlignment = HorizontalAlignment.Right;
+        fold.VerticalAlignment = portrait ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+        foreach (var p in _pages) p.Arrange(portrait, width);
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        // Erst nach diesem Layoutdurchgang: Änderungen mittendrin übergeht Avalonia, z. B. beim Drehen des Tablets
+        Later();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (TopLevel.GetTopLevel(this) is { } top) top.BackRequested += OnBack;
+        ShowTheme();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is { } top) top.BackRequested -= OnBack;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void ShowTheme()
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        App.ReportTheme(ActualThemeVariant != ThemeVariant.Light);
+        // Auf Android liegt dieser Grund unter der Statusleiste
+        if (this.TryFindResource("Bar", ActualThemeVariant, out var brush) && brush is IBrush b) top.Background = b;
+    }
+
+    // ------------------------------------------------------------------ Tasten, Hinweise, Zustand
+
+    private void UpdateUndo() { _undo.IsEnabled = _pose.CanUndo; _redo.IsEnabled = _pose.CanRedo; }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        // In Eingabefeldern gehört Strg+Z dem Text
+        if (e.Handled || _shade.IsVisible || e.Source is Visual v && v.FindAncestorOfType<TextBox>(true) != null) { if (e.Key == Key.Escape && _shade.IsVisible) CloseDialog(); return; }
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || Area != Area.Pose) return;
+        if (e.Key == Key.Z && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { _pose.Undo(); e.Handled = true; }
+        else if (e.Key is Key.Y or Key.Z) { _pose.Redo(); e.Handled = true; }
+    }
+
+    private void OnBack(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { if (_shade.IsVisible) { CloseDialog(); e.Handled = true; } }
+
+    public void Say(string text, double seconds = 4) { _pillText.Text = text; _pill.IsVisible = true; _pillTimer.Stop(); _pillTimer.Interval = TimeSpan.FromSeconds(seconds); _pillTimer.Start(); }
+
+    public void ShowDialog(string title, string text) { _dialogTitle.Text = title; _dialogText.Text = text; _shade.IsVisible = true; }
+    private void CloseDialog() => _shade.IsVisible = false;
+
+    private async Task MeasureAsync()
+    {
+        _menu.Flyout?.Hide();
+        GoTo(Area.Pose);
+        Say("Messlauf: 5 Sekunden drehen, 5 Sekunden Hand ziehen. Bitte so lange nichts antippen.", 10);
+        await Ready;
+        string text = await Benchmark.RunAsync(Scene, _pose.SetName);
+        _pill.IsVisible = false;
+        ShowDialog("Ergebnis des Messlaufs", text);
+    }
+
+    public void SaveState() { _pose.Store(); _settings.Save(); }
+
+    /// <summary>Testmodus am PC: Messlauf in einer Kulisse, danach Fensterbild und Zahlen.</summary>
+    internal async Task ShotAsync(Window w, string file, string? set)
+    {
+        await Ready;
+        if (set != null) _pose.UseSet(Enum.Parse<Rendering.SetType>(set));
+        await Task.Delay(1500);
+        string text = await Benchmark.RunAsync(Scene, _pose.SetName);
+        await Task.Delay(500);
+        File.WriteAllText(file + ".txt", text);
+        using var b = new RenderTargetBitmap(new PixelSize((int)w.Bounds.Width, (int)w.Bounds.Height));
+        b.Render(w); b.Save(file, new PngBitmapEncoderOptions());
+    }
+}

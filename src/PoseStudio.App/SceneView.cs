@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
+using Avalonia.Threading;
 using PoseStudio.Model;
 using PoseStudio.Render;
 using PoseStudio.Rendering;
@@ -39,6 +40,11 @@ public sealed class SceneView : Panel
 
     /// <summary>Wird vor jedem Bild aufgerufen (Messlauf); true = gleich noch ein Bild.</summary>
     public Func<bool>? BeforeFrame { get; set; }
+    /// <summary>Pose, bevor das Ziehen eines Körperteils beginnt (für „Rückgängig“).</summary>
+    public event Action<Mannequin, PoseData>? PoseChanging;
+    /// <summary>Kamera mit Finger, Maus oder Mausrad bewegt.</summary>
+    public event Action? CameraMoved;
+    public FrameGovernor Governor { get; } = new();
     /// <summary>Nach jedem Bild: Zeit zum Zeichnen in ms.</summary>
     public event Action<double>? Drawn;
     public event Action<string>? Selected;
@@ -50,18 +56,18 @@ public sealed class SceneView : Panel
     public SceneView()
     {
         _drag = new PoseDragger { Camera = Camera };
+        _rest.Tick += (_, _) => { _rest.Stop(); _moving = false; Redraw(); };
         Background = Brushes.Transparent;   // sonst nicht für Zeiger treffbar
         Children.Add(_surface = new GlSurface(this) { IsHitTestVisible = false });
     }
 
-    private int _frames;
-    /// <summary>Zeitpunkte seit Programmstart (für die Fehlersuche im Prototyp).</summary>
-    public static string StartLog { get; private set; } = "";
-    public void Note(string what)
-    {
-        StartLog += $"{(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds:0.0} s: {what}\n";
-        if (Environment.GetEnvironmentVariable("POSE_PROTO_LOG") is { Length: > 0 } f) try { File.WriteAllText(f, StartLog); } catch { }
-    }
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly DispatcherTimer _rest = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private double _lastFrame, _lastCpu;
+    private bool _moving, _pushed;
+
+    /// <summary>Bewegung läuft: bei Bedarf gröber zeichnen, kurz nach der letzten Änderung wieder in voller Schärfe.</summary>
+    private void Moving() { _moving = true; _rest.Stop(); _rest.Start(); Redraw(); }
 
     public void Redraw() => _surface.RequestNextFrameRendering();
 
@@ -78,9 +84,7 @@ public sealed class SceneView : Panel
             try
             {
                 var api = OperatingSystem.IsAndroid() ? GlLoader.ForAndroid() : GL.GetApi(n => gl.GetProcAddress(n));
-                var sw = Stopwatch.StartNew();
                 _renderer = new SceneRenderer(api);
-                owner.Note($"Shader {sw.ElapsedMilliseconds} ms");
                 owner.Chip = $"{gl.Renderer}, {GlVersion.Type} {GlVersion.Major}.{GlVersion.Minor}";
                 owner.Error = null;
             }
@@ -101,11 +105,15 @@ public sealed class SceneView : Panel
             owner._drag.Width = w; owner._drag.Height = h;
             try
             {
-                bool more = owner.BeforeFrame?.Invoke() == true;
+                bool more = owner.BeforeFrame?.Invoke() == true, moving = more || owner._moving;
+                double now = owner._clock.Elapsed.TotalMilliseconds;
+                if (moving) owner.Governor.Frame(now - owner._lastFrame, owner._lastCpu);
+                owner._lastFrame = now;
+                owner.LastStepMs = 0;
                 owner.ApplyMove();
                 var sw = Stopwatch.StartNew();
-                _renderer.DrawToScreen(owner.Figures, owner.Camera, owner.Options, w, h, (uint)fb);
-                if (owner._frames++ < 3) owner.Note($"Bild {owner._frames}: {sw.ElapsedMilliseconds} ms, {owner.Figures.Count} Figur");
+                _renderer.DrawToScreen(owner.Figures, owner.Camera, owner.Options, w, h, (uint)fb, moving ? owner.Governor.Quality : 1);
+                owner._lastCpu = sw.Elapsed.TotalMilliseconds + owner.LastStepMs;
                 owner.Drawn?.Invoke(sw.Elapsed.TotalMilliseconds);
                 if (more) RequestNextFrameRendering();
             }
@@ -147,13 +155,14 @@ public sealed class SceneView : Panel
             else if (_moved) { _pdx += (p.X - _last.X) * s; _pdy += (p.Y - _last.Y) * s; _px = p.X * s; _py = p.Y * s; }
             _last = p;
         }
-        Redraw();
+        Moving();
+        if (_multi || _pan || _mode == Mode.Orbit) CameraMoved?.Invoke();
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e) { base.OnPointerReleased(e); End(e.Pointer, true); }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { base.OnPointerCaptureLost(e); End(e.Pointer, false); }
 
-    protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { base.OnPointerWheelChanged(e); Zoom(Math.Pow(0.9, e.Delta.Y)); Redraw(); }
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { base.OnPointerWheelChanged(e); Zoom(Math.Pow(0.9, e.Delta.Y)); Moving(); CameraMoved?.Invoke(); }
 
     private void End(IPointer pointer, bool released)
     {
@@ -186,9 +195,12 @@ public sealed class SceneView : Panel
     {
         _ikRel = null; _ground = null; _joint = null; _mode = Mode.Orbit;
         if (Figure == null || _drag.Pick(Figures, x, y)?.Joint is not { } j) return;
-        _joint = j; _mode = j.Id == "pelvis" ? Mode.Figure : Mode.Joint;
+        _pushed = false; _joint = j; _mode = j.Id == "pelvis" ? Mode.Figure : Mode.Joint;
         if (_mode == Mode.Figure) _ground = _drag.GroundHit(x, y);
     }
+
+    /// <summary>Ziehen beenden (Messlauf).</summary>
+    public void Release() { _mode = Mode.None; _joint = null; _pdx = _pdy = 0; }
 
     /// <summary>Weg des Zeigers vormerken (Messlauf).</summary>
     public void Move(double dx, double dy, double x, double y) { _pdx += dx; _pdy += dy; _px = x; _py = y; }
@@ -200,6 +212,8 @@ public sealed class SceneView : Panel
         if (_mode == Mode.Orbit) { Camera.Yaw -= dx * 0.25; Camera.Pitch = Math.Clamp(Camera.Pitch + dy * 0.25, -85, 85); return; }
         if (_mode == Mode.None || Figure is not { } m) return;
         var sw = Stopwatch.StartNew(); var before = m.GetPose();
+        if (!_pushed && BeforeFrame == null) PoseChanging?.Invoke(m, before);
+        _pushed = true;
         try
         {
             if (_mode == Mode.Figure) _drag.DragFigure(m, _px, _py, ref _ground);

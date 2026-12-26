@@ -2,8 +2,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- Prototyp: eigener Name, damit das heutige PoseStudio.exe unberührt bleibt -->
-    <AssemblyName>PoseStudioPrototyp</AssemblyName>
+    <!-- eigener Name bis zum Umstieg (Stufe 5), damit das heutige PoseStudio.exe unberührt bleibt -->
+    <AssemblyName>PoseStudioNeu</AssemblyName>
     <RootNamespace>PoseStudio.Desktop</RootNamespace>
     <ApplicationIcon>..\PoseStudio\Assets\PoseStudio.ico</ApplicationIcon>
   </PropertyGroup>

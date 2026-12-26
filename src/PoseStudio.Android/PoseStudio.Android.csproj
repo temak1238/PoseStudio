@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Prototyp der gemeinsamen Oberfläche am Tablet. Eigene Kennungen, damit er neben den heutigen Apps läuft.
-       -p:PoseStudioMono=true baut die Vergleichsfassung mit Mono statt CoreCLR. -->
+  <!-- Gemeinsame Oberfläche am Tablet. Eigene Kennung, damit die Testversion neben den heutigen Apps läuft.
+       Laufzeit CoreCLR: Mit Mono dauerte ein Zieh-Schritt am Tablet 575 statt 21 ms. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-android</TargetFramework>
@@ -11,22 +11,16 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <TrimMode>partial</TrimMode>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
-    <ApplicationDisplayVersion>Prototyp 1</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>Test 2</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
     <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' And Exists('C:\Android\Sdk')">C:\Android\Sdk</AndroidSdkDirectory>
     <JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == '' And Exists('C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot')">C:\Program Files\Microsoft\jdk-17.0.21.102-hotspot</JavaSdkDirectory>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(PoseStudioMono)' != 'true'">
+  <PropertyGroup>
     <UseMonoRuntime>false</UseMonoRuntime>
     <NoWarn>$(NoWarn);XA1040</NoWarn>
-    <ApplicationId>de.posestudio.prototyp.coreclr</ApplicationId>
-    <ApplicationTitle>Pose Test A</ApplicationTitle>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(PoseStudioMono)' == 'true'">
-    <ApplicationId>de.posestudio.prototyp.mono</ApplicationId>
-    <ApplicationTitle>Pose Test B</ApplicationTitle>
-    <!-- eigener Zwischenordner, sonst mischen sich die beiden Laufzeiten -->
-    <IntermediateOutputPath>obj\mono\$(Configuration)\</IntermediateOutputPath>
+    <ApplicationId>de.posestudio.neu</ApplicationId>
+    <ApplicationTitle>Pose Studio Test</ApplicationTitle>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="12.2.2" />

@@ -1,0 +1,208 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PoseStudio.App.App"
+             RequestedThemeVariant="Dark">
+  <!-- Farben und Maße aus docs/Plan-Design.md und dem Mockup -->
+  <Application.Resources>
+    <ResourceDictionary>
+      <CornerRadius x:Key="ControlCornerRadius">10</CornerRadius>
+      <CornerRadius x:Key="OverlayCornerRadius">14</CornerRadius>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Ground" Color="#0F1115" />
+          <SolidColorBrush x:Key="Bar" Color="#13161C" />
+          <SolidColorBrush x:Key="Panel" Color="#161920" />
+          <SolidColorBrush x:Key="Float" Color="#E613161C" />
+          <SolidColorBrush x:Key="Field" Color="#1E222B" />
+          <SolidColorBrush x:Key="FieldHover" Color="#262B36" />
+          <SolidColorBrush x:Key="Line" Color="#2A2F3A" />
+          <SolidColorBrush x:Key="Edge" Color="#2E3442" />
+          <SolidColorBrush x:Key="Text" Color="#E8EAF0" />
+          <SolidColorBrush x:Key="Soft" Color="#C9CED8" />
+          <SolidColorBrush x:Key="Muted" Color="#9AA3B2" />
+          <SolidColorBrush x:Key="Off" Color="#626B7A" />
+          <SolidColorBrush x:Key="Acc" Color="#3D6FF2" />
+          <SolidColorBrush x:Key="AccHover" Color="#4F7DF5" />
+          <SolidColorBrush x:Key="Sel" Color="#22314F" />
+          <SolidColorBrush x:Key="SelText" Color="#DCE6FF" />
+          <SolidColorBrush x:Key="AreaOn" Color="#3A4460" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#1E222B" />
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#262B36" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#2E3442" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#1E222B" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#262B36" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#2E3442" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1E222B" />
+          <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#1A1E27" />
+          <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#3A4460" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Ground" Color="#E3E7ED" />
+          <SolidColorBrush x:Key="Bar" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Panel" Color="#F7F8FA" />
+          <SolidColorBrush x:Key="Float" Color="#F2FFFFFF" />
+          <SolidColorBrush x:Key="Field" Color="#E9ECF1" />
+          <SolidColorBrush x:Key="FieldHover" Color="#DDE2EA" />
+          <SolidColorBrush x:Key="Line" Color="#D3D9E2" />
+          <SolidColorBrush x:Key="Edge" Color="#CBD2DD" />
+          <SolidColorBrush x:Key="Text" Color="#1A1F29" />
+          <SolidColorBrush x:Key="Soft" Color="#3A4353" />
+          <SolidColorBrush x:Key="Muted" Color="#566072" />
+          <SolidColorBrush x:Key="Off" Color="#949DAB" />
+          <SolidColorBrush x:Key="Acc" Color="#2B59C8" />
+          <SolidColorBrush x:Key="AccHover" Color="#3E6BD9" />
+          <SolidColorBrush x:Key="Sel" Color="#D9E4FC" />
+          <SolidColorBrush x:Key="SelText" Color="#1B3F98" />
+          <SolidColorBrush x:Key="AreaOn" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#F3F5F8" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#CBD2DD" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#F3F5F8" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#CBD2DD" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <!-- fester Akzent statt der Windows-Farbe -->
+        <ColorPaletteResources x:Key="Dark" Accent="#3D6FF2" RegionColor="#0F1115" />
+        <ColorPaletteResources x:Key="Light" Accent="#2B59C8" RegionColor="#FFFFFF" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <Style Selector="TextBlock.dim">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Foreground" Value="{DynamicResource Soft}" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- Knöpfe -->
+    <Style Selector="Button">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="Background" Value="{DynamicResource Field}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource FieldHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Field}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Edge}" />
+      <Setter Property="Foreground" Value="{DynamicResource Off}" />
+    </Style>
+    <Style Selector="Button.icon">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.go /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Acc}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Acc}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.go:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccHover}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.menu"><Setter Property="HorizontalContentAlignment" Value="Left" /></Style>
+    <!-- Überschrift eines einklappbaren Abschnitts -->
+    <Style Selector="Button.section">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="Button.section /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    </Style>
+
+    <!-- Auswahl: genau eine Möglichkeit ist aktiv -->
+    <Style Selector="RadioButton.chip">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Box" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Edge}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="{TemplateBinding Padding}" Padding="0"
+                              Foreground="{DynamicResource Text}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.chip:pointerover /template/ Border#Box"><Setter Property="Background" Value="{DynamicResource FieldHover}" /></Style>
+    <Style Selector="RadioButton.chip:focus-visible /template/ Border#Box"><Setter Property="BorderBrush" Value="{DynamicResource Text}" /></Style>
+    <Style Selector="RadioButton.chip:checked /template/ Border#Box">
+      <Setter Property="Background" Value="{DynamicResource Sel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Acc}" />
+    </Style>
+    <Style Selector="RadioButton.chip:checked /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource SelText}" /></Style>
+    <Style Selector="RadioButton.area">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="18,0" />
+    </Style>
+    <Style Selector="RadioButton.area:checked /template/ Border#Box"><Setter Property="Background" Value="{DynamicResource AreaOn}" /></Style>
+    <Style Selector="RadioButton.area:checked /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+
+    <Style Selector="ToggleSwitch"><Setter Property="FontSize" Value="14" /></Style>
+    <Style Selector="ComboBox">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ComboBoxItem">
+      <Setter Property="MinHeight" Value="42" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Aufklappende Listen so groß wie der Rest der Bedienung -->
+    <Style Selector="ComboBox /template/ Popup#PART_Popup"><Setter Property="InheritsTransform" Value="True" /></Style>
+    <Style Selector="FlyoutPresenter">
+      <Setter Property="MaxWidth" Value="1000" />
+      <Setter Property="MaxHeight" Value="4000" />
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+    </Style>
+    <Style Selector="Border.float">
+      <Setter Property="Background" Value="{DynamicResource Float}" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+  </Application.Styles>
+</Application>
