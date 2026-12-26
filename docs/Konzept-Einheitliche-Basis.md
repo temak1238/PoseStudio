@@ -1,6 +1,6 @@
 # Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
 
-Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) gebaut, Test am Tablet offen. Vorbild: StichIT und VektorStudio.
+Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) gebaut und am Tablet getestet: CoreCLR ist flüssig, Mono nicht. Vorbild: StichIT und VektorStudio.
 
 ## Ziel
 
@@ -118,6 +118,10 @@ Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es 
   Bilder je Sekunde beim Drehen und beim Ziehen der Hand.
 - Dabei gefunden und behoben: Das Übersetzen der Kulissen-Shader hielt Windows beim Start über 10 s an (seit 0.23.34). Jetzt ein kleines Programm je
   Oberfläche, erst bei Bedarf.
+- Test am Tablet durch den Benutzer (Adreno 732, 1600 × 2474): CoreCLR flüssig, Zieh-Schritt 21 ms, 27 Bilder/s (Schnee). Mono unbrauchbar, Zieh-Schritt
+  575 ms, 2 Bilder/s (Wald). **Festlegung: CoreCLR.** Die Laufzeit-Anzeige im Prototyp stimmt nicht, sie zeigt auch bei Mono „CoreCLR“.
+- Offen für Stufe 1: Auch reines Drehen erreicht nur 23–27 Bilder/s, obwohl das Zeichnen den Prozessor nur 3–6 ms kostet. Ursache suchen (vermutlich
+  Grafikkarte bei voller Auflösung). Drehen des Geräts und Wechsel in andere Apps sind noch nicht bestätigt.
 
 ## Testen
 
