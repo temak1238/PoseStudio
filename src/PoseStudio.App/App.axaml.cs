@@ -16,7 +16,7 @@ public partial class App : Application
     /// <summary>null = wie das Gerät, auch wenn es später umschaltet.</summary>
     internal static ThemeVariant ThemeOf(bool? dark) => dark switch { true => ThemeVariant.Dark, false => ThemeVariant.Light, _ => ThemeVariant.Default };
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize() { TouchGuard.Register(); AvaloniaXamlLoader.Load(this); }
 
     public override void OnFrameworkInitializationCompleted()
     {
