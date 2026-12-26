@@ -11,7 +11,7 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 - ✅ Design Automatisch/Hell/Dunkel, Größe der Bedienung 60–130 % ohne Neustart
 - ✅ Abschnitte einklappbar, Zustand bleibt gemerkt
 - ✅ Einstellungen im eigenen Ordner `PoseStudio-Neu`; die Daten der heutigen Apps bleiben unberührt
-- ◐ Tastenkürzel: Strg+Z / Strg+Y; übrige mit den jeweiligen Funktionen
+- ✅ Tastenkürzel: Strg+Z / Strg+Y, Esc schließt Dialoge; in der Ansicht Alt = Licht, Strg = gewähltes Körperteil bewegen, Umschalt = Objekt drehen
 - ☐ „Generieren“ und „Ergebnisse“ in ein eigenes Fenster lösen (Stufe 3)
 - ☐ Updates suchen, Version überspringen; portabler Ordner „Daten“ (Stufe 5)
 
@@ -20,36 +20,36 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 **Ansicht**
 - ✅ Drehen, Zoomen, Verschieben mit Finger und Maus; Körperteil wählen und ziehen; Rückgängig/Wiederholen
 - ✅ Kamera Vorne, 3/4, Seite, Hinten, ganze Figur; Abstand, Neigung, Brennweite
-- ☐ Kamera Oben, Porträt, Gegenlicht-Schnellwahl; Kamera an Foto anpassen
-- ☐ Bildausschnitt im Exportformat, Hilfslinien weiterer Formate, Horizontlinie
-- ☐ Lichtquelle zeigen und mit Alt + ziehen bewegen; Licht dreht mit der Kamera
-- ☐ Selbstkollision ein/aus; automatisch auf den Boden stellen; Figur per Klick wählen oder sperren
+- ✅ Kamera Oben, Porträt, Gegenlicht-Schnellwahl; Kamera an Foto anpassen
+- ✅ Bildausschnitt im Exportformat, Hilfslinien weiterer Formate, Horizontlinie
+- ✅ Lichtquelle zeigen und mit Alt + ziehen bewegen; Licht dreht mit der Kamera
+- ✅ Selbstkollision ein/aus; automatisch auf den Boden stellen; Figur per Klick wählen oder sperren
 
 **Pose**
-- ☐ Vorlagen mit Vorschaubild, Suche, Kategorien, ★ eigene; speichern, laden, spiegeln, Grundposition
-- ☐ Gelenk-Regler, Gelenk zurücksetzen, Position der Figur, Körperteil wählen
-- ☐ Handhaltungen links/rechts, Finger einzeln
-- ☐ Objekt in der Hand (Auswahl, Halten, Lage, Farbe); Sitzblock
-- ☐ Referenzfoto je Figur mit Deckkraft; Pose aus Foto (MediaPipe, RTMW3D, Finger)
+- ✅ Vorlagen mit Vorschaubild, Suche, Kategorien, ★ eigene; speichern, laden, spiegeln, Grundposition
+- ✅ Gelenk-Regler, Gelenk zurücksetzen, Position der Figur, Körperteil wählen
+- ✅ Handhaltungen links/rechts, Finger einzeln
+- ✅ Objekt in der Hand (Auswahl, Halten, Lage, Farbe); Sitzblock
+- ✅ Referenzfoto je Figur mit Deckkraft; Pose aus Foto (MediaPipe, RTMW3D, Finger)
 
 **Figur, Kleidung, Haare**
-- ☐ Mehrere Figuren: neu, duplizieren, entfernen, wählen
-- ☐ Figurenstil, Gesicht, Körper-, Haar- und Augenfarbe
-- ☐ Körperform und Proportionen, zurücksetzen
-- ☐ Kleidung: Oberteil, Unterteil, Kleid, Schuhe, Strümpfe, Kopf, Farben, Schnellwahl (Freizeit, Schuluniform, Ohne)
-- ☐ Frisuren mit Vorschaubild, Pony, Länge, Strähnen neu würfeln
-- ☐ Wind und Schwung mit Schnellwahl; Haare und Stoff live, beim Ziehen einfrieren, eingefroren, neu berechnen
+- ✅ Mehrere Figuren: neu, duplizieren, entfernen, wählen
+- ✅ Figurenstil, Gesicht, Körper-, Haar- und Augenfarbe
+- ✅ Körperform und Proportionen, zurücksetzen
+- ✅ Kleidung: Oberteil, Unterteil, Kleid, Schuhe, Strümpfe, Kopf, Farben, Schnellwahl (Freizeit, Schuluniform, Ohne)
+- ✅ Frisuren mit Vorschaubild, Pony, Länge, Strähnen neu würfeln
+- ✅ Wind und Schwung mit Schnellwahl; Haare und Stoff live, beim Ziehen einfrieren, eingefroren, neu berechnen
 
 **Szene**
 - ✅ Alle Kulissen, Einrichtung des Innenraums
 - ✅ Darstellung Normal, Cel-Shading, 2D flach, Strichzeichnung mit Konturstärke
 - ✅ Tageszeit, Sonnenhöhe, Richtung, Helligkeit, Grundhelligkeit, Schatten mit Stärke und Weichheit
-- ☐ Raum- und Studiofarbe, Bodenbelag, Raumbreite, Wandabstand
-- ☐ Hintergrundfarbe und -bild mit Einpassung; Boden mit Raster
+- ✅ Raum- und Studiofarbe, Bodenbelag, Raumbreite, Wandabstand
+- ✅ Hintergrundfarbe und -bild mit Einpassung; Boden mit Raster
 
 **Ausgabe**
-- ☐ Export als JPG/PNG in mehreren Formaten und KI-Auflösungen, eigene Größe, Qualität, Dateiname, Zielordner je PC
-- ☐ Durchsichtiger Hintergrund; ControlNet-Bilder (3D-Pose, Regionen); Vorlage für die Generierung
+- ✅ Export als JPG/PNG in mehreren Formaten und KI-Auflösungen, eigene Größe, Qualität, Dateiname, Zielordner je PC
+- ✅ Durchsichtiger Hintergrund; ControlNet-Bilder (3D-Pose, Regionen); Vorlage für die heutige Swarm-App (entfällt, sobald „Generieren“ in Stufe 3 die Szene direkt nimmt)
 
 ## Generieren und Ergebnisse (Stufe 3)
 

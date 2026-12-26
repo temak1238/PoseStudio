@@ -23,15 +23,16 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // Testmodus: --shot <datei.png> [Kulisse] = Messlauf, Fensterbild und Zahlen speichern, beenden; ohne eigene Einstellungen
-            bool shot = desktop.Args is ["--shot", _, ..];
-            var view = new MainView(Settings.Load(shot ? null : Settings.DefaultFolder));
+            bool shot = desktop.Args is ["--shot" or "--pose-test", _, ..], pose = shot && desktop.Args![0] == "--pose-test";
+            if (pose) Directory.CreateDirectory(desktop.Args![1]);
+            var view = new MainView(Settings.Load(pose ? desktop.Args![1] : shot ? null : Settings.DefaultFolder));
             var w = desktop.MainWindow = new Window { Title = "Pose Studio (Testversion)", Width = 1280, Height = 800, MinWidth = 480, MinHeight = 480, Content = view };
-            w.Closing += (_, _) => view.SaveState();
+            if (!shot) w.Closing += (_, _) => view.SaveState();
             if (shot) w.Opened += async (_, _) =>
             {
                 string file = desktop.Args![1];
-                try { await view.ShotAsync(w, file, desktop.Args.Length > 2 ? desktop.Args[2] : null); }
-                catch (Exception ex) { File.WriteAllText(file + ".txt", "FEHLER " + ex); }
+                try { if (pose) File.WriteAllText(Path.Combine(file, "ergebnis.txt"), await SelfTest.RunAsync(view.Pose, file)); else await view.ShotAsync(w, file, desktop.Args.Length > 2 ? desktop.Args[2] : null); }
+                catch (Exception ex) { File.WriteAllText(pose ? Path.Combine(file, "ergebnis.txt") : file + ".txt", "FEHLER " + ex); }
                 desktop.Shutdown();
             };
         }

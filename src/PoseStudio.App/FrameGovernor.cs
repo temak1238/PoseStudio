@@ -4,7 +4,7 @@ namespace PoseStudio.App;
 public sealed class FrameGovernor
 {
     private const double Slow = 24;   // ms je Bild, darüber wirkt eine Bewegung ruckelig
-    private double _sum; private int _count;
+    private double _sum; private int _count; private bool _wasSlow;
 
     /// <summary>Anteil der Bildpunkte je Richtung während einer Bewegung.</summary>
     public double Quality { get; private set; } = 1;
@@ -17,9 +17,12 @@ public sealed class FrameGovernor
         _sum += gap - Math.Max(0, cpu - Slow / 2); _count++;
         if (_count < 5) return;
         double avg = _sum / _count; _sum = 0; _count = 0;
-        if (avg > Slow && gap > cpu * 1.3) Quality = Math.Max(0.5, Quality - (avg > 2 * Slow ? 0.25 : 0.125));
+        bool slow = avg > Slow && gap > cpu * 1.3;
+        // Ein einzelner Ruckler (erste Bilder, anderes Programm) reicht nicht, erst wenn es anhält
+        if (slow && _wasSlow) Quality = Math.Max(0.5, Quality - (avg > 2 * Slow ? 0.25 : 0.125));
+        _wasSlow = slow;
     }
 
     /// <summary>Andere Kulisse, Darstellung oder Größe: neu einschätzen.</summary>
-    public void Reset() { Quality = 1; _sum = 0; _count = 0; }
+    public void Reset() { Quality = 1; _sum = 0; _count = 0; _wasSlow = false; }
 }

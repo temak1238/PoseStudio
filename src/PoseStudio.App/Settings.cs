@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PoseStudio.Model;
+using PoseStudio.Render;
 using PoseStudio.Rendering;
 
 namespace PoseStudio.App;
@@ -24,7 +25,43 @@ public sealed class Settings
     public LightSettings Light { get; set; } = new();
     public CameraData? Camera { get; set; }
 
+    // ---- Szene
+    public List<PoseData>? Figures { get; set; }
+    public int ActiveFigure { get; set; }
+    public string Background { get; set; } = "#EEEEEE";
+    public string? BackgroundImage { get; set; }
+    public ImageStretch Stretch { get; set; } = ImageStretch.UniformToFill;
+    /// <summary>Boden mit Raster und Bodenschatten in der Ansicht (ohne Kulisse).</summary>
+    public bool Floor { get; set; }
+    public bool Shadow { get; set; } = true;
+
+    // ---- Bedienung der Ansicht
+    /// <summary>Bildausschnitt der Ansicht: Schlüssel aus AspectFormat, leer = ganze Fläche.</summary>
+    public string Format { get; set; } = "";
+    public bool Guides { get; set; }
+    /// <summary>Arme und Beine gleiten beim Ziehen am Körper entlang.</summary>
+    public bool Collision { get; set; } = true;
+    public bool AutoGround { get; set; } = true;
+    /// <summary>Antippen einer anderen Figur macht sie zur aktiven.</summary>
+    public bool PickFigures { get; set; } = true;
+    /// <summary>Haare und Stoff: 0 = immer rechnen, 1 = beim Ziehen einfrieren, 2 = eingefroren.</summary>
+    public int Dynamics { get; set; } = 1;
+    public bool KeepSize { get; set; } = true;
+    public int PhotoOpacity { get; set; } = 50;
+    public bool PhotoFingers { get; set; } = true;
+    /// <summary>Körper aus RTMW3D statt MediaPipe, wenn eingerichtet.</summary>
+    public bool PhotoExact { get; set; } = true;
+
+    // ---- Dateien
+    /// <summary>Merkzeichen des gewählten Ordners für Bilder und Vorlagen; null = Standard.</summary>
+    public string? Folder { get; set; }
+    public string? FolderName { get; set; }
+    public ExportSettings Export { get; set; } = new();
+
     public const int MinScale = 60, MaxScale = 130;
+
+    /// <summary>Datenordner der App; null = nichts speichern (Tests).</summary>
+    [JsonIgnore] public string? DataFolder { get; private set; }
 
     private string? _file;
     private string _saved = "";
@@ -47,8 +84,8 @@ public sealed class Settings
             // Unlesbare Datei beiseitelegen statt beim nächsten Speichern zu überschreiben
             try { File.Copy(file, file + ".defekt", true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
         }
-        s._file = file;
-        s.Set ??= new(); s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt";
+        s._file = file; s.DataFolder = folder;
+        s.Set ??= new(); s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt"; s.Background ??= "#EEEEEE"; s.Format ??= ""; s.Export ??= new(); s.Export.Clamp();
         s.Set.Clamp(); s.Light.Clamp(); s.Scale = Math.Clamp(s.Scale, MinScale, MaxScale);
         if (!Enum.IsDefined(s.Area)) s.Area = Area.Pose;
         return s;
@@ -69,6 +106,31 @@ public sealed class Settings
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+}
+
+/// <summary>Einstellungen für „Bild exportieren“.</summary>
+public sealed class ExportSettings
+{
+    public List<string> Formats { get; set; } = new() { "3x4" };
+    public int LongSide { get; set; } = 1920;
+    public int Width { get; set; } = 1200;
+    public int Height { get; set; } = 1600;
+    public bool Png { get; set; }
+    public int Quality { get; set; } = 95;
+    public bool Transparent { get; set; }
+    public bool Floor { get; set; }
+    public bool Shadow { get; set; }
+    public string Name { get; set; } = "pose";
+    /// <summary>Normales Bild; dazu ControlNet-Bilder mit gleichem Ausschnitt.</summary>
+    public bool Image { get; set; } = true;
+    public bool Pose3D { get; set; }
+    public bool Regions { get; set; }
+
+    public void Clamp()
+    {
+        Formats ??= new(); Name = string.IsNullOrWhiteSpace(Name) ? "pose" : Name;
+        LongSide = Math.Clamp(LongSide, 64, 8192); Width = Math.Clamp(Width, 16, 8192); Height = Math.Clamp(Height, 16, 8192); Quality = Math.Clamp(Quality, 50, 100);
     }
 }
 

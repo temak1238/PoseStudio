@@ -1,6 +1,6 @@
 # Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
 
-Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) gebaut und am Tablet gemessen. Vorbild: StichIT und VektorStudio.
+Stand: 2026-12-26 · Stufe 0 (Prototyp der 3D-Ansicht) am Tablet getestet, Stufe 1 (Grundgerüst) vom Benutzer abgenommen, Stufe 2 (Posieren) gebaut, Test am Tablet offen. Vorbild: StichIT und VektorStudio.
 
 ## Ziel
 
@@ -134,6 +134,17 @@ Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es 
 - Tests in `tests/PoseStudio.Tests`: Rahmen in beiden Lagen bei 60, 100 und 130 %, Einstellungen, Flackern der Kulissen.
 - Messung am Tablet: ganze Ansicht (1600 × 2352) im Schnee 93 Bilder/s beim Drehen statt 27, mit offenem Bedienfeld 125–143. Beim Ziehen der Hand 41–44 Bilder/s;
   dort bremst das Berechnen der Figur (17–18 ms je Schritt), nicht die Grafik.
+- Vom Benutzer bestätigt: Es flackert nichts mehr.
+
+### Stand Stufe 2 (2026-12-26)
+
+- Bereich Posieren vollständig nach `docs/Funktionsliste.md`: Vorlagen und Frisuren mit Bildern, Gelenke, Hände, mehrere Figuren, Körper, Kleidung, Haare,
+  Objekte, Szene, Kamera, Pose aus Foto, Szene öffnen/speichern, Export und Vorlage für die heutige Swarm-App.
+- Der Zustand steckt in `Scene.cs` ohne Oberfläche. Rückgängig gilt dadurch auch für Kleidung, Frisur, Körper und Figuren, nicht nur für die Pose.
+- Szenen und eigene Vorlagen haben das Format der heutigen Programme. Am PC werden deren Vorlagen mitgelesen, aber nie verändert.
+- Beim Ziehen bewegen sich Haare und Stoff starr mit und werden beim Loslassen berechnet (einstellbar). Das soll das Ziehen am Tablet beschleunigen.
+- Am PC bewegt Ziehen am Körper direkt das Körperteil wie am Tablet; das heutige Windows-Programm verlangt dafür Strg.
+- Testmodus `--pose-test <Ordner>` am PC: Vorschaubilder, Foto-Erkennung und Export mit der echten 3D-Ansicht.
 
 ## Testen
 

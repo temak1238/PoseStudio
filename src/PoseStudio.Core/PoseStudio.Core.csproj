@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="PoseStudio" />
+    <InternalsVisibleTo Include="PoseStudio.App" />
     <InternalsVisibleTo Include="PoseStudio.Mobile" />
     <InternalsVisibleTo Include="PoseStudio.Render" />
     <InternalsVisibleTo Include="RenderTest" />

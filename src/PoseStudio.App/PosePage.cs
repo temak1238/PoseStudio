@@ -1,161 +1,267 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PoseStudio.Model;
+using PoseStudio.Render;
 using PoseStudio.Rendering;
 using G = PoseStudio.Geometry;
 
 namespace PoseStudio.App;
 
-/// <summary>Bereich „Posieren“. Stufe 1: 3D-Ansicht, Szene und Kamera; Pose, Figur, Kleidung und Haare folgen in Stufe 2.</summary>
-internal sealed class PosePage : AreaPage
+/// <summary>Bereich „Posieren“: 3D-Ansicht mit schwebenden Knöpfen und das Bedienfeld. Die Reiter stehen in den Teildateien.</summary>
+internal sealed partial class PosePage : AreaPage
 {
-    private static readonly (string Name, double Yaw)[] Views = { ("Vorne", 0), ("3/4", 35), ("Seite", 90), ("Hinten", 180) };
+    private static readonly string[] Looks = ["Normal", "Cel-Shading", "2D flach", "Strichzeichnung"];
+
+    /// <summary>Teil des Bedienfelds, der neu aufgebaut wird, wenn sich seine Möglichkeiten ändern (anderer Figurenstil, anderes Körperteil …).</summary>
+    private sealed class Group(PosePage page, Action<Group> fill)
+    {
+        public StackPanel Panel { get; } = new() { Spacing = 14 };
+        public Binder Bind { get; private set; } = null!;
+        public void Rebuild() { Panel.Children.Clear(); Bind = new Binder(page._host, page.Scene); fill(this); }
+        public void Add(params Control[] c) => Panel.Children.AddRange(c);
+    }
 
     private readonly Settings _s;
-    private readonly History<PoseData> _history = new();
+    private readonly IHost _host;
+    private readonly List<Group> _groups = new();
     private readonly TabPanel _side;
-    private readonly ComboBox _set;
-    private readonly NumberSlider _sun, _direction, _distance, _focal, _pitch;
-    private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
+    private readonly ViewFrame _frame = new();
+    private readonly ViewGuides _guides = new();
+    private readonly Image _photo = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
+    private readonly StackPanel _figureChips = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false, Foreground = Brush.Parse("#E8EAF0"), Text = "Figur wird aufgebaut …" };
+    private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(80) };
+    private readonly Binder _over;
+    private readonly Thumbs _thumbs;
+    private readonly PhotoPose _photoPose;
+    private readonly Group _joint, _hands, _photoGroup, _figures, _figure, _prop, _cloth, _hair, _set, _back;
 
-    public PosePage(Settings s)
+    public PosePage(Settings s, IHost host)
     {
-        _s = s;
-        if (s.Camera is { } cam) Scene.Camera.FromData(cam); else { Scene.Camera.Yaw = 25; Scene.Camera.Pitch = 6; }
-        Scene.PoseChanging += (_, before) => _history.Push(before);
-        Scene.CameraMoved += ShowCamera;
-        Scene.Drawn += _ => { if (Scene.Error is { } e && _error.Text != e) Dispatcher.UIThread.Post(() => _error.Text = e); };
-        _history.Changed += () => HistoryChanged?.Invoke();
+        _s = s; _host = host;
+        Scene = new Scene(s);
+        View = new SceneView(Scene, s);
+        Folders = new Folders(s, () => host.Storage);
+        Templates = new Templates(s, Folders);
+        _thumbs = new Thumbs(s, View);
+        _photoPose = new PhotoPose(s.DataFolder ?? Path.Combine(Path.GetTempPath(), "PoseStudio-Neu"));
+        _over = new Binder(host, Scene);
 
-        // ---- Szene
-        var l = s.Light;
-        _set = new ComboBox { ItemsSource = SetSettings.Types.Select(t => t.Name).ToArray(), SelectedIndex = Math.Max(0, Array.FindIndex(SetSettings.Types, t => t.Type == s.Set.Type)) };
-        Avalonia.Automation.AutomationProperties.SetName(_set, "Kulisse");
-        var furnished = Kit.Switch("Innenraum eingerichtet", s.Set.Furnished, v => { s.Set.Furnished = v; Apply(); });
-        furnished.IsVisible = s.Set.Type == SetType.Room;
-        _set.SelectionChanged += (_, _) => { if (_set.SelectedIndex >= 0) { s.Set.Type = SetSettings.Types[_set.SelectedIndex].Type; furnished.IsVisible = s.Set.Type == SetType.Room; Scene.Governor.Reset(); Apply(); } };
-        var look = new Chips("Darstellung", ["Normal", "Cel-Shading", "2D flach", "Strichzeichnung"], 2, l.Toon ? 1 + l.ToonStyle : 0);
-        look.Picked += i => { l.Toon = i > 0; l.ToonStyle = Math.Max(0, i - 1); Apply(); };
-        var outline = new NumberSlider("Konturstärke", 0, 80, (int)Math.Round(l.OutlineWidth * 10));
-        outline.ValueChanged += v => { l.OutlineWidth = v / 10.0; Apply(); };
-        var time = new Chips("Tageszeit", DayLight.Times.Select(t => t.Name).ToArray(), 3, DayLight.TimeIndex(l.Elevation));
-        _sun = new NumberSlider("Sonnenhöhe in Grad (unter 0 = Nacht)", (int)DayLight.MinElevation, 90, (int)l.Elevation);
-        _direction = new NumberSlider("Richtung in Grad", -180, 180, (int)l.Azimuth);
-        _sun.ValueChanged += v => { l.Elevation = v; time.Selected = DayLight.TimeIndex(v); Apply(); };
-        _direction.ValueChanged += v => { l.Azimuth = v; Apply(); };
-        time.Picked += i => { DayLight.SetTime(l, i, s.Set.Type); _sun.Show(l.Elevation); _direction.Show(l.Azimuth); Apply(); };
-        NumberSlider Percent(string name, double value, int max, Action<int> set) { var n = new NumberSlider(name, 0, max, (int)value); n.ValueChanged += v => { set(v); Apply(); }; return n; }
+        Scene.Changed += () => { Dirty = true; View.Redraw(); if (!_refresh.IsEnabled) _refresh.Start(); };
+        Scene.Restructured += () => Dispatcher.UIThread.Post(Restructure);
+        Scene.SelectionChanged += () => Dispatcher.UIThread.Post(ShowSelection);
+        Scene.Failed += t => Dispatcher.UIThread.Post(() => host.Say(t));
+        Scene.History.Changed += () => HistoryChanged?.Invoke();
+        View.CameraMoved += () => { Dirty = true; if (!_refresh.IsEnabled) _refresh.Start(); };
+        View.Drawn += _ => { if (View.Error is { } e && _message.Text != e) Dispatcher.UIThread.Post(() => _message.Text = e); };
+        _refresh.Tick += (_, _) => { _refresh.Stop(); RefreshControls(); };
 
-        // ---- Kamera
-        _distance = new NumberSlider("Abstand in cm", (int)(OrbitCamera.MinDistance * 100), (int)(OrbitCamera.MaxDistance * 100), (int)(Scene.Camera.Distance * 100), 1000);
-        _pitch = new NumberSlider("Neigung in Grad", -85, 85, (int)Scene.Camera.Pitch);
-        _focal = new NumberSlider("Brennweite in mm", 14, 200, (int)Scene.Camera.FocalLength);
-        _distance.ValueChanged += v => { Scene.Camera.Distance = v / 100.0; Scene.Redraw(); };
-        _pitch.ValueChanged += v => { Scene.Camera.Pitch = v; Scene.Redraw(); };
-        _focal.ValueChanged += v =>
-        {
-            // Abstand mitführen, damit die Figur gleich groß bleibt
-            double before = Math.Tan(Scene.Camera.VerticalFov * Math.PI / 360);
-            Scene.Camera.FocalLength = v;
-            Scene.Camera.Distance = Math.Clamp(Scene.Camera.Distance * before / Math.Tan(Scene.Camera.VerticalFov * Math.PI / 360), OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
-            ShowCamera(); Scene.Redraw();
-        };
-
-        Control[] Soon(string text) => [Kit.Text(text + " kommt in Stufe 2.", "dim")];
-        _side = new TabPanel("Werkzeuge", 3, s.PoseTab, t => s.PoseTab = t,
-            ("Pose", Soon("Die Auswahl der Vorlagen, Hände und Gelenk-Regler")),
-            ("Figur", Soon("Die Auswahl von Figur, Körperform und Farben")),
-            ("Kleidung", Soon("Die Kleidung")),
-            ("Haare", Soon("Die Auswahl der Frisuren")),
-            ("Szene", [
-                new Section(s, "Szene", "Kulisse", _set, furnished),
-                new Section(s, "Szene", "Darstellung", look, outline),
-                new Section(s, "Szene", "Licht", time, _sun, _direction, Percent("Helligkeit in %", l.Intensity, 200, v => l.Intensity = v), Percent("Grundhelligkeit in %", l.Ambient, 100, v => l.Ambient = v)),
-                new Section(s, "Szene", "Schatten", Kit.Switch("Schatten der Figur", l.CastShadow, v => { l.CastShadow = v; Apply(); }), Percent("Stärke in %", l.ShadowStrength, 100, v => l.ShadowStrength = v), Percent("Weichheit in %", l.Softness, 100, v => l.Softness = v))]),
-            ("Kamera", [new Section(s, "Kamera", "Blickwinkel", ViewButtons(2)), new Section(s, "Kamera", "Einstellungen", _distance, _pitch, _focal)]));
+        Group New(Action<Group> fill) { var g = new Group(this, fill); _groups.Add(g); g.Rebuild(); return g; }
+        Section Part(string area, string title, Group g) => new(s, area, title, g.Panel);
+        _joint = New(FillJoint); _hands = New(FillHands); _photoGroup = New(FillPhoto); _figures = New(FillFigures); _figure = New(FillFigure); _prop = New(FillProp); _cloth = New(FillClothes); _hair = New(FillHair); _set = New(FillSet); _back = New(FillBackground);
+        _side = new TabPanel("Werkzeuge", 3, s.PoseTab, t => { s.PoseTab = t; ShowTab(); },
+            ("Pose", [Part("Pose", "Vorlagen", New(FillTemplates)), Part("Pose", "Körperteil", _joint), Part("Pose", "Hände", _hands), Part("Pose", "Pose aus Foto", _photoGroup), Part("Pose", "Standort", New(FillPlace)), Part("Pose", "Bedienung", New(FillHandling))]),
+            ("Figur", [Part("Figur", "Figuren in der Szene", _figures), Part("Figur", "Aussehen", _figure), Part("Figur", "Proportionen", New(FillProportions)), Part("Figur", "Körperform", New(FillShape)), Part("Figur", "Objekt in der Hand", _prop)]),
+            ("Kleidung", [Part("Kleidung", "Kleidung", _cloth)]),
+            ("Haare", [Part("Haare", "Frisur", _hair), Part("Haare", "Wind und Schwung", New(FillWind))]),
+            ("Szene", [Part("Szene", "Kulisse", _set), Part("Szene", "Darstellung", New(FillLook)), Part("Szene", "Licht", New(FillLight)), Part("Szene", "Schatten", New(FillShadow)), Part("Szene", "Hintergrund", _back)]),
+            ("Kamera", [Part("Kamera", "Blickwinkel", New(FillViews)), Part("Kamera", "Einstellungen", New(FillCamera)), Part("Kamera", "Bildausschnitt", New(FillFormat))]));
 
         // ---- schwebt über der Ansicht
-        var bar = new Border { Classes = { "float" }, Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 } };
-        foreach (var (name, yaw) in Views) ((StackPanel)bar.Child).Children.Add(Kit.Button(name, () => Look(yaw)));
-        ((StackPanel)bar.Child).Children.Add(Kit.Button("Ganz", Fit));
-        Floating = [new LayoutTransformControl { Child = bar, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12) }];
-        Main = new Panel { Background = Brush.Parse("#22262F"), Children = { Scene, _error, Floating[0] } };
-        _error.Foreground = Brush.Parse("#E8EAF0"); _error.Text = "Figur wird aufgebaut …";
-        Apply();
+        var bar = new Border { Classes = { "float" }, Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = {
+            Kit.Button("Vorne", () => Look(0)), Kit.Button("3/4", () => Look(35)), Kit.Button("Seite", () => Look(90)), Kit.Button("Hinten", () => Look(180)), Kit.Button("Ganz", () => Scene.FitAll(View.Aspect)) } } };
+        var look = _over.Combo("Darstellung", Looks, () => LookIndex, i => LookIndex = i); look.Width = 150;
+        var format = _over.Combo("Bildformat", FormatNames, () => FormatIndex, i => FormatIndex = i); format.Width = 150;
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Top, Children = { look, format } }; Grid.SetColumn(right, 1);
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = {
+            new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = _figureChips, HorizontalAlignment = HorizontalAlignment.Left }, right } };
+        Floating = [
+            new LayoutTransformControl { Child = bar, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12) },
+            new LayoutTransformControl { Child = top, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12) }];
+        _guides.Source = GuideData;
+        _frame.Children.AddRange([View, _photo, _guides]);
+        Main = new Panel { Background = Brush.Parse("#22262F"), ClipToBounds = true, Children = { _frame, _message, Floating[0], Floating[1] } };
+        ShowFormat(); ShowTab(); ShowChips();
         Ready = BuildAsync();
     }
 
+    internal Thumbs ThumbsForTest => _thumbs;
+    internal Task PhotoForTestAsync() { ShowPhoto(); return PhotoPoseAsync(); }
     public event Action? HistoryChanged;
-    public SceneView Scene { get; } = new();
+    public Scene Scene { get; }
+    public SceneView View { get; }
+    public Folders Folders { get; }
+    public Templates Templates { get; }
     public LayoutTransformControl[] Floating { get; }
     public override Control Main { get; }
     public override Control Side => _side;
     public Task Ready { get; }
-    public string SetName => SetSettings.Types[Math.Max(0, _set.SelectedIndex)].Name;
-    public bool CanUndo => _history.CanUndo;
-    public bool CanRedo => _history.CanRedo;
+    /// <summary>Seit dem letzten Speichern hat sich etwas geändert.</summary>
+    public bool Dirty { get; set; }
+    public string SetName => SetSettings.Types.First(t => t.Type == _s.Set.Type).Name;
 
     public override void Arrange(bool portrait, double width) => _side.Arrange(width);
 
-    public void UseSet(SetType type) => _set.SelectedIndex = Array.FindIndex(SetSettings.Types, t => t.Type == type);
-
-    /// <summary>Kamera in die Einstellungen übernehmen (Licht und Kulisse stehen dort schon).</summary>
-    public void Store() => _s.Camera = Scene.Camera.ToData();
-
-    public void Undo() => Step(_history.Undo);
-    public void Redo() => Step(_history.Redo);
-
-    private void Step(Func<PoseData, PoseData?> step)
+    /// <summary>Szene in die Einstellungen übernehmen. Vor dem Aufbau der Figuren bleibt der gespeicherte Stand unberührt.</summary>
+    public void Store()
     {
-        if (Scene.Figure is not { } f || step(f.GetPose()) is not { } pose) return;
-        f.SetPose(pose);
-        Scene.Redraw();
-    }
-
-    private UniformGrid ViewButtons(int columns) => Kit.Tiles(columns, [.. Views.Select(v => Kit.Button(v.Name, () => Look(v.Yaw))), Kit.Button("Ganze Figur", Fit)]);
-
-    private void Look(double yaw) { Scene.Camera.Yaw = yaw; Scene.Camera.Pitch = 6; ShowCamera(); Scene.Redraw(); }
-
-    /// <summary>Kamera so setzen, dass die ganze Figur ins Bild passt.</summary>
-    private void Fit()
-    {
-        if (Scene.Figure is not { } f || Scene.Pixels.Height == 0) return;
-        double top = f.ComputeMaxY(), bottom = f.ComputeMinY(), aspect = (double)Scene.Pixels.Width / Scene.Pixels.Height;
-        Scene.Camera.Target = new G.Point3D(f.PelvisWorld.X, (top + bottom) / 2, f.PelvisWorld.Z);
-        Scene.Camera.Distance = Math.Clamp((top - bottom) * 0.6 / Math.Tan(Scene.Camera.VerticalFov * Math.PI / 360) / Math.Min(1, aspect), OrbitCamera.MinDistance, OrbitCamera.MaxDistance);
-        ShowCamera(); Scene.Redraw();
-    }
-
-    private void ShowCamera() { _distance.Show(Scene.Camera.Distance * 100); _pitch.Show(Scene.Camera.Pitch); _focal.Show(Scene.Camera.FocalLength); }
-
-    private void Apply()
-    {
-        Scene.Options.Set = _s.Set.Clone(); Scene.Options.Light = _s.Light.Clone();
-        Scene.Redraw();
+        Dirty = false;
+        _s.Camera = Scene.Camera.ToData();
+        if (Scene.Figures.Count == 0) return;
+        _s.Figures = Scene.Figures.Select(Scene.ToData).ToList(); _s.ActiveFigure = Scene.ActiveIndex;
     }
 
     private async Task BuildAsync()
     {
         try
         {
-            var m = await Task.Run(() =>
-            {
-                var f = new Mannequin();
-                f.SetFace(FaceKinds.Anime);
-                f.SetFigure(FigureStyle.AnimeFemale, true, new Proportions());
-                f.BodyColor = G.Color.FromRgb(0xF2, 0xD4, 0xC2); f.HairColor = G.Color.FromRgb(0x5A, 0x3A, 0x2A);
-                f.SetClothing(new ClothingSettings { Top = "tshirt", Bottom = "rock", Shoes = "schuhe" });
-                f.SetHair(new HairSettings { Style = "schulter" });
-                f.SetPose(Presets.All.First(p => p.Name == "Gehen").ToPose()); f.GroundToFloor();
-                return f;
-            });
-            Scene.Figures.Add(m); _error.Text = "";
-            Scene.Redraw();
+            var saved = _s.Figures is { Count: > 0 } f ? f.Select(PoseData.Clone).ToList() : [Default()];
+            var built = await Task.Run(() => saved.Select(d => (Scene.Build(d), d.ReferenceImage)).ToList());
+            if (_s.DataFolder is { } dir) Images.Prune(dir, saved.Select(d => d.ReferenceImage).Append(_s.BackgroundImage));
+            await LoadBackgroundAsync();
+            if (_s.Figures == null) { built[0].Item1.GroundToFloor(); }
+            _message.Text = "";
+            Scene.Start(built, _s.ActiveFigure);
+            Dirty = false;
         }
-        catch (Exception ex) { _error.Text = "Die Figur ließ sich nicht aufbauen: " + ex.Message; }
+        catch (Exception ex) { _message.Text = "Die Figuren ließen sich nicht aufbauen: " + ex.Message; }
+    }
+
+    private static PoseData Default()
+    {
+        var p = Presets.All.First(x => x.Name == "Gehen").ToPose();
+        p.BodyColor = Scene.Hex(Scene.AnimeSkin); p.HairColor = "#5A3A2A"; p.Prop = new PropSettings();
+        p.Figure = new FigureData { Style = FigureStyle.AnimeFemale, Face = FaceKinds.Anime, Proportions = new Proportions { HeightCm = 168 },
+            Clothing = new ClothingSettings { Top = "tshirt", Bottom = "rock", Shoes = "schuhe" }, HairStyle = new HairSettings { Style = "schulter" } };
+        return p;
+    }
+
+    // ================================================================= Nachführen
+
+    private void Restructure()
+    {
+        foreach (var g in new[] { _figures, _figure, _cloth, _hair, _prop, _photoGroup }) g.Rebuild();
+        ShowChips(); ShowPhoto(); RefreshControls();
+    }
+
+    private void RefreshControls()
+    {
+        foreach (var g in _groups) if (g.Panel.IsEffectivelyVisible) g.Bind.Refresh();
+        _over.Refresh(); _guides.InvalidateVisual();
+    }
+
+    private void ShowTab()
+    {
+        View.ShowLight = _s.PoseTab == "Szene";
+        View.Redraw();
+        if (_side != null) Dispatcher.UIThread.Post(RefreshControls, DispatcherPriority.Loaded);
+    }
+
+    private void ShowChips()
+    {
+        _figureChips.Children.Clear();
+        for (int i = 0; i < Scene.Figures.Count; i++)
+        {
+            int k = i; var c = Avalonia.Media.Color.Parse(Scene.Hex(ControlPalette.Figures[i % ControlPalette.Figures.Length]));
+            var b = new RadioButton { Classes = { "chip" }, GroupName = "Figuren", IsChecked = i == Scene.ActiveIndex, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = {
+                new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(c), VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = $"Figur {i + 1}" } } } };
+            Avalonia.Automation.AutomationProperties.SetName(b, $"Figur {i + 1}");
+            b.IsCheckedChanged += (_, _) => { if (b.IsChecked == true) Scene.Activate(k); };
+            _figureChips.Children.Add(b);
+        }
+        if (Scene.Figures.Count > 0) _figureChips.Children.Add(Kit.Icon("plus", "Figur hinzufügen", Scene.AddFigure));
+    }
+
+    // ================================================================= Darstellung und Format
+
+    private int LookIndex
+    {
+        get => _s.Light.Toon ? 1 + _s.Light.ToonStyle : 0;
+        set { _s.Light.Toon = value > 0; _s.Light.ToonStyle = Math.Max(0, value - 1); View.Governor.Reset(); Scene.Raise(); }
+    }
+
+    private static readonly AspectFormat[] Formats = AspectFormat.All.Where(f => !f.IsCustom).ToArray();
+    private static readonly string[] FormatNames = ["Ganze Ansicht", .. Formats.Select(f => f.Name)];
+
+    private int FormatIndex { get => 1 + Array.FindIndex(Formats, f => f.Key == _s.Format); set { _s.Format = value <= 0 ? "" : Formats[value - 1].Key; ShowFormat(); Scene.Raise(); } }
+    private void ShowFormat() => _frame.Aspect = Formats.FirstOrDefault(f => f.Key == _s.Format)?.Aspect(0, 0) ?? 0;
+
+    private (IReadOnlyList<(string, double)>, bool, double?, Detection.DetectedPose?, Size) GuideData()
+    {
+        var formats = _s.Guides ? AspectFormat.All.Where(f => _s.Export.Formats.Contains(f.Key) && f.Key != _s.Format)
+            .Select(f => (f.IsCustom ? $"{_s.Export.Width}×{_s.Export.Height}" : f.Name.Split(' ')[0], f.Aspect(_s.Export.Width, _s.Export.Height))).ToArray() : [];
+        var bg = G.Color.Parse(_s.Background, G.Colors.White);
+        return (formats, _s.Set.Type != SetType.None || 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B > 127, _s.Set.HorizonLine ? SetGeometry.HorizonFraction(Scene.Camera) : null,
+            _photo.Source != null && _s.PhotoOpacity > 0 ? Scene.DetectedOf(Scene.Active) : null, _photo.Source is Bitmap b ? new Size(b.PixelSize.Width, b.PixelSize.Height) : default);
+    }
+
+    private void Look(double yaw) { Scene.Camera.Yaw = yaw; Scene.Camera.Pitch = 5; Scene.Raise(); }
+
+    // ================================================================= Dateien
+
+    private static readonly FilePickerFileType SceneType = new("Szene (.pose.json)") { Patterns = ["*.pose.json", "*.json"], MimeTypes = ["application/json", "application/octet-stream"] };
+
+    public async Task OpenSceneAsync()
+    {
+        if (await _host.PickFileAsync("Szene öffnen", SceneType) is not { } f) return;
+        PoseData p;
+        try { p = PoseData.FromJson(System.Text.Encoding.UTF8.GetString(f.Data)); }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException) { throw new InvalidDataException($"„{f.Name}“ ist keine Pose-Studio-Szene."); }
+        if (p.App != "PoseStudio" || p.Joints.Count == 0 && p.Figures is not { Count: > 0 }) throw new InvalidDataException($"„{f.Name}“ ist keine Pose-Studio-Szene.");
+        Scene.FromFile(p);
+        View.Governor.Reset();
+        _host.Say($"„{f.Name}“ geöffnet. Rückgängig holt die vorigen Figuren zurück.");
+    }
+
+    public async Task SaveSceneAsync()
+    {
+        if (_host.Storage is not { CanSave: true } storage) return;
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Szene speichern", SuggestedFileName = "szene.pose.json", DefaultExtension = "json", FileTypeChoices = [SceneType] });
+        if (file == null) return;
+        await using (var s = await file.OpenWriteAsync()) { if (s.CanSeek) try { s.SetLength(0); } catch (NotSupportedException) { } await s.WriteAsync(System.Text.Encoding.UTF8.GetBytes(Scene.ToFile().ToJson())); }
+        _host.Say($"„{file.Name}“ gespeichert.");
+    }
+
+    /// <summary>Ordner sicherstellen: am Tablet beim ersten Mal wählen lassen.</summary>
+    private async Task<IStorageFolder?> TargetAsync()
+    {
+        if (Folders.NeedsChoice && !await Folders.ChooseAsync()) return null;
+        return await Folders.OpenAsync() ?? throw new IOException("Der gewählte Ordner ist nicht mehr erreichbar. Bitte im Menü neu wählen.");
+    }
+
+    public async Task ExportAsync()
+    {
+        var e = _s.Export;
+        if (await _host.ShowAsync("Bild exportieren", Exporter.Panel(_s, e, Folders, _host), true, ("Abbrechen", null), ("Exportieren", true)) is not true) { Scene.Raise(); return; }
+        e.Clamp(); Scene.Raise();
+        var formats = AspectFormat.All.Where(f => e.Formats.Contains(f.Key)).ToList();
+        if (formats.Count == 0 || !(e.Image || e.Pose3D || e.Regions)) throw new InvalidOperationException("Bitte mindestens ein Format und eine Bildart anhaken.");
+        if (await TargetAsync() is not { } folder) return;
+        string stamp = Exporter.Stamp(); int count = 0;
+        foreach (var f in formats)
+        {
+            _host.Say($"Bild {f.Name} wird erzeugt …", 60);
+            foreach (var raw in await View.RenderAsync(r => Exporter.Render(r, Scene, e, f, stamp))) { await Folders.WriteAsync(folder, raw.Name, await Task.Run(() => raw.Encode(e.Quality))); count++; }
+        }
+        _host.Say($"{count} {(count == 1 ? "Bild" : "Bilder")} gespeichert in: {Folders.Label}", 8);
+    }
+
+    /// <summary>Vorlage für die heutige Swarm-App (Unterordner „Tablet“ des gewählten Ordners).</summary>
+    public async Task SwarmTemplateAsync()
+    {
+        if (await _host.AskAsync("Vorlage für die Swarm-App", "Name", _s.Export.Name, "Speichern") is not { } name) return;
+        if (await TargetAsync() is not { } folder) return;
+        _host.Say("Vorlage wird erzeugt …", 60);
+        var (images, info) = await View.RenderAsync(r => Exporter.RenderTemplate(r, Scene, View.Aspect));
+        var tablet = await Folders.SubfolderAsync(folder, Swarm.TabletTemplate.FolderName); string dir = $"{Folders.SafeName(name).Replace(' ', '_')}_{Exporter.Stamp()}";
+        var into = await tablet.CreateFolderAsync(dir) ?? throw new IOException("Der Ordner für die Vorlage ließ sich nicht anlegen.");
+        foreach (var raw in images) await Folders.WriteAsync(into, raw.Name, await Task.Run(() => raw.Encode(92)));
+        await Folders.WriteAsync(into, Swarm.TabletTemplate.InfoFile, info);
+        _host.Say($"Vorlage „{name}“ gespeichert. In der Swarm-App steht sie unter den Vorlagen.", 8);
     }
 }

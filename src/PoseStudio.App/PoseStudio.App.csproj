@@ -12,10 +12,16 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Erkennung „Pose aus Foto“; wird beim ersten Gebrauch in den Datenordner entpackt (ONNX Runtime braucht Dateipfade) -->
+    <EmbeddedResource Include="..\PoseStudio\Models\person_detection_mediapipe_2023mar.onnx" LogicalName="person_detection_mediapipe_2023mar.onnx" />
+    <EmbeddedResource Include="..\PoseStudio\Models\pose_estimation_mediapipe_2023mar.onnx" LogicalName="pose_estimation_mediapipe_2023mar.onnx" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="PoseStudio.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\PoseStudio.Core\PoseStudio.Core.csproj" />
     <ProjectReference Include="..\PoseStudio.Render\PoseStudio.Render.csproj" />
+    <ProjectReference Include="..\PoseStudio.SwarmCore\PoseStudio.SwarmCore.csproj" />
   </ItemGroup>
 </Project>

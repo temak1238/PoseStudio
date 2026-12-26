@@ -46,7 +46,7 @@ internal static class Kit
     /// <summary>Raster mit gleich breiten Spalten und Abstand.</summary>
     public static UniformGrid Tiles(int columns, params Control[] items)
     {
-        var g = new UniformGrid { Columns = columns, RowSpacing = 6, ColumnSpacing = 6, Margin = new Thickness(0, 0, 1, 0) };
+        var g = new UniformGrid { Columns = columns, RowSpacing = 6, ColumnSpacing = 6, UseLayoutRounding = false };
         g.Children.AddRange(items);
         return g;
     }
@@ -190,6 +190,8 @@ public sealed class StrokeIcon : Control
         ["down"] = "M5 9L12 16L19 9",
         ["up"] = "M5 15L12 8L19 15",
         ["right"] = "M9 5L16 12L9 19",
+        ["plus"] = "M12 5V19M5 12H19",
+        ["clear"] = "M6 6L18 18M18 6L6 18",
         ["left"] = "M15 5L8 12L15 19",
     }.ToDictionary(k => k.Key, k => (Geometry)Geometry.Parse(k.Value));
 

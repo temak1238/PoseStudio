@@ -51,5 +51,6 @@ public sealed class StateTests : IDisposable
         Assert.Equal(0.5, Run(70, 5).Quality);      // Grafik zu langsam
         Assert.Equal(1, Run(60, 58).Quality);       // Prozessor bremst: gröber zeichnen brächte nichts
         Assert.Equal(1, Run(1000, 1).Quality);      // Pausen zählen nicht
+        var once = new FrameGovernor(); for (int i = 0; i < 60; i++) once.Frame(i < 5 ? 60 : 11, 3); Assert.Equal(1, once.Quality);   // kurzer Ruckler am Anfang
     }
 }

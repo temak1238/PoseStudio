@@ -6,9 +6,10 @@ namespace PoseStudio.App;
 /// <summary>Messlauf der 3D-Ansicht: 5 s Kamera drehen, 5 s Hand im Kreis ziehen. Pose und Kamera sind danach wie vorher.</summary>
 internal static class Benchmark
 {
-    public static Task<string> RunAsync(SceneView scene, string title)
+    public static Task<string> RunAsync(Scene state, SceneView scene, string title)
     {
-        if (scene.Figure is not { } fig) return Task.FromResult("Die Figur ist noch nicht bereit.");
+        if (state.Active is not { } fig) return Task.FromResult("Die Figur ist noch nicht bereit.");
+        state.Select(null);
         if (scene.BeforeFrame != null) return Task.FromResult("Es läuft schon eine Messung.");
         var done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var clock = Stopwatch.StartNew();
@@ -31,7 +32,7 @@ internal static class Benchmark
                 at = new Point(at.X + dx, at.Y + dy); scene.Move(dx, dy, at.X, at.Y);
                 return true;
             }
-            scene.BeforeFrame = null; scene.Drawn -= Took; scene.Release(); fig.SetPose(pose); fig.GroundToFloor(); fig.Select(null);
+            scene.BeforeFrame = null; scene.Drawn -= Took; scene.Release(); fig.SetPose(pose); fig.GroundToFloor(); state.Select(null);
             static string Line(string n, List<double> g) => g.Count == 0 ? $"{n}: keine Bilder" : $"{n}: {1000 / g.Average():0} Bilder/s, langsamste {g.OrderDescending().Take(Math.Max(1, g.Count / 50)).Average():0} ms";
             done.TrySetResult($"{title}, {scene.Pixels.Width} × {scene.Pixels.Height}\n{Line("Drehen", turn)}, Schärfe {qTurn * 100:0} %\n{Line("Hand ziehen", drag)}, Schärfe {scene.Governor.Quality * 100:0} %\n"
                 + $"Zieh-Schritt {steps.DefaultIfEmpty().Average():0.0} ms, Zeichnen {draws.DefaultIfEmpty().Average():0.0} ms\n{scene.Chip}" + (scene.Error is { } e ? "\nFEHLER " + e : ""));

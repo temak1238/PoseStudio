@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using PoseStudio.App;
+using PoseStudio.Model;
 using PoseStudio.Rendering;
 
 namespace PoseStudio.Tests;
@@ -67,7 +68,7 @@ public class ViewTests
             {
                 view.GoTo(area); await Settle(win);
                 CheckFits(win);
-                var side = Box(view.Side, win); var main = Box(view.Scene, win);
+                var side = Box(view.Side, win); var main = Box(view.View, win);
                 if (portrait) Assert.True(side.Width > w - 2 && side.Bottom <= h + 1); else Assert.True(side.Right >= w - 1 && side.Width <= w / 2.0 + 1);
                 if (area == Area.Pose) Assert.True(main.Width >= w * 0.49 && main.Height >= h * 0.4, $"3D-Ansicht zu klein: {main}");
                 Shot(win, $"{(portrait ? "hoch" : "quer")}-{scale}-{area}");
@@ -83,9 +84,9 @@ public class ViewTests
         var (win, view) = await Open(1280, 800, s);
         Assert.Equal(ThemeVariant.Light, view.ActualThemeVariant);
         Shot(win, "hell-kamera");
-        double before = Box(view.Scene, win).Width;
+        double before = Box(view.View, win).Width;
         view.FoldButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Settle(win);
-        Assert.True(s.PanelHidden); Assert.False(view.Side.IsEffectivelyVisible); Assert.True(Box(view.Scene, win).Width > before + 300);
+        Assert.True(s.PanelHidden); Assert.False(view.Side.IsEffectivelyVisible); Assert.True(Box(view.View, win).Width > before + 300);
         view.FoldButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Settle(win);
         var tab = view.Side.GetVisualDescendants().OfType<RadioButton>().First(b => b.Content is "Szene" && b.IsEffectivelyVisible);
         tab.IsChecked = true; await Settle(win); Assert.Equal("Szene", s.PoseTab);
@@ -110,14 +111,75 @@ public class ViewTests
     [Fact]
     public Task Regler_wirken_auf_die_Szene_und_werden_gemerkt() => Run(async () =>
     {
-        var s = new Settings();
+        var s = new Settings() { Set = { Type = SetType.Forest } };
         var (win, view) = await Open(1280, 800, s);
         var sun = view.Side.GetVisualDescendants().OfType<NumberSlider>().First(n => n.Minimum == -60);
         sun.Value = -28;
-        Assert.Equal(-28, view.Scene.Options.Light.Elevation); Assert.Equal(-28, s.Light.Elevation);
-        view.Scene.Camera.Yaw = 77; view.SaveState(); Assert.Equal(77, s.Camera!.Yaw);
-        await view.Ready; Assert.NotNull(view.Scene.Figure);
-        view.ShowDialog("Ergebnis des Messlaufs", "Draußen – Wald, 1600 × 2474\nDrehen: 60 Bilder/s"); await Settle(win); Shot(win, "dialog");
+        Assert.Equal(-28, view.Pose.Scene.Light.Elevation); Assert.Equal(-28, s.Light.Elevation);
+        view.Pose.Scene.Camera.Yaw = 77; view.SaveState(); Assert.Equal(77, s.Camera!.Yaw);
+        await view.Ready; Assert.NotNull(view.Pose.Scene.Active);
+        _ = ((IHost)view).MessageAsync("Ergebnis des Messlaufs", "Draußen – Wald, 1600 × 2474\nDrehen: 60 Bilder/s"); await Settle(win); Shot(win, "dialog");
+        Assert.NotNull(view.Dialog); ((IHost)view).Close(null); Assert.Null(view.Dialog);
         win.Close();
+    });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task Alle_Reiter_passen_und_zeigen_ihren_Inhalt(int w, int h) => Run(async () =>
+    {
+        var (win, view) = await Open(w, h);
+        await view.Ready; await Settle(win);
+        foreach (string tab in new[] { "Pose", "Figur", "Kleidung", "Haare", "Szene", "Kamera" })
+        {
+            view.Side.GetVisualDescendants().OfType<RadioButton>().First(b => b.Content is string t && t == tab && b.IsEffectivelyVisible).IsChecked = true;
+            await Settle(win); CheckFits(win);
+            Assert.True(view.Side.GetVisualDescendants().OfType<Section>().Any(s => s.IsEffectivelyVisible), tab);
+            Shot(win, $"reiter-{(w > h ? "quer" : "hoch")}-{tab}");
+        }
+        win.Close();
+    });
+
+    [Fact]
+    public Task Auswahl_baut_Regler_auf_und_Regler_bewegt_die_Figur() => Run(async () =>
+    {
+        var (win, view) = await Open(1280, 800, new Settings { PoseTab = "Pose" });
+        await view.Ready;
+        var scene = view.Pose.Scene; var m = scene.Active!;
+        scene.Select(m["elbow_l"]); await Settle(win);
+        var bend = view.Side.GetVisualDescendants().OfType<NumberSlider>().First(n => n.IsEffectivelyVisible);
+        double before = m["elbow_l"].BendValue; bend.Value = 60;
+        Assert.Equal(60, m["elbow_l"].BendValue, 0); Assert.True(view.UndoButton.IsEnabled);
+        Shot(win, "gelenk");
+        scene.Undo(); Assert.Equal(before, scene.Active!["elbow_l"].BendValue, 1); Assert.Equal("elbow_l", scene.Active.Selected?.Id);
+        win.Close();
+    });
+
+    [Fact]
+    public Task Kachelauswahl_sucht_und_liefert_die_Wahl() => Run(async () =>
+    {
+        var (win, view) = await Open(800, 1280); IHost host = view;
+        var picker = new TilePicker(host, Templates.BuiltIn().Select(t => new Tile(t.Name, t.Category, t, _ => Task.FromResult<byte[]?>(null))), 112, 142);
+        var answer = host.ShowAsync("Vorlage wählen", picker, true, ("Abbrechen", null)); await Settle(win);
+        Assert.True(picker.Shown > 200); Shot(win, "vorlagen");
+        picker.Search.Text = "Winken"; await Settle(win); Assert.InRange(picker.Shown, 1, 10); CheckFits(win);
+        picker.GetVisualDescendants().OfType<Button>().First(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == "Winken").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("Winken", Assert.IsType<Template>(await answer).Name); Assert.Null(view.Dialog);
+        win.Close();
+    });
+
+    [Fact]
+    public Task Export_und_Farbdialog_passen_auf_beide_Lagen() => Run(async () =>
+    {
+        foreach (var (w, h) in new[] { (1280, 800), (800, 1280) })
+        {
+            var s = new Settings(); var (win, view) = await Open(w, h, s); IHost host = view;
+            _ = host.ShowAsync("Bild exportieren", Exporter.Panel(s, s.Export, view.Pose.Folders, host), true, ("Abbrechen", null), ("Exportieren", true)); await Settle(win);
+            CheckFits(win); Shot(win, "export-" + w); host.Close(null);
+            var color = host.PickColorAsync("Haarfarbe", PoseStudio.Geometry.Color.FromRgb(0x5A, 0x3A, 0x2A), ["#151515", "#D9B866"]); await Settle(win);
+            CheckFits(win); Shot(win, "farbe-" + w); host.Close(true);
+            Assert.Equal("#5A3A2A", Scene.Hex((await color)!.Value));
+            win.Close();
+        }
     });
 }

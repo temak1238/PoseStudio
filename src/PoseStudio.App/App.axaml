@@ -133,6 +133,21 @@
       <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="Button.menu"><Setter Property="HorizontalContentAlignment" Value="Left" /></Style>
+    <!-- Farbfeld: behält seine Farbe auch unter der Maus -->
+    <Style Selector="Button.swatch">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="Button.swatch:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{TemplateBinding Background}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.swatch:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{TemplateBinding Background}" />
+    </Style>
     <!-- Überschrift eines einklappbaren Abschnitts -->
     <Style Selector="Button.section">
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -183,6 +198,11 @@
     <Style Selector="RadioButton.area:checked /template/ Border#Box"><Setter Property="Background" Value="{DynamicResource AreaOn}" /></Style>
     <Style Selector="RadioButton.area:checked /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
 
+    <Style Selector="CheckBox">
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="14" />
+    </Style>
     <Style Selector="ToggleSwitch"><Setter Property="FontSize" Value="14" /></Style>
     <Style Selector="ComboBox">
       <Setter Property="MinHeight" Value="44" />

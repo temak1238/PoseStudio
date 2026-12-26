@@ -1,6 +1,4 @@
-using System.Windows;
 using PoseStudio.Geometry;
-using Point = System.Windows.Point;
 using PoseStudio.Detection;
 using PoseStudio.Model;
 
