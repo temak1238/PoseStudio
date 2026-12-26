@@ -13,9 +13,21 @@ internal sealed partial class GeneratePage
 {
     private Control Tags(TextBox box) => new TagInput(box, () => S.TagSuggest);
 
+    private Control Finder(Control field, string name, Func<Task> find) { var b = Kit.Icon("search", name, () => _host.Run(find)); Grid.SetColumn(b, 2); return new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,Auto"), Children = { field, b } }; }
+
     private TextHistory? _promptHistory;
 
     private void FillPrompt(Group g)
+    {
+        var prompt = g.Bind.Text("Prompt", () => S.Prompt, v => Set(() => S.Prompt = v), 6, "Szene, Pose, Kleidung …");
+        prompt.LostFocus += (_, _) => { if (S.TakeSegmentsFromPrompt(true)) _hub.Replace(() => { }); };   // eingefügte <segment:…> werden zu Refinern
+        g.Add(Heading("Englische Tags oder Sätze", new UndoBar(prompt, _promptHistory ??= new TextHistory(S.Prompt), "Prompt")), Tags(prompt), Kit.Tiles(2, Kit.Button("Verbessern …", () => _host.Run(() => AssistAsync())), Kit.Button("Bild → Prompt …", () => _host.Run(DescribeAsync))));
+        g.Bind.Refresh();
+    }
+
+    private static Control Heading(string label, Control right) { var t = Kit.Text(label); t.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(right, 1); return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { t, right } }; }
+
+    private void FillCharacter(Group g)
     {
         var summary = Kit.Button("", () => _host.Run(CharacterTagsAsync)); summary.HorizontalContentAlignment = HorizontalAlignment.Left;
         var character = g.Bind.Text("Charakter", () => S.Character, v => Set(() => S.Character = v), 1, "z. B. frieren, sousou no frieren");
@@ -25,11 +37,13 @@ internal sealed partial class GeneratePage
             summary.IsVisible = (S.CharacterTags.Count > 0 || S.CharacterTrigger != "") && CharacterChips.List(S.Character, S.CharacterTrigger, S.CharacterTags).Any(c => !c.Fixed);
             if (summary.IsVisible) summary.Content = new TextBlock { Text = CharacterChips.Summary(S.Character, S.CharacterTrigger, S.CharacterTags), TextTrimming = TextTrimming.CharacterEllipsis };
         });
-        var prompt = g.Bind.Text("Prompt", () => S.Prompt, v => Set(() => S.Prompt = v), 6, "Szene, Pose, Kleidung …");
-        prompt.LostFocus += (_, _) => { if (S.TakeSegmentsFromPrompt(true)) _hub.Replace(() => { }); };   // eingefügte <segment:…> werden zu Refinern
-        g.Add(Kit.Labeled("Charakter (steht vor dem Prompt)", Tags(character)), summary, Kit.Labeled("Stil oder Künstler", Tags(g.Bind.Text("Stil", () => S.Style, v => Set(() => S.Style = v)))),
-            Kit.Labeled("Prompt", Tags(prompt)), new UndoBar(prompt, _promptHistory ??= new TextHistory(S.Prompt), "Prompt"), Kit.Labeled("Negativ-Prompt", Tags(g.Bind.Text("Negativ-Prompt", () => S.Negative, v => Set(() => S.Negative = v), 3))),
-            g.Bind.Switch("Tag-Vorschläge beim Tippen (Danbooru)", () => S.TagSuggest, v => Set(() => S.TagSuggest = v)));
+        g.Add(Kit.Labeled("Charakter (steht vor dem Prompt)", Finder(Tags(character), "Charakter suchen", () => FindAsync(false))), summary, Kit.Labeled("Stil oder Künstler", Finder(Tags(g.Bind.Text("Stil", () => S.Style, v => Set(() => S.Style = v))), "Künstler suchen", () => FindAsync(true))));
+        g.Bind.Refresh();
+    }
+
+    private void FillNegative(Group g)
+    {
+        g.Add(Tags(g.Bind.Text("Negativ-Prompt", () => S.Negative, v => Set(() => S.Negative = v), 3, "Was nicht ins Bild soll")), g.Bind.Switch("Tag-Vorschläge beim Tippen (Danbooru)", () => S.TagSuggest, v => Set(() => S.TagSuggest = v)));
         g.Bind.Refresh();
     }
 
@@ -55,7 +69,8 @@ internal sealed partial class GeneratePage
     private void FillFigures(Group g)
     {
         int n = _hub.Scene.Figures.Count;
-        if (_all.Source != GenSource.Scene || n < 2) { g.Add(Kit.Text("Mit mindestens zwei Figuren in der Szene bekommt hier jede ihren eigenen Prompt.", "dim")); return; }
+        if (_figureSection != null) _figureSection.IsVisible = _all.Source == GenSource.Scene && n >= 2;   // sonst gibt es hier nichts einzustellen
+        if (_all.Source != GenSource.Scene || n < 2) return;
         bool sentences = FigureRegions.ModeFor(_hub.Link.FamilyOf(S.Model)) == FigureRegions.Mode.Sentences;
         void Again(Action change) { Set(change); Avalonia.Threading.Dispatcher.UIThread.Post(_figures.Rebuild); }
         g.Add(g.Bind.Switch($"Eigener Prompt je Figur ({n} Figuren)", () => S.Regional, v => Again(() => S.Regional = v)));

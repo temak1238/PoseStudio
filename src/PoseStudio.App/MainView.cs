@@ -88,7 +88,7 @@ public sealed class MainView : UserControl, IHost
         {
             Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4), Children = {
                 Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
-                Kit.Tiles(1, Item("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Item("SwarmUI-Server …", _generate.ShowServerAsync), Item("Schritte, CFG und Sampler …", _generate.ShowDefaultsAsync)),
+                Kit.Tiles(1, Item("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Item("SwarmUI-Server …", _generate.ShowServerAsync), Item("Schritte, CFG und Sampler …", _generate.ShowDefaultsAsync), Item("Sprachmodell …", _generate.ShowModelSetupAsync)),
                 Kit.Labeled("Design", design), _scale, test,
                 Kit.Text("Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
                 Kit.Text("Version " + Version, "dim") } },
@@ -275,7 +275,7 @@ public sealed class MainView : UserControl, IHost
         for (int i = 0; i < buttons.Length; i++) { var (text, result) = buttons[i]; row.Children.Add(Kit.Button(text, () => Close(result), i == buttons.Length - 1 && result != null ? "go" : null)); }
         var head = Kit.Text(title, "title"); head.Margin = new Thickness(0, 0, 0, 14);
         DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(row, Dock.Bottom);
-        var box = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(16), Child = new DockPanel { Children = { head, row, body is ScrollViewer or TilePicker ? body : new ScrollViewer { Content = body } } } };
+        var box = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(16), Child = new DockPanel { Children = { head, row, body is ScrollViewer or DockPanel ? body : new ScrollViewer { Content = body } } } };
         Paint(box, Border.BackgroundProperty, "Panel");
         var scale = new LayoutTransformControl { Child = box, LayoutTransform = Kit.Zoom(_zoom), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var shade = new Border { Background = new SolidColorBrush(0xA0000000), Child = scale };

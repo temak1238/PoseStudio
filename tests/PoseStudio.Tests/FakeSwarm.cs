@@ -42,6 +42,7 @@ public sealed class FakeSwarm : IDisposable
     {
         string path = c.Request.Url!.AbsolutePath;
         if (c.Request.IsWebSocketRequest) { await GenerateAsync((await c.AcceptWebSocketAsync(null)).WebSocket); return; }
+        if (path.StartsWith("/v1/") || path.StartsWith("/api/")) { await SmallServicesAsync(c, path); return; }
         if (!path.StartsWith("/API/")) { c.Response.ContentType = "image/png"; await c.Response.OutputStream.WriteAsync(Png); c.Response.Close(); return; }
         using var r = new StreamReader(c.Request.InputStream); var q = JsonNode.Parse(await r.ReadToEndAsync())!.AsObject();
         const string sdxl = "stable-diffusion-xl-v1";
@@ -63,6 +64,26 @@ public sealed class FakeSwarm : IDisposable
         if (path.EndsWith("TriggerRefresh")) Refreshes++;
         if (path.EndsWith("InterruptAll")) Hang = false;
         c.Response.ContentType = "application/json"; await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer.ToJsonString())); c.Response.Close();
+    }
+
+    /// <summary>Fragen an das nachgebaute Sprachmodell.</summary>
+    public List<string> Questions { get; } = new();
+
+    /// <summary>Sprachmodell (OpenAI-Schnittstelle) und AnimaDex.</summary>
+    private async Task SmallServicesAsync(HttpListenerContext c, string path)
+    {
+        using var r = new StreamReader(c.Request.InputStream); string body = await r.ReadToEndAsync(); string query = Uri.UnescapeDataString(c.Request.Url!.Query);
+        if (path.EndsWith("completions")) lock (Questions) Questions.Add(body);
+        string answer = path switch
+        {
+            "/v1/models" => """{"data":[{"id":"testmodell"}]}""",
+            "/v1/chat/completions" => new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = """{"tags":"1girl, red dress, night, quatschwort xyz","text":"","notes":"Nacht ergänzt."}""" } }) }.ToJsonString(),
+            _ when path.EndsWith("/facets") => """{"total":2}""",
+            _ when path.Contains("/facet/") => """{"values":[{"value":"white hair","label":"Weiß","count":5}]}""",
+            _ when path.Contains("/artists/") => """{"total":1,"page":1,"pages":1,"results":[{"slug":"m","name":"Maler","trigger":"maler (stil)","count":9,"thumb_url":"/bild.png"}]}""",
+            _ => query.Contains("q=frie") ? """{"total":1,"page":1,"pages":1,"results":[{"slug":"f","name":"Frieren","copyright_name":"Sousou no Frieren","trigger":"frieren, sousou no frieren","tags":["white hair","elf"],"count":7,"thumb_url":"/bild.png"}]}""" : """{"total":2,"page":1,"pages":2,"results":[{"slug":"a","name":"Anna","trigger":"anna","tags":[],"count":1}]}""",
+        };
+        c.Response.ContentType = "application/json"; await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer)); c.Response.Close();
     }
 
     private static JsonObject P(string id, params string[] values) => new() { ["id"] = id, ["values"] = new JsonArray(values.Select(v => (JsonNode?)v).ToArray()) };

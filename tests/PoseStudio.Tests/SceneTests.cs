@@ -7,6 +7,7 @@ using SkiaSharp;
 namespace PoseStudio.Tests;
 
 /// <summary>Szenen-Zustand, Export, Bilder und Vorlagen ohne Oberfläche.</summary>
+[Collection("Grafik")]
 public sealed class SceneTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "pose-test-" + Guid.NewGuid().ToString("N"));

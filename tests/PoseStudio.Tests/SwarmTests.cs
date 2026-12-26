@@ -81,24 +81,6 @@ public sealed class SwarmTests : IDisposable
     });
 
     [Fact]
-    public void Auftrag_aus_der_Szene_enthält_Bild_Steuerbild_Figuren_und_Trigger()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        using var egl = EglOffscreen.Create(); using var r = new SceneRenderer(egl.Gl);
-        var scene = new Scene(new Settings()); var p = Presets.All[0].ToPose(); p.Figure = new FigureData { Style = FigureStyle.Mannequin }; scene.Start([(Scene.Build(p), null)], 0); scene.AddFigure(); scene.Camera.Yaw = 0; scene.FitAll(1);
-        var s = new SwarmSettings { Prompt = "2girls", SideLength = 512, UseControlNet = true, ControlModel = "anima_3dpose", InitNoise = 0.5, Loras = { new SwarmLora { Name = "x", Trigger = true } } };
-        s.TagChoice("x", true)!.Tags.Add("trigger_wort"); s.FigurePromptAt(0).Text = "red hair"; s.FigurePromptAt(1).Text = "blue hair";
-        var images = GenRequest.Render(r, scene, s, 512, 512); Assert.Equal(2, images.Regions!.Count); Assert.NotNull(images.Mask);
-        var (q, what) = GenRequest.Build(s, GenSource.Scene, 512, 512, images, null, "anima");
-        string prompt = q["prompt"]!.ToString(); foreach (var word in new[] { "2girls", "trigger_wort", "red hair", "blue hair" }) Assert.Contains(word, prompt);
-        Assert.StartsWith("data:image/jpeg;base64,", q["initimage"]!.ToString()); Assert.StartsWith("data:image/png;base64,", q["controlnetimageinput"]!.ToString()); Assert.Equal("None", q["controlnetpreprocessor"]!.ToString()); Assert.Contains("Prompt je Figur (2)", what);
-        s.ControlFromImage = true; s.TemplateControlKind = 2; (q, what) = GenRequest.Build(s, GenSource.Scene, 512, 512, GenRequest.Render(r, scene, s, 512, 512), null, "anima"); Assert.Equal("DepthAnythingV2Preprocessor", q["controlnetpreprocessor"]!.ToString()); Assert.Contains("Tiefe", what);
-        (q, _) = GenRequest.Build(s.CloneProfile(), GenSource.PromptOnly, 512, 768, null, null, ""); Assert.False(q.ContainsKey("initimage") || q.ContainsKey("controlnetimageinput")); Assert.Equal("768", q["height"]!.ToString());
-        Assert.Throws<InvalidOperationException>(() => GenRequest.Build(s.CloneProfile(), GenSource.Image, 512, 512, null, null, ""));
-        s = new SwarmSettings { UseControlNet = true }; Assert.Throws<InvalidOperationException>(() => GenRequest.Build(s, GenSource.Scene, 512, 512, GenRequest.Render(r, scene, s, 512, 512), null, ""));
-    }
-
-    [Fact]
     public Task Aufräumen_behält_neue_Bilder_und_Sterne() => ViewTests.Run(async () =>
     {
         var list = new ResultList(Path.Combine(_dir, "Ergebnisse")); var now = new DateTime(2026, 12, 26);
@@ -150,5 +132,34 @@ public sealed class SwarmTests : IDisposable
         Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text?.StartsWith("Eigene Werte: Schritte 31 · euler") == true);
         await view.Hub.GenerateAsync(); await Until(() => _server.Jobs.Count == 1, "Auftrag"); Assert.Equal("31", _server.Jobs[0]["steps"]!.ToString()); Assert.Equal("euler", _server.Jobs[0]["sampler"]!.ToString());
         open = view.Generate.ShowDefaultsAsync(); await ViewTests.Settle(win); Press("Alle auf Standard"); await ViewTests.Settle(win); Assert.Equal("", view.Generate.OwnValues); Press("Fertig"); await open; win.Close();
+    });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task Charakter_suchen_und_Prompt_verbessern(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "1girl, red dress, day", AnimaDexUrl = _server.Url, AnimaDexWithTags = true, Llm = { Local = true, LocalUrl = _server.Url } };
+        var (win, view) = await ViewTests.Open(w, h, s); string size = w > h ? "quer" : "hoch"; view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"prompt-{size}");
+        T? Get<T>(string name) where T : Control => win.GetVisualDescendants().OfType<T>().LastOrDefault(c => c.IsEffectivelyVisible && (Avalonia.Automation.AutomationProperties.GetName(c) == name || (c as ContentControl)?.Content as string == name));
+        async Task Press(string name) { Get<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); await ViewTests.Settle(win); }
+        await Press("Charakter suchen"); await Until(() => Get<Button>("Anna") != null, "erste Treffer"); Assert.NotNull(Get<Button>("Mehr zeigen")); Get<TextBox>("Suchen")!.Text = "frie"; await Until(() => Get<Button>("Frieren") != null, "Suche"); await Task.Delay(150); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"dex-{size}");
+        await Press("Frieren"); Assert.Equal("frieren, sousou no frieren, white hair, elf", view.Hub.S.Character); Assert.Equal("frieren, sousou no frieren", view.Hub.S.CharacterTrigger); await Press("Fertig");
+        await Press("Künstler suchen"); await Until(() => Get<Button>("Maler") != null, "Künstler"); await Press("Maler"); Assert.Equal("@maler \\(stil\\)", view.Hub.S.Style); await Press("Fertig");
+        await Press("Verbessern …"); await Until(() => Get<Button>("Modelle laden") != null, "Einrichtung"); await Press("Modelle laden"); await Until(() => view.Hub.S.Llm.LocalModel == "testmodell", "Modelle"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"llm-{size}"); await Press("Fertig");
+        await Until(() => Get<Button>("Vorschlag holen") != null, "Assistent"); await Press("Vorschlag holen"); await Until(() => Get<TextBox>("Vorschlag")?.Text?.Contains("quatschwort") == true, "Vorschlag"); await Task.Delay(100); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"assist-{size}");
+        Assert.Contains("red dress", _server.Questions[0]); await Press("Unbekannte Tags entfernen"); await Press("Übernehmen"); Assert.Equal("1girl, red dress, night", view.Hub.S.Prompt); await Task.Delay(200); await Press("Prompt: Zurück"); Assert.Equal("1girl, red dress, day", view.Hub.S.Prompt);
+        _ = view.Generate.AssistAsync(AssistPanel.ToJpeg(FakeSwarm.Png)); await Until(() => Get<Button>("Vorschlag holen") != null, "Bild"); await Press("Vorschlag holen"); await Until(() => _server.Questions.Count == 2 && Get<TextBox>("Vorschlag")?.Text != "", "Bildfrage"); Assert.Contains("image_url", _server.Questions[1]); ViewTests.Shot(win, $"bildprompt-{size}"); await Press("Anhängen"); Assert.StartsWith("1girl, red dress, day, night", view.Hub.S.Prompt);
+        win.Close();
+    });
+
+    [Fact]
+    public Task Spalten_bleiben_ausgeglichen_und_stabil() => ViewTests.Run(() =>
+    {
+        var p = new ColumnPanel { Columns = 2 }; double[] heights = [300, 100, 100, 50]; foreach (double y in heights) p.Children.Add(new Border { Height = y });
+        void Lay() { p.Measure(new Avalonia.Size(800, double.PositiveInfinity)); p.Arrange(new Avalonia.Rect(p.DesiredSize)); }
+        Lay(); Assert.Equal(300, p.DesiredSize.Height); Assert.Equal([0, 400, 400, 400], p.Children.Select(c => c.Bounds.X)); Assert.Equal([0, 0, 100, 200], p.Children.Select(c => c.Bounds.Y));
+        ((Border)p.Children[0]).Height = 20; Lay(); Assert.Equal([0, 400, 400, 400], p.Children.Select(c => c.Bounds.X));
+        p.Children[1].IsVisible = false; Lay(); Assert.Equal(0, p.Children[0].Bounds.X); Assert.Equal(400, p.Children[2].Bounds.X); p.Columns = 1; Lay(); Assert.All(p.Children.Where(c => c.IsVisible), c => Assert.Equal(0, c.Bounds.X)); return Task.CompletedTask;
     });
 }

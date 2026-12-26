@@ -23,7 +23,7 @@ internal abstract class AreaPage
 /// <summary>Bedienfeld mit Reitern. Die Abschnitte stehen quer untereinander, hochkant bei genug Platz in zwei Spalten.</summary>
 internal sealed class TabPanel : DockPanel
 {
-    private readonly WrapPanel[] _pages;
+    private readonly ColumnPanel[] _pages;
     private readonly int _wideColumns, _narrowColumns;
 
     public TabPanel(string name, int narrowColumns, string selected, Action<string> picked, params (string Name, Control[] Sections)[] tabs)
@@ -31,7 +31,7 @@ internal sealed class TabPanel : DockPanel
         _narrowColumns = narrowColumns; _wideColumns = tabs.Length; _names = tabs.Select(t => t.Name).ToArray();
         int start = Math.Max(0, Array.FindIndex(tabs, t => t.Name == selected));
         Tabs = new Chips(name, tabs.Select(t => t.Name).ToArray(), narrowColumns, start) { Margin = new Thickness(14, 14, 14, 10) };
-        _pages = tabs.Select((t, i) => { var p = new WrapPanel { IsVisible = i == start, Margin = new Thickness(18, 0, 10, 12) }; p.Children.AddRange(t.Sections); return p; }).ToArray();
+        _pages = tabs.Select((t, i) => { var p = new ColumnPanel { IsVisible = i == start, Margin = new Thickness(18, 0, 10, 12) }; p.Children.AddRange(t.Sections); return p; }).ToArray();
         var all = new Panel(); all.Children.AddRange(_pages);
         var scroll = new ScrollViewer { Content = all };
         SetDock(Tabs, Dock.Top);
@@ -51,9 +51,40 @@ internal sealed class TabPanel : DockPanel
         int columns = inner >= 620 ? 2 : 1;
         foreach (var p in _pages)
         {
-            p.ItemWidth = Math.Max(80, Math.Floor(inner / columns));
+            p.Columns = columns;
             foreach (var c in p.Children) c.Margin = new Thickness(0, 0, columns > 1 ? 18 : 8, 0);
         }
+    }
+}
+
+/// <summary>Abschnitte in gleich breiten Spalten: Der nächste kommt immer in die kürzere, so bleibt keine Fläche leer. Beim Auf- und Zuklappen
+/// behält jeder Abschnitt seine Spalte; neu verteilt wird erst, wenn sich Breite oder Auswahl der Abschnitte ändern oder der Reiter geöffnet wird.</summary>
+internal sealed class ColumnPanel : Panel
+{
+    private readonly Dictionary<Control, int> _column = new();
+    private int _columns = 1;
+    public int Columns { get => _columns; set { if (_columns == value) return; _columns = value; Again(); } }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs e) { base.OnPropertyChanged(e); if (e.Property == IsVisibleProperty) Again(); }
+    private void Again() { _column.Clear(); InvalidateMeasure(); }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        double w = available.Width / _columns; var shown = Children.Where(c => c.IsVisible).ToList();
+        foreach (var c in Children) c.Measure(new Size(w, double.PositiveInfinity));
+        if (shown.Count != _column.Count || shown.Any(c => !_column.ContainsKey(c)))
+        {
+            _column.Clear(); var fill = new double[_columns];
+            foreach (var c in shown) { int k = Array.IndexOf(fill, fill.Min()); _column[c] = k; fill[k] += c.DesiredSize.Height; }
+        }
+        return new Size(available.Width, Enumerable.Range(0, _columns).Max(k => shown.Where(c => _column[c] == k).Sum(c => c.DesiredSize.Height)));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        double w = size.Width / _columns; var y = new double[_columns];
+        foreach (var c in Children.Where(c => c.IsVisible)) { int k = _column.GetValueOrDefault(c); c.Arrange(new Rect(k * w, y[k], w, c.DesiredSize.Height)); y[k] += c.DesiredSize.Height; }
+        return size;
     }
 }
 

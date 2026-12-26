@@ -6,6 +6,7 @@ namespace PoseStudio.Render;
 /// <summary>OpenGL-ES-3-Kontext ohne Fenster (Pbuffer) – für Bild-Export und Tests.
 /// Windows: ANGLE (OpenGL ES über Direct3D 11, ohne Grafikkarte über WARP in Software; DLL av_libglesv2 aus
 /// Avalonia.Angle.Windows.Natives, EGL-Einstiege heißen dort „EGL_…“). Android: System-EGL (libEGL.so).</summary>
+/// <remarks>Unter Windows nie aus zwei Threads gleichzeitig zeichnen, auch nicht mit getrennten Kontexten: ANGLE stürzt dann ab (0xC0000005).</remarks>
 public sealed unsafe class EglOffscreen : IDisposable
 {
     private const int EGL_NONE = 0x3038, EGL_RED_SIZE = 0x3024, EGL_GREEN_SIZE = 0x3023, EGL_BLUE_SIZE = 0x3022, EGL_ALPHA_SIZE = 0x3021,

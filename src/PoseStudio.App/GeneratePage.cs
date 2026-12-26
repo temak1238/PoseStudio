@@ -24,6 +24,7 @@ internal sealed partial class GeneratePage : AreaPage
     private readonly Button _go, _cancel, _clear;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly Group _figures, _profiles, _model, _loras, _params, _source, _init, _control, _segments, _refine;
+    private readonly Section? _figureSection;
     private ResultItem? _shown; private byte[]? _shownPreview;
 
     private SwarmSettings S => _hub.S;
@@ -35,10 +36,12 @@ internal sealed partial class GeneratePage : AreaPage
         Section Part(string area, string title, Group g) => new(_all, "Gen/" + area, title, g.Panel);
         _figures = New(FillFigures); _profiles = New(FillProfiles); _model = New(FillModel); _loras = New(FillLoras); _params = New(FillParams); _source = New(FillSource); _init = New(FillInit); _control = New(FillControl); _segments = New(FillSegments); _refine = New(FillRefine);
         _tabs = new TabPanel("Einstellungen zum Generieren", 2, _all.GenerateTab, t => { _all.GenerateTab = t; Later(); },
-            ("Prompt", [Part("Prompt", "Prompt", New(FillPrompt)), Part("Prompt", "Prompt je Figur", _figures), Part("Prompt", "Profile und Übernahme", _profiles)]),
+            ("Prompt", [Part("Prompt", "Prompt", New(FillPrompt)), Part("Prompt", "Charakter und Stil", New(FillCharacter)), Part("Prompt", "Negativ-Prompt", New(FillNegative)), _figureSection = Part("Prompt", "Prompt je Figur", _figures), Part("Prompt", "Profile und Übernahme", _profiles)]),
             ("Modell", [Part("Modell", "Modell", _model), Part("Modell", "LoRAs", _loras), Part("Modell", "Werte", _params)]),
             ("Vorlage", [Part("Vorlage", "Quelle", _source), Part("Vorlage", "Init-Bild", _init), Part("Vorlage", "ControlNet", _control)]),
             ("Feinschliff", [Part("Feinschliff", "Gesicht, Hände und mehr", _segments), Part("Feinschliff", "Nachbessern", _refine)]));
+
+        _figures.Rebuild();
 
         var count = new NumericUpDown { Minimum = 1, Maximum = 16, Value = Math.Clamp(S.Count, 1, 16), FormatString = "0", Width = 110, MinHeight = 44, ShowButtonSpinner = true, VerticalContentAlignment = VerticalAlignment.Center };
         Avalonia.Automation.AutomationProperties.SetName(count, "Anzahl Bilder"); ToolTip.SetTip(count, "Anzahl Bilder");

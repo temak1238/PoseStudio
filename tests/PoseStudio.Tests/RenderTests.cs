@@ -6,6 +6,8 @@ using G = PoseStudio.Geometry;
 namespace PoseStudio.Tests;
 
 /// <summary>Kulissen über ANGLE (nur Windows).</summary>
+/// <remarks>Alle Klassen mit eigenem Grafikkontext teilen sich die Gruppe „Grafik“ und laufen nacheinander, siehe <see cref="EglOffscreen"/>.</remarks>
+[Collection("Grafik")]
 public class RenderTests
 {
     private const int W = 320, H = 480;
