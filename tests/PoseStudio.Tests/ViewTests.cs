@@ -64,6 +64,8 @@ public class ViewTests
         foreach (int scale in new[] { 100, 60, 130 })
         {
             view.ScaleInput.Value = scale;
+            view.GoTo(Area.Pose); await Settle(win);
+            var save = Box(view.SaveButton, win); var redo = Box(view.UndoButton, win); Assert.True(view.SaveButton.IsEffectivelyVisible && save.X > redo.Right && save.Right <= w, $"Speichern bei {scale} %: {save}");
             foreach (var area in Enum.GetValues<Area>())
             {
                 view.GoTo(area); await Settle(win);

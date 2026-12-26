@@ -91,6 +91,8 @@ internal sealed partial class PosePage : AreaPage
     }
 
     internal Thumbs ThumbsForTest => _thumbs;
+    internal IStorageProvider? StorageForTest => _host.Storage;
+    internal async Task UseFolderForTest(IStorageFolder f) => _s.Folder = await f.SaveBookmarkAsync();
     internal Task PhotoForTestAsync() { ShowPhoto(); return PhotoPoseAsync(); }
     public event Action? HistoryChanged;
     public Scene Scene { get; }
@@ -206,22 +208,62 @@ internal sealed partial class PosePage : AreaPage
 
     private static readonly FilePickerFileType SceneType = new("Szene (.pose.json)") { Patterns = ["*.pose.json", "*.json"], MimeTypes = ["application/json", "application/octet-stream"] };
 
+    /// <summary>„Speichern“: ohne Nachfrage alles in einen neuen Unterordner, benannt nach der zuletzt gewählten Vorlage.</summary>
+    public async Task SaveAsync()
+    {
+        if (_saving || Scene.Figures.Count == 0) return;
+        _saving = true;
+        try
+        {
+            if (await TargetAsync() is not { } folder) return;
+            _host.Say("Wird gespeichert …", 60);
+            var file = Scene.ToFile(); var (images, info) = await View.RenderAsync(r => Exporter.RenderTemplate(r, Scene, View.Aspect));
+            string dir = await SavedScenes.SaveAsync(folder, _s.SceneName, images, info, file);
+            _host.Say($"Gespeichert: {dir}", 6);
+        }
+        catch { _host.Say(""); throw; }
+        finally { _saving = false; }
+    }
+
+    private bool _saving;
+
+    /// <summary>„Öffnen“: gespeicherte Szenen als Kacheln.</summary>
+    public async Task OpenAsync()
+    {
+        if (await TargetAsync() is not { } folder) return;
+        _host.Say("Gespeicherte Szenen werden gesucht …", 60);
+        List<SavedScene> list; int older;
+        try { (list, older) = await SavedScenes.ListAsync(folder); } finally { _host.Say(""); }
+        string hint = older == 0 ? "" : $" {older} ältere Vorlagen enthalten nur Bilder und lassen sich nicht wieder öffnen.";
+        if (list.Count == 0) { await _host.MessageAsync("Öffnen", "Hier liegt noch keine gespeicherte Szene. Lege mit „Speichern“ die erste an." + hint); return; }
+        var tiles = list.Select(s => new Tile(SavedScenes.Time(s.Folder) is { } t ? $"{s.Name}\n{t:dd.MM.yy HH:mm}" : s.Name, SavedScenes.Time(s.Folder)?.ToString("MMMM yyyy", De) ?? "Ohne Datum", s, _ => SavedScenes.PreviewAsync(s)));
+        if (await _host.ShowAsync("Öffnen", new TilePicker(_host, tiles, 160, 160), true, ("Abbrechen", null)) is not SavedScene pick) return;
+        Load(await Folders.ReadAsync(pick.Scene), pick.Name); _s.SceneName = pick.Name;
+        _host.Say($"„{pick.Name}“ geöffnet. Rückgängig holt die vorigen Figuren zurück." + hint, 7);
+    }
+
+    private static readonly System.Globalization.CultureInfo De = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+
+    private void Load(byte[] data, string name)
+    {
+        PoseData p;
+        try { p = PoseData.FromJson(System.Text.Encoding.UTF8.GetString(data)); }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException) { throw new InvalidDataException($"„{name}“ ist keine Pose-Studio-Szene."); }
+        if (p.App != "PoseStudio" || p.Joints.Count == 0 && p.Figures is not { Count: > 0 }) throw new InvalidDataException($"„{name}“ ist keine Pose-Studio-Szene.");
+        Scene.FromFile(p); View.Governor.Reset();
+    }
+
     public async Task OpenSceneAsync()
     {
         if (await _host.PickFileAsync("Szene öffnen", SceneType) is not { } f) return;
-        PoseData p;
-        try { p = PoseData.FromJson(System.Text.Encoding.UTF8.GetString(f.Data)); }
-        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException) { throw new InvalidDataException($"„{f.Name}“ ist keine Pose-Studio-Szene."); }
-        if (p.App != "PoseStudio" || p.Joints.Count == 0 && p.Figures is not { Count: > 0 }) throw new InvalidDataException($"„{f.Name}“ ist keine Pose-Studio-Szene.");
-        Scene.FromFile(p);
-        View.Governor.Reset();
+        Load(f.Data, f.Name);
         _host.Say($"„{f.Name}“ geöffnet. Rückgängig holt die vorigen Figuren zurück.");
     }
 
     public async Task SaveSceneAsync()
     {
         if (_host.Storage is not { CanSave: true } storage) return;
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Szene speichern", SuggestedFileName = "szene.pose.json", DefaultExtension = "json", FileTypeChoices = [SceneType] });
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Szene speichern", SuggestedFileName = Folders.SafeName(_s.SceneName) + ".pose.json", DefaultExtension = "json", FileTypeChoices = [SceneType] });
         if (file == null) return;
         await using (var s = await file.OpenWriteAsync()) { if (s.CanSeek) try { s.SetLength(0); } catch (NotSupportedException) { } await s.WriteAsync(System.Text.Encoding.UTF8.GetBytes(Scene.ToFile().ToJson())); }
         _host.Say($"„{file.Name}“ gespeichert.");
@@ -251,17 +293,4 @@ internal sealed partial class PosePage : AreaPage
         _host.Say($"{count} {(count == 1 ? "Bild" : "Bilder")} gespeichert in: {Folders.Label}", 8);
     }
 
-    /// <summary>Vorlage für die heutige Swarm-App (Unterordner „Tablet“ des gewählten Ordners).</summary>
-    public async Task SwarmTemplateAsync()
-    {
-        if (await _host.AskAsync("Vorlage für die Swarm-App", "Name", _s.Export.Name, "Speichern") is not { } name) return;
-        if (await TargetAsync() is not { } folder) return;
-        _host.Say("Vorlage wird erzeugt …", 60);
-        var (images, info) = await View.RenderAsync(r => Exporter.RenderTemplate(r, Scene, View.Aspect));
-        var tablet = await Folders.SubfolderAsync(folder, Swarm.TabletTemplate.FolderName); string dir = $"{Folders.SafeName(name).Replace(' ', '_')}_{Exporter.Stamp()}";
-        var into = await tablet.CreateFolderAsync(dir) ?? throw new IOException("Der Ordner für die Vorlage ließ sich nicht anlegen.");
-        foreach (var raw in images) await Folders.WriteAsync(into, raw.Name, await Task.Run(() => raw.Encode(92)));
-        await Folders.WriteAsync(into, Swarm.TabletTemplate.InfoFile, info);
-        _host.Say($"Vorlage „{name}“ gespeichert. In der Swarm-App steht sie unter den Vorlagen.", 8);
-    }
 }

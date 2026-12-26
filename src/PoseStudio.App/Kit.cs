@@ -190,6 +190,7 @@ public sealed class StrokeIcon : Control
         ["down"] = "M5 9L12 16L19 9",
         ["up"] = "M5 15L12 8L19 15",
         ["right"] = "M9 5L16 12L9 19",
+        ["save"] = "M5 4H16L20 8V20H4V5A1 1 0 0 1 5 4ZM8 4V9H15V4M8 20V14H16V20",
         ["plus"] = "M12 5V19M5 12H19",
         ["clear"] = "M6 6L18 18M18 6L6 18",
         ["left"] = "M15 5L8 12L15 19",

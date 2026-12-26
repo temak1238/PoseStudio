@@ -49,7 +49,8 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 
 **Ausgabe**
 - ✅ Export als JPG/PNG in mehreren Formaten und KI-Auflösungen, eigene Größe, Qualität, Dateiname, Zielordner je PC
-- ✅ Durchsichtiger Hintergrund; ControlNet-Bilder (3D-Pose, Regionen); Vorlage für die heutige Swarm-App (entfällt, sobald „Generieren“ in Stufe 3 die Szene direkt nimmt)
+- ✅ Durchsichtiger Hintergrund; ControlNet-Bilder (3D-Pose, Regionen)
+- ✅ „Speichern“ ohne Nachfrage in `Tablet\<Name>_<Datum_Uhrzeit>`: alle Bilder für die Swarm-App und die Szene; „Öffnen“ zeigt sie als Kacheln
 
 ## Generieren und Ergebnisse (Stufe 3)
 

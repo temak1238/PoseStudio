@@ -22,7 +22,7 @@ internal sealed partial class PosePage
         if (Scene.Active is not { } m) return;
         var look = Scene.ToData(m); var own = await Templates.LoadAsync();
         var tiles = own.Concat(Templates.BuiltIn()).Select(t => new Tile(t.Name, t.Category, t, stop => t.Image is { } image ? image() : _thumbs.PoseAsync(look, t.Pose, stop)) { Delete = t.Delete });
-        if (await _host.ShowAsync("Vorlage wählen", new TilePicker(_host, tiles, 112, 142), true, ("Abbrechen", null)) is Template pick) { Scene.ApplyPose(pick.Pose); _host.Say($"Vorlage „{pick.Name}“ angewendet."); }
+        if (await _host.ShowAsync("Vorlage wählen", new TilePicker(_host, tiles, 112, 142), true, ("Abbrechen", null)) is Template pick) { Scene.ApplyPose(pick.Pose); _s.SceneName = pick.Name; _host.Say($"Vorlage „{pick.Name}“ angewendet."); }
     }
 
     private async Task SaveTemplateAsync()

@@ -145,6 +145,8 @@ Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es 
 - Beim Ziehen bewegen sich Haare und Stoff starr mit und werden beim Loslassen berechnet (einstellbar). Das soll das Ziehen am Tablet beschleunigen.
 - Am PC bewegt Ziehen am Körper direkt das Körperteil wie am Tablet; das heutige Windows-Programm verlangt dafür Strg.
 - Testmodus `--pose-test <Ordner>` am PC: Vorschaubilder, Foto-Erkennung und Export mit der echten 3D-Ansicht.
+- Rückmeldung des Benutzers: „Speichern“ legt wie früher mit einem Tipp alles zusammen in den Unterordner. Dort liegt jetzt auch `szene.pose.json`, damit sich
+  der Stand wieder öffnen lässt. Einzelne Szenen-Dateien bleiben über das Menü möglich.
 
 ## Testen
 

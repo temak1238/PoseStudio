@@ -12,6 +12,7 @@ internal static class SelfTest
     {
         var log = new StringBuilder(); var sw = Stopwatch.StartNew(); var s = page.Scene;
         void Note(string t) { log.AppendLine($"{sw.ElapsedMilliseconds,6} ms  {t}"); sw.Restart(); }
+        Directory.CreateDirectory(Path.Combine(dir, "Ablage"));
         await page.Ready; Note("Figur bereit");
         var thumbs = page.ThumbsForTest; var look = s.ToData(s.Active!);
         var list = Templates.BuiltIn().Take(10).ToList(); int n = 0;
@@ -37,6 +38,10 @@ internal static class SelfTest
         Note("Export 1440 × 1920 mit ControlNet");
         var (images, info) = await page.View.RenderAsync(r => Exporter.RenderTemplate(r, s, 0.75)); foreach (var i in images) File.WriteAllBytes(Path.Combine(dir, i.Name), i.Encode(90)); File.WriteAllBytes(Path.Combine(dir, "vorlage.json"), info);
         Note($"Swarm-Vorlage mit {images.Count} Bildern");
+        await page.UseFolderForTest(await page.StorageForTest!.TryGetFolderFromPathAsync(new Uri(Path.Combine(dir, "Ablage") + Path.DirectorySeparatorChar)) ?? throw new IOException("Ordner"));
+        await page.SaveAsync(); s.EditFigure(null, f => f.Style = FigureStyle.Mannequin); await Task.Delay(1100); await page.SaveAsync(); Note("Zweimal gespeichert");
+        var (saved, older) = await SavedScenes.ListAsync((await page.Folders.OpenAsync())!); foreach (var item in saved) log.AppendLine($"        {item.Folder}: {item.Name}, Vorschau {(await SavedScenes.PreviewAsync(item))?.Length} Byte");
+        s.FromFile(PoseData.FromJson(System.Text.Encoding.UTF8.GetString(await Folders.ReadAsync(saved[^1].Scene)))); Note($"Erste wieder geöffnet: {s.Active!.Style}, ältere ohne Szene: {older}");
         sw.Restart(); s.Push(null); Note("Stand für Rückgängig merken"); s.Undo(); Note("Rückgängig");
         return log.ToString() + (page.View.Error is { } x ? "FEHLER " + x : "OK\n");
     }

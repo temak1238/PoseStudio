@@ -28,6 +28,8 @@ public sealed class Settings
     // ---- Szene
     public List<PoseData>? Figures { get; set; }
     public int ActiveFigure { get; set; }
+    /// <summary>Name beim Speichern: zuletzt gewählte Vorlage oder geöffnete Szene.</summary>
+    public string SceneName { get; set; } = "Pose";
     public string Background { get; set; } = "#EEEEEE";
     public string? BackgroundImage { get; set; }
     public ImageStretch Stretch { get; set; } = ImageStretch.UniformToFill;
@@ -85,7 +87,7 @@ public sealed class Settings
             try { File.Copy(file, file + ".defekt", true); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
         }
         s._file = file; s.DataFolder = folder;
-        s.Set ??= new(); s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt"; s.Background ??= "#EEEEEE"; s.Format ??= ""; s.Export ??= new(); s.Export.Clamp();
+        s.Set ??= new(); s.Light ??= new(); s.Folded ??= new(); s.PoseTab ??= "Szene"; s.GenerateTab ??= "Prompt"; s.Background ??= "#EEEEEE"; if (string.IsNullOrWhiteSpace(s.SceneName)) s.SceneName = "Pose"; s.Format ??= ""; s.Export ??= new(); s.Export.Clamp();
         s.Set.Clamp(); s.Light.Clamp(); s.Scale = Math.Clamp(s.Scale, MinScale, MaxScale);
         if (!Enum.IsDefined(s.Area)) s.Area = Area.Pose;
         return s;

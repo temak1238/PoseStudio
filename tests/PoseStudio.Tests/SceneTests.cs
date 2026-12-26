@@ -133,3 +133,15 @@ public sealed class SceneTests : IDisposable
         }
     }
 }
+
+public class SavedSceneTests
+{
+    [Fact]
+    public void Ordnername_wie_bisher_und_wieder_lesbar()
+    {
+        string dir = SavedScenes.FolderFor("Knien (ein Knie)", "20261226_181500");
+        Assert.Equal("Knien_ein_Knie_20261226_181500", dir);
+        Assert.Equal("Knien ein Knie", SavedScenes.NameOf(dir)); Assert.Equal(new DateTime(2026, 12, 26, 18, 15, 0), SavedScenes.Time(dir));
+        Assert.Equal("Urlaub_2026", SavedScenes.NameOf("Urlaub_2026")); Assert.Null(SavedScenes.Time("Urlaub_2026"));
+    }
+}

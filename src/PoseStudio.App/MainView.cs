@@ -29,7 +29,7 @@ public sealed class MainView : UserControl, IHost
     private readonly Border _side = new();
     private readonly LayoutTransformControl _sideScale;
     private readonly Button _fold = Kit.Icon("right", "Bedienfeld ausblenden");
-    private readonly Button _undo, _redo, _menu;
+    private readonly Button _undo, _redo, _menu, _save;
     private readonly Chips _areas;
     private readonly LayoutTransformControl _menuScale = new();
     private readonly NumberSlider _scale;
@@ -59,10 +59,13 @@ public sealed class MainView : UserControl, IHost
         _areas.Picked += i => GoTo((Area)i);
         _undo = Kit.Icon("undo", "Rückgängig (Strg+Z)", _pose.Scene.Undo);
         _redo = Kit.Icon("redo", "Wiederholen (Strg+Y)", _pose.Scene.Redo);
+        _save = Kit.Button("Speichern", () => Do(_pose.SaveAsync), "go");
+        ToolTip.SetTip(_save, "Alle Bilder und die Szene in einen neuen Unterordner speichern (Strg+S)"); AutomationProperties.SetName(_save, "Speichern");
         _pose.HistoryChanged += UpdateUndo;
         var areaBox = new Border { Padding = new Thickness(4), CornerRadius = new CornerRadius(13), Child = _areas };
         Paint(areaBox, Border.BackgroundProperty, "Field");
-        var bar = new Border { Padding = new Thickness(12, 7), BorderThickness = new Thickness(0, 0, 0, 1), Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _menu, areaBox, _undo, _redo } } };
+        var bar = new Border { Padding = new Thickness(12, 7), BorderThickness = new Thickness(0, 0, 0, 1), Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _menu, areaBox, _undo, _redo } }, _save } } };
+        Grid.SetColumn(_save, 2);
         Paint(bar, Border.BackgroundProperty, "Bar"); Paint(bar, Border.BorderBrushProperty, "Line");
 
         // ---- Menü
@@ -70,13 +73,13 @@ public sealed class MainView : UserControl, IHost
         design.Picked += i => { _settings.Dark = i switch { 1 => false, 2 => true, _ => null }; if (Application.Current is { } a) a.RequestedThemeVariant = App.ThemeOf(_settings.Dark); };
         _scale = new NumberSlider("Größe der Bedienung in %", Settings.MinScale, Settings.MaxScale, settings.Scale);
         _scale.ValueChanged += SetScale;
-        Button Item(string text, Func<Task> work) => Kit.Button(text, () => { _menu.Flyout?.Hide(); GoTo(Area.Pose); ((IHost)this).Run(async () => { await Ready; await work(); }); }, "menu");
+        Button Item(string text, Func<Task> work) => Kit.Button(text, () => { _menu.Flyout?.Hide(); Do(work); }, "menu");
         var folder = Kit.Text(_pose.Folders.Label, "dim");
         var test = Kit.Button("Messlauf der 3D-Ansicht (10 Sekunden)", async () => await MeasureAsync(), "menu");
         _menuScale.Child = new ScrollViewer
         {
             Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4), Children = {
-                Kit.Tiles(1, Item("Szene öffnen …", _pose.OpenSceneAsync), Item("Szene speichern …", _pose.SaveSceneAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Vorlage für die Swarm-App …", _pose.SwarmTemplateAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
+                Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
                 Kit.Labeled("Design", design), _scale, test,
                 Kit.Text("Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
                 Kit.Text("Version " + Version, "dim") } },
@@ -129,6 +132,7 @@ public sealed class MainView : UserControl, IHost
     internal NumberSlider ScaleInput => _scale;
     internal Button FoldButton => _fold;
     internal Button UndoButton => _undo;
+    internal Button SaveButton => _save;
 
     public static string Version => typeof(MainView).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?";
 
@@ -144,7 +148,7 @@ public sealed class MainView : UserControl, IHost
         _settings.Area = area;
         _areas.Selected = (int)area;
         for (int i = 0; i < _pages.Length; i++) _pages[i].Main.IsVisible = _pages[i].Side.IsVisible = i == (int)area;
-        _undo.IsVisible = _redo.IsVisible = area == Area.Pose;
+        _undo.IsVisible = _redo.IsVisible = _save.IsVisible = area == Area.Pose;
         Arrange();
     }
 
@@ -155,6 +159,9 @@ public sealed class MainView : UserControl, IHost
         foreach (var l in _scaled) l.LayoutTransform = Kit.Zoom(_zoom);
         Later();
     }
+
+    /// <summary>Datei-Aktion im Bereich Posieren ausführen, sobald die Figuren bereit sind; Fehler werden gezeigt.</summary>
+    private void Do(Func<Task> work) { GoTo(Area.Pose); ((IHost)this).Run(async () => { await Ready; await work(); }); }
 
     private void Later() => Dispatcher.UIThread.Post(Arrange, DispatcherPriority.Loaded);
 
@@ -177,6 +184,9 @@ public sealed class MainView : UserControl, IHost
         var fold = (Control)_fold.Parent!;
         fold.HorizontalAlignment = HorizontalAlignment.Right;
         fold.VerticalAlignment = portrait ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+        // Schmal reicht der Platz nur für das Symbol
+        bool narrow = w / _zoom < 690;
+        if (narrow != _save.Content is StrokeIcon) { _save.Content = narrow ? new StrokeIcon { Kind = "save" } : "Speichern"; _save.Padding = new Thickness(narrow ? 0 : 18, 0); _save.Width = narrow ? 44 : double.NaN; }
         foreach (var p in _pages) p.Arrange(portrait, width);
         foreach (var d in _dialogs) Fit(d.Box, d.Large);
     }
@@ -221,6 +231,8 @@ public sealed class MainView : UserControl, IHost
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || Area != Area.Pose) return;
         if (e.Key == Key.Z && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { _pose.Scene.Undo(); e.Handled = true; }
         else if (e.Key is Key.Y or Key.Z) { _pose.Scene.Redo(); e.Handled = true; }
+        else if (e.Key == Key.S) { Do(_pose.SaveAsync); e.Handled = true; }
+        else if (e.Key == Key.O) { Do(_pose.OpenAsync); e.Handled = true; }
     }
 
     private void OnBack(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { if (_dialogs.Count > 0) { Close(null); e.Handled = true; } }

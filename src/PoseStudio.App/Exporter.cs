@@ -9,7 +9,7 @@ using PoseStudio.Swarm;
 
 namespace PoseStudio.App;
 
-/// <summary>Bilder der Szene in den gewählten Formaten und die Vorlage für die heutige Swarm-App.</summary>
+/// <summary>Bilder der Szene in den gewählten Formaten und der Bildersatz für „Speichern“.</summary>
 internal static class Exporter
 {
     /// <summary>Ein Bild, das noch kodiert werden muss.</summary>
