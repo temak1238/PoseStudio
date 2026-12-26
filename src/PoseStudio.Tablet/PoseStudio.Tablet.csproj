@@ -68,6 +68,10 @@
 		<Error Text="Signierschlüssel fehlt: $(PoseStudioSigningProps). Ohne den eigenen Schlüssel lässt sich die APK nicht über die installierte Version aktualisieren." />
 	</Target>
 	<ItemGroup>
+		<!-- Größe der Bedienung: gemeinsam mit der Posier-App -->
+		<Compile Include="..\PoseStudio.Mobile\UiScale.cs" Link="Platforms\Android\UiScale.cs" />
+	</ItemGroup>
+	<ItemGroup>
 		<ProjectReference Include="..\PoseStudio.SwarmCore\PoseStudio.SwarmCore.csproj" />
 	</ItemGroup>
 

@@ -56,6 +56,8 @@ public partial class MainActivity : Activity
     private bool _saveAfterPick;
     private bool _collisionStart = true;
 
+    protected override void AttachBaseContext(Context? @base) => base.AttachBaseContext(UiScale.Wrap(@base));
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);

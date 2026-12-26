@@ -36,16 +36,33 @@ public partial class MainActivity
         menu.Menu!.Add(0, 1, 0, "Format: " + Formats[_format].Name + " …");
         menu.Menu.Add(0, 2, 1, "Kamera zurücksetzen");
         menu.Menu.Add(0, 3, 2, "Speicherordner …");
+        menu.Menu.Add(0, 4, 3, $"Größe der Bedienung: {UiScale.Get(this)} % …");
         menu.MenuItemClick += (_, e) =>
         {
             switch (e.Item!.ItemId)
             {
                 case 1: ChooseFormat(); break;
                 case 2: _view.CameraFit(false); _view.CameraPreset(0, 5); break;
+                case 4: ChooseUiScale(); break;
                 case 3: _saveAfterPick = false; ChooseFolder(); break;
             }
         };
         menu.Show();
+    }
+
+    /// <summary>Regler 60–130 %; „Übernehmen“ baut die Oberfläche in der neuen Größe auf (die Szene bleibt).</summary>
+    private void ChooseUiScale()
+    {
+        int now = UiScale.Get(this), pick = now;
+        var box = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        box.SetPadding(Dp(24), Dp(12), Dp(24), 0);
+        var label = new TextView(this) { TextSize = 18, Text = $"{now} %" };
+        var bar = new SeekBar(this) { Max = (UiScale.Max - UiScale.Min) / UiScale.Step, Progress = (now - UiScale.Min) / UiScale.Step, ContentDescription = "Größe der Bedienung" }.Slider();
+        bar.ProgressChanged += (_, e) => { pick = UiScale.Min + e.Progress * UiScale.Step; label.Text = $"{pick} %"; };
+        box.AddView(label); box.AddView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(48)));
+        void Use(int percent) { if (percent == now) return; UiScale.Set(this, percent); SaveState(); Recreate(); }
+        new Android.App.AlertDialog.Builder(this).SetTitle("Größe der Bedienung")!.SetView(box)!
+            .SetPositiveButton("Übernehmen", (_, _) => Use(pick))!.SetNeutralButton("100 %", (_, _) => Use(100))!.SetNegativeButton("Abbrechen", (_, _) => { })!.Show();
     }
 
     private void ChooseFormat()

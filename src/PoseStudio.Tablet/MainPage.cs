@@ -261,7 +261,7 @@ public sealed partial class MainPage : ContentPage
         Put(4, new Label { Text = "Einstellungen", FontSize = 20, FontAttributes = FontAttributes.Bold, TextColor = Ui.Text, Margin = new Thickness(0, 4, 0, 0) },
             Section("Server und Profil",
                     Row("SwarmUI", _url, connect), _server,
-                    Row("Profil", _profile), Cols(saveProfile, delProfile, Btn("Aus Historie …", PickHistoryAsync)), _baseText), Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()), Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
+                    Row("Profil", _profile), Cols(saveProfile, delProfile, Btn("Aus Historie …", PickHistoryAsync)), _baseText), Section("Ablage und Sicherung", _resultFolderName, Btn("Ergebnis-Ordner …", PickResultFolderAsync), BuildBackupBox()), Section("Anzeige", BuildScaleRow()), Section("Update", new Label { Text = $"Installiert: Version {AppInfo.VersionString}. Die App gleicht beim Start mit dem neuesten Release auf GitHub ab.", TextColor = Ui.Muted, FontSize = 12 },
                     Btn("Nach Updates suchen", () => CheckUpdatesAsync(true))));
         var all = new Grid();
         foreach (var pg in _tabPages) all.Add(pg);

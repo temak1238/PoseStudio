@@ -7,6 +7,18 @@ namespace PoseStudio.Tablet;
 [Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTop, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
+    protected override void AttachBaseContext(Context? @base) => base.AttachBaseContext(PoseStudio.Mobile.UiScale.Wrap(@base));
+
+    /// <summary>App neu starten (MAUI übernimmt eine andere Bildschirmdichte nur beim Start).</summary>
+    public static void Restart()
+    {
+        var ctx = Android.App.Application.Context;
+        var start = ctx.PackageManager?.GetLaunchIntentForPackage(ctx.PackageName!)?.Component is { } c ? Intent.MakeRestartActivityTask(c) : null;
+        if (start == null) return;
+        ctx.StartActivity(start);
+        Android.OS.Process.KillProcess(Android.OS.Process.MyPid());
+    }
+
     private const int PickTreeRequest = 4711;
     private static TaskCompletionSource<Android.Net.Uri?>? _pickTree;
 

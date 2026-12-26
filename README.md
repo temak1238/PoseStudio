@@ -127,6 +127,7 @@ Eigene App zum Posieren der Figur direkt auf dem Tablet (`PoseStudioPosieren-<Ve
 - Posenvorlagen, Figurenstil, Darstellung (Normal, Cel-Shading, 2D, Strichzeichnung), Format.
 - „Speichern“ legt eine Tablet-Vorlage im gewählten Ordner ab (Unterordner „Tablet“) – dieselben Dateien wie der Knopf „Tablet“ am PC; „Pose Studio Swarm“ liest sie direkt.
 - Dazu: Kleidung, Frisuren, Körperform, Hände, Objekte in der Hand, mehrere Figuren, Licht, Hintergrund und Kulissen, Kamera-Ansichten und Brennweite, Selbstkollision.
+- **Größe der Bedienung** (⋮-Menü): 60–130 %, für Knöpfe, Schrift, Menüs und Dialoge; die 3D-Ansicht behält ihre Auflösung. In „Pose Studio Swarm“ unter Einstellungen → Anzeige (die App startet dafür kurz neu).
 - Pose aus Foto (MediaPipe-Modelle sind in der APK) und eigene Vorlagen (Unterordner „Eigene Vorlagen“ im gewählten Ordner, gleiches Format wie die Bibliothek am PC: Name.pose.json + Name.png).
 
 ## Entwicklung

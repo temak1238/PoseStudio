@@ -423,7 +423,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         x /= n; y /= n;
         float span = n >= 2 ? MathF.Sqrt(MathF.Pow(e.GetX(0) - e.GetX(1), 2) + MathF.Pow(e.GetY(0) - e.GetY(1), 2)) : 0;
         var action = e.ActionMasked;
-        float slop = 10 * (Resources?.DisplayMetrics?.Density ?? 1);
+        float slop = 10 * (Android.Content.Res.Resources.System?.DisplayMetrics?.Density ?? 1);
 
         switch (action)
         {
@@ -498,7 +498,7 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
         if (hit != null && !ReferenceEquals(hit.Figure, Figure)) SetActive(Figures.IndexOf(hit.Figure));   // andere Figur antippen = aktiv
         // Objekt: direkter Treffer oder in Fingernähe (dünne Klingen/Stäbe) – wenn nicht direkt der Körper getroffen wurde,
         // bzw. sehr nahe am Objekt auch über dem Körper (die Hand verdeckt den Griff)
-        float dens = Resources?.DisplayMetrics?.Density ?? 1;
+        float dens = Android.Content.Res.Resources.System?.DisplayMetrics?.Density ?? 1;
         var propFig = hit?.Figure ?? Figure;
         if (hit is { IsProp: true } ||
             (propFig != null && _drag.NearProp(propFig, x, y, (hit == null ? 24 : 10) * dens)))

@@ -62,6 +62,27 @@ public sealed partial class MainPage
         return g;
     }
 
+    /// <summary>Größe der Bedienung (60–130 %). Gilt nach einem Neustart der App, deshalb nicht während eines Auftrags.</summary>
+    private View BuildScaleRow()
+    {
+        int now = PoseStudio.Mobile.UiScale.Get(Android.App.Application.Context), pick = now;
+        const int min = PoseStudio.Mobile.UiScale.Min, step = PoseStudio.Mobile.UiScale.Step;
+        var label = new Label { Text = $"{now} %", TextColor = Ui.Text, FontSize = 14, WidthRequest = 54, VerticalOptions = LayoutOptions.Center, HorizontalTextAlignment = TextAlignment.End };
+        var slider = new Slider { Maximum = PoseStudio.Mobile.UiScale.Max, Minimum = min, Value = now, VerticalOptions = LayoutOptions.Center };
+        SemanticProperties.SetDescription(slider, "Größe der Bedienung");
+        var use = Btn("Übernehmen und neu starten", async () =>
+        {
+            if (_running != null) { await DisplayAlertAsync("Größe der Bedienung", "Es läuft gerade ein Auftrag. Bitte warten, bis er fertig ist.", "OK"); return; }
+            SaveState();
+            PoseStudio.Mobile.UiScale.Set(Android.App.Application.Context, pick);
+            MainActivity.Restart();
+        });
+        use.IsVisible = false;
+        slider.ValueChanged += (_, e) => { pick = (int)Math.Round(e.NewValue / step) * step; label.Text = $"{pick} %"; use.IsVisible = pick != now; };
+        var g = new Grid { ColumnDefinitions = { new(GridLength.Star), new(GridLength.Auto) } }; g.Add(slider, 0); g.Add(label, 1);
+        return new VerticalStackLayout { Spacing = 8, Children = { new Label { Text = "Größe der Bedienung (Knöpfe, Schrift, Menüs)", TextColor = Ui.Text, FontSize = 14 }, g, use } };
+    }
+
     private static Border Chip(View content, Action tapped)
     {
         var b = new Border { Content = content, BackgroundColor = Ui.PanelLight, StrokeThickness = 0, Padding = new Thickness(12, 4), HeightRequest = 48,
