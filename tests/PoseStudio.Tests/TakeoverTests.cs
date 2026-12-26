@@ -37,7 +37,7 @@ public sealed class TakeoverTests : IDisposable
         Assert.Equal("#112233", s.Figures!.Single().BodyColor); Assert.Equal(target, s.PcFolders![Environment.MachineName]); Assert.Equal(@"D:\Sync\Pose", s.PcFolders["ANDERER-PC"]);
         Assert.Equal("http://server:7801", s.Swarm!.Url); Assert.Equal("hallo", s.Swarm.Profiles["Mein"].Prompt); Assert.Equal(0.7, s.Swarm.Loras[0].Weight); Assert.Equal(4, s.Swarm.Video.Seconds); Assert.EndsWith(Path.Combine("Programm", "SwarmCache", "InitBild", "a.png"), s.Swarm.InitFile);
         s.TakenOver = false; s.Background = "#000000"; Assert.True(s.Save()); var again = Settings.Load(data, new OldData(data, false, null, null)); Assert.Equal("#000000", again.Background); Assert.False(again.TakenOver); Assert.Equal(before, State(data));
-        Assert.False(Settings.Load(Sub("leer"), new OldData(Sub("nichts"), false, null, null)).TakenOver); File.WriteAllText(Path.Combine(Sub("defekt"), "settings.json"), "{ kaputt"); Assert.False(Settings.Load(Sub("neu"), new OldData(Sub("defekt"), false, null, null)).TakenOver);
+        Assert.False(Settings.Load(Sub("leer"), new OldData(Sub("nichts"), false, null, null)).TakenOver); File.WriteAllText(Path.Combine(Sub("defekt"), "settings.json"), "{ kaputt"); File.WriteAllText(Path.Combine(Sub("quer"), "settings.json"), """{ "Source":"x", "Format":[1], "Swarm":7, "OutputFolders":3 }"""); foreach (bool tablet in new[] { true, false }) Assert.NotNull(Settings.Load(Sub("quer" + tablet), new OldData(Sub("quer"), tablet, null, null)).Set); Assert.False(Settings.Load(Sub("neu"), new OldData(Sub("defekt"), false, null, null)).TakenOver);
     }
 
     [Fact]

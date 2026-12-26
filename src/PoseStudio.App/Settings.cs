@@ -111,7 +111,7 @@ public sealed class Settings
         string file = Path.Combine(folder, "einstellungen.json");
         Settings s = new();
         // Erster Start: Daten der bisherigen Programme übernehmen. Scheitert das, beginnt die App leer, die alten Dateien bleiben
-        if (old != null && !File.Exists(file)) try { s = Takeover.Run(old, folder) ?? s; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { s = new(); }
+        if (old != null && !File.Exists(file)) try { s = Takeover.Run(old, folder) ?? s; } catch (Exception) { s = new(); }
         try
         {
             if (File.Exists(file)) s = JsonSerializer.Deserialize(File.ReadAllText(file), SettingsJson.Default.Settings) ?? s;
