@@ -43,6 +43,9 @@ internal static class Shaders
         uniform vec3 uFigTint;        // Tageszeit in der flachen Darstellung
         uniform float uKeyOn;         // 0 = Sonne weg, Mond noch nicht da: alles im Schatten
         uniform float uToonShadow;    // Helligkeit der Schattenstufe
+        uniform vec3 uFormDir;        // Cel: Formlicht relativ zur Kamera (oben links vorne)
+        uniform float uForm;          // Cel: Stärke des Formschattens, 0 = aus
+        uniform vec4 uFace;           // Kopfmitte und Radius: Gesicht ohne Formschatten
         uniform vec3 uAmb;
         uniform vec3 uKeyDir;  uniform vec3 uKeyCol;     // Richtung ZUM Licht
         uniform vec3 uFillDir; uniform vec3 uFillCol;
@@ -86,7 +89,13 @@ internal static class Shaders
                 // zwei Stufen: Schatten, wenn die Fläche vom Licht weg zeigt oder verdeckt ist
                 bool dark = uKeyOn < 0.5 || ndl < 0.08 || shadow * uShadowStrength > 0.5;
                 vec3 sh = uColor * vec3(uToonShadow, uToonShadow * 0.9, uToonShadow * 0.97);
-                fragColor = vec4((dark ? sh : uColor) * uFigTint, 1.0);
+                vec3 col = uColor;
+                if (uForm > 0.0) { // Zwischenstufe: Körperformen bleiben auch bei Licht von vorne lesbar
+                    float f = dot(n, uFormDir), w = fwidth(f) * 0.75 + 0.004;
+                    float form = (1.0 - smoothstep(0.35 - w, 0.35 + w, f)) * uForm * smoothstep(uFace.w, uFace.w * 1.25, distance(vWorld, uFace.xyz));
+                    col = mix(col, sh, form * 0.60);
+                }
+                fragColor = vec4((dark ? sh : col) * uFigTint, 1.0);
                 return;
             }
             float key = max(ndl, 0.0) * (1.0 - shadow * uShadowStrength);

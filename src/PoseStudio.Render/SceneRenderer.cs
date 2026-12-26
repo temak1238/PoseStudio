@@ -384,11 +384,14 @@ public sealed unsafe class SceneRenderer : IDisposable
         Int(_figProg, "uShadowRadius", radius);
         Flt(_figProg, "uToonShadow", toonShadow);
         Vec(_figProg, "uFigTint", control || lineart ? Vector3.One : figTint); Flt(_figProg, "uKeyOn", control || day.KeyStrength > 0.35 ? 1 : 0);
+        Vec(_figProg, "uFormDir", Vector3.Normalize(-look * 0.62f + up * 0.70f - right * 0.36f));
         Flt(_figProg, "uSpecPower", kind == Kind.ControlPose ? 22 : 40);
         for (int fi = 0; fi < figures.Count; fi++)
         {
             var fig = figures[fi];
             var sel = kind == Kind.Scene ? fig.Selected : null;
+            var face = V(fig["head"].World.Transform(new G.Point3D(0, 0.05, 0)));
+            _gl.Uniform4(Loc(_figProg, "uFace"), face.X, face.Y, face.Z, 0.15f);
             foreach (var p in fig.Parts)
             {
                 if (control)
@@ -406,6 +409,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 if (lineart && !hl && !Mannequin.KeepsColorInLineArt(p.Kind)) col = G.Colors.White;
                 Vec(_figProg, "uColor", C(col));
                 Flt(_figProg, "uSpec", Mannequin.SpecularOf(hl ? MaterialKind.Body : p.Kind) / 255f);
+                Flt(_figProg, "uForm", p.Kind is MaterialKind.Body or MaterialKind.Joint || Mannequin.IsCloth(p.Kind) ? 1 : 0);
                 Int(_figProg, "uMode", hl ? 0 : flat ? 2 : toon ? 1 : 0);
                 DrawPart(_figProg, p, cull: !p.TwoSided);
             }

@@ -381,6 +381,14 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 2 && e.Args[0] == "--cel-sheet")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            FigureSheetTest.Cel(e.Args[1]);
+            Shutdown();
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--figure-sheet")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

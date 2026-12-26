@@ -155,6 +155,22 @@ internal static class FigureSheetTest
         }
     }
 
+    /// <summary>Testmodus --cel-sheet: Cel-Shading bei Licht von vorne, seitlich und von hinten (bekleidete Figuren und Gliederpuppe).</summary>
+    public static void Cel(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var s = new Sheet(6, 3); int row = 0;
+        LightSettings L(double az, double el) => new() { Toon = true, Azimuth = az, Elevation = el };
+        foreach (var (st, top, bottom) in new[] { (FigureStyle.AnimeFemale, "tshirt", "shorts"), (FigureStyle.AnimeMale, "tanktop", "shorts"), (FigureStyle.Mannequin, "none", "none") })
+        {
+            var m = Fig(st, "Neutral stehen (A-Pose)", null, x => { if (st != FigureStyle.Mannequin) { x.SetHair(new HairSettings { Style = "schulter" }); x.SetClothing(new ClothingSettings { Top = top, Bottom = bottom, Shoes = "schuhe" }); } }, true);
+            var c = new P3(0, 1.25, 0);
+            s.Put(0, row, Full(m, 0, 3, L(0, 20))); s.Put(1, row, Shot(m, 0, 3, 1.7, c, L(0, 20))); s.Put(2, row, Shot(m, 35, 3, 1.7, c, L(35, 30)));
+            s.Put(3, row, Shot(m, 90, 3, 1.7, c, L(90, 30))); s.Put(4, row, Shot(m, 20, 3, 1.7, c, L(-60, 40))); s.Put(5, row, Shot(m, 180, 3, 1.7, c, L(180, 30))); row++;
+        }
+        s.Save(Path.Combine(folder, "cel.jpg"));
+    }
+
     /// <summary>Testmodus --hair-sheet: alle Frisuren aus der Nähe (vorne, schräg, hinten; normal und Cel-Shading).</summary>
     public static void Hair(string folder, string[] styles)
     {
