@@ -10,6 +10,14 @@ internal sealed partial class GeneratePage
     /// <summary>Adresse, Verbinden, Listen neu einlesen.</summary>
     public Task ShowServerAsync() { if (_hub.Link.Status == SwarmLink.State.Off) _ = ConnectAsync(false); return ShowSetupAsync("SwarmUI-Server", FillServer, false); }
 
+    /// <summary>SwarmUI nach neuen Modellen und LoRAs suchen lassen.</summary>
+    public async Task ReloadAsync()
+    {
+        _host.Say("SwarmUI sucht nach neuen Modellen und LoRAs …", 60); await ConnectAsync(true);
+        if (_hub.Link.Status != SwarmLink.State.Ready) throw new InvalidOperationException(_hub.Link.Text);
+        _host.Say($"Neu eingelesen: {_hub.Link.Models.Count} Modelle, {_hub.Link.Loras.Count} LoRAs.");
+    }
+
     /// <summary>Schritte, CFG, Sampler und Scheduler.</summary>
     public Task ShowDefaultsAsync() { if (_hub.Link.Status == SwarmLink.State.Off) _ = ConnectAsync(false); return ShowSetupAsync("Schritte, CFG und Sampler", FillDefaults, true); }
 
@@ -25,8 +33,7 @@ internal sealed partial class GeneratePage
     private void FillServer(Group g)
     {
         var state = Kit.Text(""); g.Bind.OnRefresh(() => state.Text = _hub.Link.Text); state.Text = _hub.Link.Text;
-        g.Add(Kit.Labeled("Adresse von SwarmUI", g.Bind.Text("Adresse von SwarmUI", () => S.Url, v => Set(() => S.Url = v), 1, "http://192.168.x.x:7801")), Kit.Tiles(2, Kit.Button("Verbinden", () => _ = ConnectAsync(false)), Kit.Button("Neu einlesen", () => _ = ConnectAsync(true))), state,
-            Kit.Text("„Neu einlesen“ lässt SwarmUI neue Modelle und LoRAs auf der Platte suchen.", "dim"));
+        g.Add(Kit.Labeled("Adresse von SwarmUI", g.Bind.Text("Adresse von SwarmUI", () => S.Url, v => Set(() => S.Url = v), 1, "http://192.168.x.x:7801")), Kit.Button("Verbinden", () => _ = ConnectAsync(false)), state);
     }
 
     private void FillDefaults(Group g)

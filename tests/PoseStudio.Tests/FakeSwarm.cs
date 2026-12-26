@@ -30,6 +30,8 @@ public sealed class FakeSwarm : IDisposable
     public int Lose { get; set; }
     /// <summary>Der nächste Auftrag bleibt stehen, bis abgebrochen wird.</summary>
     public bool Hang { get; set; }
+    /// <summary>So oft wurde das Neu-Einlesen verlangt.</summary>
+    public int Refreshes { get; private set; }
     public void Dispose() => _http.Close();
 
     private async Task LoopAsync() { while (true) { HttpListenerContext c; try { c = await _http.GetContextAsync(); } catch (Exception) { return; } _ = Task.Run(async () => { try { await HandleAsync(c); } catch (Exception) { try { c.Response.Abort(); } catch (Exception) { } } }); } }
@@ -58,6 +60,7 @@ public sealed class FakeSwarm : IDisposable
             "GetCurrentStatus" => new() { ["status"] = new JsonObject { ["waiting_gens"] = 0, ["live_gens"] = 0 } },
             _ => new(),
         };
+        if (path.EndsWith("TriggerRefresh")) Refreshes++;
         if (path.EndsWith("InterruptAll")) Hang = false;
         c.Response.ContentType = "application/json"; await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer.ToJsonString())); c.Response.Close();
     }

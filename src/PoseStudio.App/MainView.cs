@@ -88,7 +88,7 @@ public sealed class MainView : UserControl, IHost
         {
             Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4), Children = {
                 Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
-                Kit.Tiles(1, Item("SwarmUI-Server …", _generate.ShowServerAsync), Item("Schritte, CFG und Sampler …", _generate.ShowDefaultsAsync)),
+                Kit.Tiles(1, Item("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Item("SwarmUI-Server …", _generate.ShowServerAsync), Item("Schritte, CFG und Sampler …", _generate.ShowDefaultsAsync)),
                 Kit.Labeled("Design", design), _scale, test,
                 Kit.Text("Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
                 Kit.Text("Version " + Version, "dim") } },

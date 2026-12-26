@@ -143,6 +143,7 @@ public sealed class SwarmTests : IDisposable
         void Press(string name) => Find<Button>(name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         ViewTests.CheckFits(win); Press("Keine Verbindung: Server einstellen …"); await ViewTests.Settle(win); Find<TextBox>("Adresse von SwarmUI").Text = _server.Url; await ViewTests.Settle(win); Press("Verbinden");
         await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"server-{size}"); Press("Fertig"); await ViewTests.Settle(win);
+        await view.Generate.ReloadAsync(); Assert.Equal(1, _server.Refreshes);
         view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!)); Assert.Equal("", view.Generate.OwnValues);
         var open = view.Generate.ShowDefaultsAsync(); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"werte-{size}");
         view.Hub.S.Steps = 31; view.Hub.S.Sampler = "euler"; Press("Fertig"); await open; await Task.Delay(200); await ViewTests.Settle(win); ViewTests.Shot(win, $"modell-{size}");
