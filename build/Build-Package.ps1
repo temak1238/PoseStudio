@@ -25,7 +25,7 @@ Get-ChildItem $out -Filter *.pdb | Remove-Item -Force
 Get-ChildItem $out -Filter *.lib | Remove-Item -Force   # Import-Bibliotheken aus ONNX Runtime, zur Laufzeit nicht nötig
 Copy-Item (Join-Path $root 'README.md') $out
 Copy-Item (Join-Path $root 'LICENSE') $out
-Copy-Item (Join-Path $root 'src\PoseStudio\Models\README-Modelle.txt') $out
+Copy-Item (Join-Path $root 'src\PoseStudio.App\Models\README-Modelle.txt') $out
 $zip = Join-Path $root "publish\PoseStudio-$version-win-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip

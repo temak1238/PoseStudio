@@ -76,7 +76,7 @@ Zeichen: ✅ fertig · ◐ teilweise · ☐ offen
 
 ## Umstieg (Stufe 5)
 
-- ◐ Einstellungen, Vorlagen, Server, Profile, Ordner, Warteschlange und Ergebnisse übernehmen, vorher sichern (am PC mit echten Einstellungen geprüft, am Tablet offen)
-- ◐ Update-Funktion am PC, Update-Hinweis am Tablet (gebaut, Prüfung mit einem echten Release offen)
+- ✅ Einstellungen, Vorlagen, Server, Profile, Ordner, Warteschlange und Ergebnisse übernehmen, vorher sichern (vom Benutzer auf beiden Geräten bestätigt)
+- ✅ Update-Funktion am PC, Update-Hinweis am Tablet
 - ✅ Kopien fertiger Bilder mit allen Angaben im Ergebnis-Ordner, wieder einlesbar
-- ☐ Release-Skripte umstellen, Release 0.24.0, alte Projekte entfernen
+- ✅ Release-Skripte umgestellt, Release 0.24.0, alte Projekte entfernt

@@ -15,8 +15,8 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Erkennung „Pose aus Foto“; wird beim ersten Gebrauch in den Datenordner entpackt (ONNX Runtime braucht Dateipfade) -->
-    <EmbeddedResource Include="..\PoseStudio\Models\person_detection_mediapipe_2023mar.onnx" LogicalName="person_detection_mediapipe_2023mar.onnx" />
-    <EmbeddedResource Include="..\PoseStudio\Models\pose_estimation_mediapipe_2023mar.onnx" LogicalName="pose_estimation_mediapipe_2023mar.onnx" />
+    <EmbeddedResource Include="Models\person_detection_mediapipe_2023mar.onnx" LogicalName="person_detection_mediapipe_2023mar.onnx" />
+    <EmbeddedResource Include="Models\pose_estimation_mediapipe_2023mar.onnx" LogicalName="pose_estimation_mediapipe_2023mar.onnx" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\PoseStudio.ico" />

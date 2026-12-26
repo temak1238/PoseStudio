@@ -70,11 +70,10 @@ Diese Modelle haben mehr Blöcke als die üblichen 28. ControlNets und LoRAs wir
 - .NET 10, Avalonia, OpenGL ES über Silk.NET (Windows: ANGLE), SkiaSharp, ONNX Runtime
 - `src/PoseStudio.App` – gemeinsame Oberfläche, `src/PoseStudio.Desktop` und `src/PoseStudio.Android` – Startprojekte
 - `src/PoseStudio.Core` – Figuren, Posen, Haare, Stoff; `src/PoseStudio.Render` – Zeichnen; `src/PoseStudio.SwarmCore` – SwarmUI, Prompts, Ergebnisse
-- `src/PoseStudio` (WPF), `src/PoseStudio.Tablet` und `src/PoseStudio.Mobile` – frühere Programme bis 0.23, nur noch zum Nachschlagen
 - Tests: `dotnet test tests/PoseStudio.Tests`. Selbsttests der EXE: `--pose-test <Ordner>`, `--swarm-test <Ordner>` (braucht einen Server)
 - Ohne `-p:PoseStudioFinal=true` entsteht eine getrennte Testversion mit eigenem Datenordner.
 - Release: Version in `Directory.Build.props` hochzählen, committen, `build\Publish-GitHub.ps1`
 
 ## Lizenz
 
-MIT, siehe `LICENSE`. Modelle und Bibliotheken von Dritten stehen unter ihren eigenen Lizenzen, siehe `src/PoseStudio/Models/README-Modelle.txt`.
+MIT, siehe `LICENSE`. Modelle und Bibliotheken von Dritten stehen unter ihren eigenen Lizenzen, siehe `src/PoseStudio.App/Models/README-Modelle.txt`.

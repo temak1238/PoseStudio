@@ -5,5 +5,5 @@ publish/
 *.user
 
 # große Modelle (nicht im Repo, siehe Models\README-Modelle.txt)
-src/PoseStudio/Models/rtmw3d-x.onnx
-src/PoseStudio/Models/yolox*.onnx
+src/PoseStudio.App/Models/rtmw3d-x.onnx
+src/PoseStudio.App/Models/yolox*.onnx

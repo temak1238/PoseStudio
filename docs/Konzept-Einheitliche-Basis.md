@@ -191,7 +191,9 @@ Neue Funktionen, neues Dateiformat, eine gemeinsame Bibliothek mit StichIT und V
 - Rückmeldung 2026-12-26 zu Test 6: Die Leiste unter dem Bild zeigt auch das laufende und wartende Bilder; ein gewähltes Bild bleibt stehen, bis man das laufende antippt. LoRAs sind einzeln einklappbar (Bild und Name).
 - Rückmeldung 2026-12-26: Schritte, CFG, Sampler und Scheduler sind pro Bild im Reiter Modell einstellbar; das Fenster „Standardwerte“ legt fest, was „Standard“ dort bedeutet. Das Bedienfeld lässt sich an seiner Kante in Breite bzw. Höhe ziehen (`PaneGrip`), Doppeltippen setzt es zurück.
 
-### Stand Stufe 5 (2026-12-26, in Arbeit)
+### Stand Stufe 5 (2026-12-26, abgeschlossen)
+
+Umstieg vom Benutzer auf PC und Tablet bestätigt. Die früheren Projekte `PoseStudio` (WPF), `PoseStudio.Tablet` und `PoseStudio.Mobile` sind entfernt; ihr letzter Stand liegt unter dem Tag `v0.24.1`.
 
 - `-p:PoseStudioFinal=true` baut die endgültige Ausgabe: am PC `PoseStudio.exe`, am Tablet die Kennung der Swarm-App (`Edition.cs`). Ohne die Angabe entsteht weiter die getrennte Testversion.
 - `Takeover` liest beim ersten Start die alten Einstellungen, sichert sie nach `Sicherung-vor-Umstieg` und verändert die Originale nie. Ergebnisse werden nicht kopiert, die App arbeitet im bisherigen Ordner weiter.
