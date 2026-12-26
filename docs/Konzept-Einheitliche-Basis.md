@@ -1,0 +1,121 @@
+# Konzept: Einheitliche Basis (Avalonia) für PC und Tablet
+
+Stand: 2026-12-26 · Entwurf zur Abstimmung, noch nichts umgebaut. Vorbild: StichIT und VektorStudio.
+
+## Ziel
+
+Heute hat Pose Studio drei Oberflächen in drei Techniken. Jede neue Funktion wird zwei- bis dreimal gebaut und verhält sich überall etwas
+anders. Künftig gibt es **eine Oberfläche in Avalonia** für Windows und Android: gleiche Bedienung, gleiche Funktionen, eine Version.
+
+## Ausgangslage
+
+| Teil | Technik | Zeilen C# | Zukunft |
+|---|---|---|---|
+| `PoseStudio.Core` (Figur, Posen, Haare, Kleidung, Kulissen) | .NET, ohne Oberfläche | 9.500 | bleibt |
+| `PoseStudio.Render` (3D-Renderer) | OpenGL ES | 1.400 | bleibt |
+| `PoseStudio.SwarmCore` (SwarmUI, Prompts, Ergebnisse, Video) | .NET, ohne Oberfläche | 4.300 | bleibt |
+| `PoseStudio` (Windows) | WPF | 15.900, davon rund 4.000 Testmodi | wird ersetzt |
+| `PoseStudio.Mobile` (Posieren) | Android direkt | 3.100 | wird ersetzt |
+| `PoseStudio.Tablet` (Swarm) | .NET MAUI | 6.600 | wird ersetzt |
+
+Die schwierige Technik (Figur, Renderer, SwarmUI-Anbindung) ist also schon gemeinsam und zieht unverändert um. Neu entstehen die
+Oberflächen: aus rund 21.000 Zeilen in drei Techniken wird ein Satz Ansichten.
+
+## Zielbild
+
+### Eine App statt zwei
+
+Am Tablet werden „Posieren“ und „Swarm“ zu **einer App „Pose Studio“**, wie am PC. Der größte Gewinn: Die Szene geht direkt in die
+Generierung. Heute muss sie als Vorlage gespeichert und in der anderen App wieder ausgewählt werden.
+
+### Aufbau
+
+Drei Bereiche, immer an derselben Stelle umschaltbar:
+
+| Bereich | Inhalt |
+|---|---|
+| **Posieren** | 3D-Ansicht; Reiter Pose, Figur, Kleidung, Haare, Szene, Kamera; Gelenk-Regler; Vorlagen; Pose aus Foto |
+| **Generieren** | Prompt, Modell und LoRAs, Vorlage/Init-Bild/ControlNet, Feinschliff, Warteschlange |
+| **Ergebnisse** | Kacheln, Vergrößern, Details, Bearbeiten (Inpaint, Erweitern, Einfügen), Video |
+
+- **PC und Tablet quer:** Ansicht in der Mitte, Bedienfeld an der Seite, einklappbar. **Tablet hochkant:** Bedienfeld unten.
+- **Menü ☰** wie in StichIT: Dateien und Ordner, Design (Automatisch/Hell/Dunkel), Größe der Bedienung, Updates, Version.
+- **Größe der Bedienung** wirkt sofort und ohne Neustart, auch am PC. Die 3D-Ansicht wird davon nicht unscharf.
+- **PC-Vorteile bleiben:** Tastenkürzel, Mausrad, Ziehen und Ablegen von Bildern. „Generieren“ und „Ergebnisse“ lassen sich in ein eigenes
+  Fenster lösen (zweiter Bildschirm), wie heute das SwarmUI-Fenster.
+- **Aussehen:** Farben und Bausteine aus `Plan-Design.md`; Regler immer mit Zahlenfeld (`NumberSlider` aus StichIT).
+
+### Projekte
+
+| Projekt | Inhalt |
+|---|---|
+| `PoseStudio.Core`, `.Render`, `.SwarmCore` | wie heute |
+| `PoseStudio.App` (neu) | alle Ansichten, Bausteine, Zustand – einmal für beide Geräte |
+| `PoseStudio.Desktop` (neu) | Start unter Windows; EXE heißt weiter `PoseStudio.exe` |
+| `PoseStudio.Android` (neu) | Start unter Android, Hintergrunddienst, Ordnerzugriff |
+| `tests` (neu) | Oberflächentests ohne Bildschirm (Avalonia.Headless) und die heutigen Testmodi |
+
+Zustand und Abläufe (Szene, Auswahl, Rückgängig, Warteschlange) kommen in eigene Klassen und nicht mehr in die Fenster. Heute stecken
+sie in `MainWindow.xaml.cs` (3.200 Zeilen) und `MainPage.cs` (1.800 Zeilen) doppelt.
+
+## Risiken und wie wir sie klären
+
+| Risiko | Warum | Weg |
+|---|---|---|
+| **3D-Ansicht in Avalonia am Tablet** | Avalonia bietet dafür `OpenGlControlBase`; mit unserem Renderer noch nicht erprobt | Prototyp. Ersatz 1: Bild im Hintergrund rechnen und anzeigen, wie heute am PC. Ersatz 2: Android-3D-Fläche einbetten, dann können Knöpfe schlechter darüber schweben |
+| **Tempo beim Ziehen** | Die Posieren-App braucht CoreCLR. Mit der üblichen Android-Laufzeit (Mono) hing das Ziehen 0,4–1 s nach, mit CoreCLR waren es 31 ms. StichIT läuft mit Mono; ob Avalonia mit CoreCLR stabil läuft, ist offen | Prototyp, von Anfang an messen |
+| **Bearbeiter mit Stift** | Maske malen muss bei großen Bildern flüssig sein; PC nutzt dafür ein WPF-Element, das es in Avalonia nicht gibt | eigene Zeichenfläche nach `InpaintCanvas` (Tablet) und `PatternView` (StichIT) |
+| **Videos abspielen** | In den verwendeten Avalonia-Paketen steckt kein Videospieler | Standbild in der App, Abspielen im Videoprogramm des Geräts. Am Tablet ist das heute schon so, am PC fiele der eingebaute Spieler vorerst weg |
+| **Skia-Version** | Der PC nutzt SkiaSharp 4, Avalonia 12 bringt SkiaSharp 3 mit | auf die Version von Avalonia gehen, Bildfunktionen nachtesten |
+| **Funktionen gehen verloren** | viele kleine Dinge sind über Monate gewachsen | Funktionsliste vor Stufe 1, jede Stufe wird daran abgehakt |
+
+## Umstieg ohne Verlust
+
+- **Alte Apps laufen weiter,** bis die neue alles kann. Fehler werden dort behoben, neue Funktionen kommen nur noch in die neue Basis.
+- **Testversionen** erscheinen als „Pre-release“. Der Update-Hinweis in den heutigen Apps nimmt nur das neueste normale Release, Testversionen
+  stören also nicht. Am Tablet läuft die Testversion als eigene App daneben, am PC in einem eigenen Ordner mit einer Kopie der Einstellungen.
+- **PC:** `%APPDATA%\PoseStudio` (Einstellungen, Vorlagen) und der portable Ordner „Daten“ werden übernommen, Szenen und Vorlagen behalten ihr
+  Format. Der heutige Updater kann auf die neue Version aktualisieren, solange EXE- und Paketname gleich bleiben.
+- **Tablet:** Die neue App ersetzt am Ende **Pose Studio Swarm** (gleiche Kennung, gleicher Schlüssel). So bleiben Server, Profile, Prompts,
+  Warteschlange, Ergebnisse und Ordner-Freigaben erhalten. Eigene Posen liegen im gemeinsamen Ordner und sind sofort da. Nur die zuletzt offene
+  Szene der Posieren-App muss man dort vorher als Vorlage speichern. Die Posieren-App wird danach von Hand deinstalliert.
+- **Obtainium:** Die APK heißt beim Umstieg weiter `PoseStudioSwarm-<Version>.apk`, sonst greifen die eingestellten Filter und der Update-Hinweis der alten
+  App nicht mehr.
+- Vor dem ersten Start sichert die neue Version die alten Einstellungen.
+
+## Stufen
+
+Jede Stufe endet mit etwas, das du ausprobieren kannst. Erst danach geht es weiter.
+
+| | Inhalt | Fertig, wenn |
+|---|---|---|
+| **0** | **Prototyp:** 3D-Ansicht mit Figur, Wald-Kulisse, Drehen, Zoomen, Ziehen und einem schwebenden Bedienfeld, auf PC und Tablet | auf deinem Tablet so flüssig wie die Posieren-App; Drehen des Geräts und Wechsel in andere Apps ohne Absturz; CoreCLR-Frage geklärt |
+| **1** | **Grundgerüst:** Rahmen, Menü, Design, Größe der Bedienung, Bausteine, Einstellungen, Funktionsliste | Rahmen auf beiden Geräten quer und hochkant |
+| **2** | **Posieren** komplett, einschließlich Vorlagen, Pose aus Foto, Speichern und Export | ersetzt die Posieren-App und das Windows-Hauptfenster |
+| **3** | **Generieren und Ergebnisse,** Hintergrunddienst, Szene direkt als Vorlage | normale Bildgenerierung vollständig möglich |
+| **4** | **Bearbeiter, Video, Prompt verbessern,** Charakter- und Künstler-Finder | Funktionsliste vollständig abgehakt |
+| **5** | **Umstieg:** Übernahme der Daten, Updater, Release 0.24.0; alte Projekte entfernen | ein Release mit einer EXE und einer APK |
+
+Stufe 0 entscheidet: Läuft die 3D-Ansicht am Tablet nicht gut genug, bleibt es bei den heutigen Apps und nur wenig Arbeit ist verloren.
+
+## Testen
+
+- Oberflächentests ohne Bildschirm für beide Größen (quer und hochkant), wie in StichIT.
+- Die heutigen Testmodi (Figur, Frisuren, Kulissen, Cel-Shading, ControlNet, Ziehen) laufen gegen Kern und Renderer weiter. Bilder der alten und
+  neuen Fassung müssen gleich aussehen, da der Renderer derselbe ist.
+- Am Tablet testet der Benutzer, denn der Android-Emulator startet auf der Entwicklungs-VM nicht.
+
+## Offene Entscheidungen
+
+| | Frage | Empfehlung |
+|---|---|---|
+| 1 | Eine Tablet-App oder weiter zwei? | **eine** |
+| 2 | Generieren am PC im Hauptfenster oder getrennt? | **im Hauptfenster, abtrennbar** |
+| 3 | Videos in der App abspielen? | **zuerst über das Videoprogramm des Geräts** |
+| 4 | Neue Funktionen während des Umbaus? | **nur noch Fehlerbehebungen in den alten Apps** |
+| 5 | Name am Tablet | **„Pose Studio“** statt „Pose Studio Swarm“ |
+
+## Nicht Teil des Umbaus
+
+Neue Funktionen, neues Dateiformat, eine gemeinsame Bibliothek mit StichIT und VektorStudio. Bausteine wie `NumberSlider` werden zunächst
+übernommen; ein gemeinsames Paket lohnt sich erst, wenn alle drei Programme stabil auf derselben Basis laufen.
