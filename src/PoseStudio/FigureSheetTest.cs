@@ -143,10 +143,10 @@ internal static class FigureSheetTest
         foreach (var t in (types.Length > 0 ? types.Select(Enum.Parse<SetType>) : Enum.GetValues<SetType>().Where(t => t != SetType.None)))
         {
             var px = new byte[SW * 3 * SH * 2 * 4]; int k = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); SetGeometry.Build(new SetSettings { Type = t }); long build = sw.ElapsedMilliseconds;
-            foreach (var (yaw, pitch, dist, time, az) in new[] { (25.0, 6.0, 5.2, "Day", 50.0), (-35, 14, 6.5, "Day", -40), (160, 8, 5.2, "Day", -60), (0, 2, 4.4, "Day", 30), (20, 5, 5.2, "Evening", 40), (20, 5, 5.2, "Night", 40) })
+            foreach (var (yaw, pitch, dist, time, az) in new[] { (25.0, 6.0, 5.2, 45.0, 50.0), (-35, 14, 6.5, 45.0, -40), (160, 8, 5.2, 45.0, -60), (0, 2, 4.4, 45.0, 30), (20, 5, 5.2, 6, 155), (20, 5, 5.2, -28, -140) })
             {
                 var cam = new OrbitCamera { Yaw = yaw, Pitch = pitch, Distance = dist, Target = new P3(0, 1.0, 0) };
-                var b = new FormatConvertedBitmap(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = true, ShadowResolution = 1024, Set = new SetSettings { Type = t, Time = time }, Light = new LightSettings { Azimuth = az, Elevation = 40, Softness = 25 } }, SW, SH), PixelFormats.Bgra32, null, 0);
+                var b = new FormatConvertedBitmap(SceneFactory.Render(m, cam, new SceneOptions { Floor = false, Shadow = true, ShadowResolution = 1024, Set = new SetSettings { Type = t}, Light = new LightSettings { Azimuth = az, Elevation = time, Softness = 25 } }, SW, SH), PixelFormats.Bgra32, null, 0);
                 b.CopyPixels(new System.Windows.Int32Rect(0, 0, SW, SH), px, SW * 3 * 4, (k / 3 * SH * SW * 3 + k % 3 * SW) * 4); k++;
             }
             var enc = new JpegBitmapEncoder { QualityLevel = 90 }; enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(SW * 3, SH * 2, 96, 96, PixelFormats.Bgra32, null, px, SW * 3 * 4)));

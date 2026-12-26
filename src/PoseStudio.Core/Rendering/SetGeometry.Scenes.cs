@@ -141,7 +141,7 @@ public static partial class SetGeometry
         }
         Add(s, white, SetSurface.Plain, C("#F4F2EC"), wall: backWall);
         Add(s, new Mb().Quad(P(x0 - 1.5, y0 - 1, -D - 1.4), P(x1 + 1.5, y0 - 1, -D - 1.4), P(x1 + 1.5, y1 + 0.8, -D - 1.4), P(x0 - 1.5, y1 + 0.8, -D - 1.4), Z), SetSurface.WindowView, C("#9CC4E6"));
-        if (s.Time == 0) s.Window = (x0, x1, y0, y1, -D);
+        s.Window = (x0, x1, y0, y1, -D);
         // Tür mit Füllungen, Rahmen und Klinke
         double dz = Math.Clamp(-D / 2, -D + 0.75, 1), dw = 0.88, dh = 2.03; var door = new Mb(); var trim = new Mb(); var metal = new Mb();
         trim.Box(P(-W + 0.02, 0, dz - dw / 2 - 0.05), 0.045, dh + 0.09, 0.1).Box(P(-W + 0.02, 0, dz + dw / 2 + 0.05), 0.045, dh + 0.09, 0.1).Box(P(-W + 0.02, dh, dz), 0.045, 0.09, dw);
@@ -190,7 +190,7 @@ public static partial class SetGeometry
             double rw = Math.Min(2.6, 2 * W - 0.8), rd = Math.Min(1.9, D * 1.1);
             Add(s, new Mb().Quad(P(-rw / 2, 0.004, rd / 2), P(rw / 2, 0.004, rd / 2), P(rw / 2, 0.004, -rd / 2), P(-rw / 2, 0.004, -rd / 2), Y), SetSurface.Carpet, C("#8C4A44"), C("#D8C3A0"), seed: 1);
             Add(s, wood, SetSurface.Bark, C("#A77B52"), prop: true, seed: 1, wall: backWall); Add(s, dark, SetSurface.Plain, C("#3B3029"), prop: true); Add(s, cloth, SetSurface.Fabric, C("#D9CDB8"), two: true, prop: true, wall: backWall); Add(s, pot, SetSurface.Plain, C("#B9A48C"), prop: true);
-            Add(s, leaf, SetSurface.Plain, C("#4E7F45"), two: true, prop: true); Add(s, shade, s.Time == 0 ? SetSurface.Plain : SetSurface.Glow, C("#F3E3BE"), two: true, prop: true);
+            Add(s, leaf, SetSurface.Plain, C("#4E7F45"), two: true, prop: true); Add(s, shade, SetSurface.Glow, C("#F3E3BE"), two: true, prop: true);
         }
         Add(s, trim, SetSurface.Plain, C("#EDEAE3"), wall: leftWall); Add(s, door, SetSurface.Bark, C("#9A7450"), seed: 1, wall: leftWall); Add(s, metal, SetSurface.Plain, C("#A9A6A0"));
     }
@@ -249,7 +249,7 @@ public static partial class SetGeometry
         for (int i = 0; i < 4; i++) wood.Box(P(-6.2, 0.43, back + 0.75 + i * 0.12), 1.6, 0.035, 0.09); for (int i = 0; i < 3; i++) wood.Box(P(-6.2, 0.58 + i * 0.12, back + 0.62), 1.6, 0.09, 0.03);
         foreach (int q in new[] { -1, 1 }) { metal.Box(P(-6.2 + q * 0.65, 0, back + 0.9), 0.05, 0.43, 0.42); metal.Box(P(-6.2 + q * 0.65, 0.43, back + 0.6), 0.05, 0.5, 0.03); }
         Add(s, spot, SetSurface.Paving, C("#B9B5AC"), C("#8F8B82"), spot: true); Add(s, bark, SetSurface.Bark, C("#66503C"), prop: true); Add(s, leaf, SetSurface.Foliage, C("#4F7F3A"), C("#8DAA4C"), two: true, prop: true);
-        Add(s, metal, SetSurface.Plain, C("#3A4046"), prop: true); Add(s, glow, s.Time == 0 ? SetSurface.Plain : SetSurface.Glow, C("#FFE9BC"), prop: true); Add(s, wood, SetSurface.Bark, C("#8A6240"), prop: true, seed: 1);
+        Add(s, metal, SetSurface.Plain, C("#3A4046"), prop: true); Add(s, glow, SetSurface.Glow, C("#FFE9BC"), prop: true); Add(s, wood, SetSurface.Bark, C("#8A6240"), prop: true, seed: 1);
         s.Sky = new SetSky { Top = C("#4F8ACA"), Horizon = C("#DCE7F0"), Clouds = 0.5, Ridge = 0, RidgeColor = C("#9AA8B4"), FogDistance = 150 };
     }
 }

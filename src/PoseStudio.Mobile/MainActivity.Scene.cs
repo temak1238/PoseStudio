@@ -55,7 +55,15 @@ public partial class MainActivity
         // ---- Licht
         b = Section(root, "Licht");
         Slider(b, "Richtung (°)", -180, 180, () => _light.Azimuth, v => { _light.Azimuth = v; ApplyScene(); }, live: true);
-        Slider(b, "Höhe (°)", 5, 90, () => _light.Elevation, v => { _light.Elevation = v; ApplyScene(); }, live: true);
+        bool sun = DayLight.Natural(_set.Type);
+        if (sun)
+        {
+            var times = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+            for (int i = 0; i < DayLight.Times.Length; i++) { int k = i; times.AddView(MakeButton(DayLight.Times[i].Name, (_, _) => { DayLight.SetTime(_light, k, _set.Type); ApplyScene(); FillScene(); })); }
+            b.AddView(times);
+            b.AddView(Note("Das Licht ist die Sonne: nahe am Horizont wird es Abend, darunter Nacht mit Mondlicht (im Innenraum Lampenlicht)."));
+        }
+        Slider(b, sun ? "Sonnenhöhe (°)" : "Höhe (°)", DayLight.MinFor(_set.Type), 90, () => _light.Elevation, v => { _light.Elevation = v; ApplyScene(); }, live: true);
         Slider(b, "Stärke (%)", 0, 150, () => _light.Intensity, v => { _light.Intensity = v; ApplyScene(); }, live: true);
         Slider(b, "Umgebungslicht (%)", 0, 100, () => _light.Ambient, v => { _light.Ambient = v; ApplyScene(); }, live: true);
         Check(b, "Licht folgt der Kamera", () => _light.FollowCamera, v => { _light.FollowCamera = v; ApplyScene(); });
@@ -89,7 +97,9 @@ public partial class MainActivity
         b = Section(root, "Kulisse");
         b.AddView(MakeSpinner(SetTypes.Select(s => s.Name).ToList(), Math.Max(0, Array.FindIndex(SetTypes, s => s.Type == _set.Type)), i =>
         {
-            _set.Type = SetTypes[i].Type; ApplyScene(); FillScene();
+            _set.Type = SetTypes[i].Type;
+            if (!DayLight.Natural(_set.Type) && _light.Elevation < DayLight.LampMin) _light.Elevation = 45;
+            ApplyScene(); FillScene();
         }));
         if (_set.Type is SetType.Studio or SetType.Room)
         {
@@ -105,11 +115,6 @@ public partial class MainActivity
             Slider(b, "Raumbreite (m)", 3, 14, () => _set.RoomWidth, v => { _set.RoomWidth = v; ApplyScene(); }, step: 0.5);
             b.AddView(MakeSpinner(RoomFloors.Select(f => f.Name).ToList(), Math.Max(0, Array.FindIndex(RoomFloors, f => f.Id == _set.Floor)), i => { _set.Floor = RoomFloors[i].Id; ApplyScene(); }));
             Check(b, "Eingerichtet (Möbel, Vorhänge, Teppich)", () => _set.Furnished, v => { _set.Furnished = v; ApplyScene(); });
-        }
-        if (_set.Type is not (SetType.None or SetType.Studio))
-        {
-            b.AddView(Label("Tageszeit"));
-            b.AddView(MakeSpinner(SetSettings.Times.Select(t => t.Name).ToList(), Math.Max(0, Array.FindIndex(SetSettings.Times, t => t.Id == _set.Time)), i => { _set.Time = SetSettings.Times[i].Id; ApplyScene(); }));
         }
     }
 

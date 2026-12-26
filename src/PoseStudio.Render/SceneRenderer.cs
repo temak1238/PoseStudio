@@ -210,6 +210,9 @@ public sealed unsafe class SceneRenderer : IDisposable
         bool shadows = kind == Kind.Scene && o.Shadow && l.CastShadow && l.ShadowStrength > 0 && l.Intensity > 0;
         var set = kind == Kind.Scene && o.Set.Type != SetType.None ? SetGeometry.Get(o.Set) : null;
 
+        var day = DayLight.For(l, set == null ? SetType.None : o.Set.Type, cam);
+        var skyCol = set?.Sky is { } sk ? day.Sky(sk) : default;
+
         // ---- Netze aktualisieren
         foreach (var m in _meshes.Values) m.Used = false;
         foreach (var fig in figures)
@@ -219,7 +222,9 @@ public sealed unsafe class SceneRenderer : IDisposable
 
         // ---- Licht (wie im Windows-Programm: Hauptlicht, Aufheller von der Kamera, Kantenlicht, Umgebung)
         var look = V(cam.LookDirection); var right = V(cam.Right); var up = V(cam.Up);
-        Vector3 keyDir, fillDir, rimDir, keyCol, fillCol, rimCol, amb;
+        Vector3 keyDir, fillDir, rimDir, keyCol, fillCol, rimCol, amb, figTint = Vector3.One;
+        // Kulisse: weißes Licht (die Tageszeit färbt über uTint), flache Sonne zum Schattieren etwas angehoben
+        Vector3 setKeyDir = Vector3.UnitY, setKeyCol = Vector3.One, setAmb = Vector3.One;
         if (kind == Kind.ControlPose)
         {
             // Studiolicht relativ zur Kamera (wie SceneFactory.RenderControl): oben links, Aufheller, Kante
@@ -230,12 +235,16 @@ public sealed unsafe class SceneRenderer : IDisposable
         }
         else
         {
-            keyDir = V(l.FromDirection(cam));
+            keyDir = V(day.Key);
             fillDir = Vector3.Normalize(-(look - right * 0.9f + up * 0.1f));
             rimDir = Vector3.Normalize(look + up * 0.5f);
             float k = Math.Clamp((float)(225 * l.Intensity / 100), 0, 255) / 255f, a = Math.Clamp((float)(2.2 * l.Ambient), 0, 255) / 255f;
-            keyCol = new Vector3(k); amb = new Vector3(a);
-            fillCol = new Vector3(0x38, 0x38, 0x40) / 255f; rimCol = new Vector3(0x28) / 255f;
+            float f = (float)day.KeyStrength; figTint = V(day.Ambient);
+            keyCol = V(day.KeyColor) * k * f; amb = figTint * (a + k * (1 - f) * 0.22f);
+            fillCol = new Vector3(0x38, 0x38, 0x40) / 255f * figTint * (float)(1 - 0.35 * day.Night); rimCol = new Vector3(0x28) / 255f * figTint;
+            var flatDir = new Vector3(keyDir.X, 0, keyDir.Z); float y = Math.Max(keyDir.Y, 0.5f);
+            setKeyDir = keyDir.Y >= 0.5f || !DayLight.Natural(o.Set.Type) || flatDir.Length() < 1e-4f ? keyDir : Vector3.Normalize(flatDir) * MathF.Sqrt(1 - y * y) + Vector3.UnitY * y;
+            setKeyCol = new Vector3(k * f); setAmb = new Vector3(a + k * (1 - f) * 0.5f);
         }
         float toonShadow = (float)(0.6 + 0.3 * l.Ambient / 100);
 
@@ -246,6 +255,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         if (shadows) (lightVP, texel) = DrawShadowMap(figures, keyDir);
         // Weichheit in Metern (Halbschatten 2–14 cm), umgerechnet in Kartenzellen je Probenschritt
         float spread = (float)Math.Max(1, (0.02 + l.Softness / 100 * 0.12) / 2 / Math.Max(1e-4, texel));
+        float setShadow = (float)(Math.Clamp(l.ShadowStrength / 100, 0, 1) * day.KeyStrength * (1 - 0.35 * day.Night));
         float groundStrength = (float)Math.Clamp(l.ShadowStrength / 100 * 0.8, 0, 1);
         int blobs = kind == Kind.Scene && o.Shadow ? Math.Min(8, figures.Count) : 0;
         float blobOpacity = l.CastShadow ? 0.45f : 1f;
@@ -265,11 +275,12 @@ public sealed unsafe class SceneRenderer : IDisposable
                 _gl.UseProgram(_backProg);
                 Int(_backProg, "uMode", 0);
                 _gl.Uniform4(Loc(_backProg, "uRect"), -1f, -1f, 1f, 1f);
-                Vec(_backProg, "uTop", C(sky.Top)); Vec(_backProg, "uHorizon", C(sky.Horizon));
+                Vec(_backProg, "uTop", C(skyCol.Top)); Vec(_backProg, "uHorizon", C(skyCol.Horizon));
                 Vec(_backProg, "uLook", look); Vec(_backProg, "uRight", right); Vec(_backProg, "uUp", up);
                 float ty = (float)Math.Tan(cam.VerticalFov * Math.PI / 360);
                 _gl.Uniform2(Loc(_backProg, "uTan"), ty * width / height, ty);
-                Flt(_backProg, "uClouds", (float)sky.Clouds); Int(_backProg, "uRidge", sky.Ridge); Vec(_backProg, "uRidgeCol", C(sky.RidgeColor)); Int(_backProg, "uTime", set.Time);
+                Flt(_backProg, "uClouds", (float)sky.Clouds); Int(_backProg, "uRidge", sky.Ridge); Vec(_backProg, "uRidgeCol", C(skyCol.Ridge));
+                Flt(_backProg, "uEve", (float)day.Evening); Flt(_backProg, "uNight", (float)day.Night); Vec(_backProg, "uSun", V(day.Sun)); Vec(_backProg, "uMoon", V(day.Moon));
                 _gl.DrawArrays(PrimitiveType.TriangleStrip, 0, 4);
             }
             else if (set.Backdrop is { } bd)
@@ -293,19 +304,19 @@ public sealed unsafe class SceneRenderer : IDisposable
         {
             _gl.UseProgram(_setProg);
             Mat(_setProg, "uViewProj", viewProj);
-            Lights(_setProg, amb, keyDir, keyCol, fillDir, fillCol, rimDir, rimCol);
+            Lights(_setProg, setAmb, setKeyDir, setKeyCol, fillDir, fillCol, rimDir, rimCol);
             Int(_setProg, "uShadowMap", 0);
             Vec(_setProg, "uCamPos", V(cam.Position)); Vec(_setProg, "uLook", look);
             // Gegenstände vor der vordersten Figur ausblenden
             Flt(_setProg, "uFigDist", figures.Count == 0 ? 0 : figures.Min(f => Vector3.Dot(V(f.PelvisWorld) - V(cam.Position), look)));
-            Vec(_setProg, "uTint", new Vector3((float)set.Tint.X, (float)set.Tint.Y, (float)set.Tint.Z)); Int(_setProg, "uTime", set.Time);
-            Vec(_setProg, "uFogCol", set.Sky is { } fs ? C(fs.Horizon) : Vector3.One); Vec(_setProg, "uSkyTop", set.Sky is { } ft ? C(ft.Top) : Vector3.One);
+            Vec(_setProg, "uTint", V(day.SetTint)); Flt(_setProg, "uEve", (float)day.Evening); Flt(_setProg, "uNight", (float)day.Night); Flt(_setProg, "uLamps", (float)day.Lamps);
+            Vec(_setProg, "uFogCol", set.Sky != null ? C(skyCol.Horizon) : Vector3.One); Vec(_setProg, "uSkyTop", set.Sky != null ? C(skyCol.Top) : Vector3.One);
             Flt(_setProg, "uFogDist", set.Sky is { } fd ? (float)fd.FogDistance : 0);
-            Flt(_setProg, "uWinOn", set.Window != null ? 1 : 0);
+            Flt(_setProg, "uWinOn", set.Window != null ? (float)(1 - day.Evening) : 0);
             if (set.Window is { } win) { _gl.Uniform4(Loc(_setProg, "uWin"), (float)win.X0, (float)win.X1, (float)win.Y0, (float)win.Y1); Flt(_setProg, "uWinZ", (float)win.Z); }
             Mat(_setProg, "uLightVP", lightVP);
             Flt(_setProg, "uShadowOn", shadows ? 1 : 0);
-            Flt(_setProg, "uShadowStrength", (float)Math.Clamp(l.ShadowStrength / 100, 0, 1));
+            Flt(_setProg, "uShadowStrength", setShadow);
             Flt(_setProg, "uShadowSpread", spread);
             Blobs(_setProg, figures, blobs, blobOpacity);
             _gl.Enable(EnableCap.CullFace); _gl.CullFace(TriangleFace.Back);
@@ -372,6 +383,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         Flt(_figProg, "uShadowTexel", texel);
         Int(_figProg, "uShadowRadius", radius);
         Flt(_figProg, "uToonShadow", toonShadow);
+        Vec(_figProg, "uFigTint", control || lineart ? Vector3.One : figTint); Flt(_figProg, "uKeyOn", control || day.KeyStrength > 0.35 ? 1 : 0);
         Flt(_figProg, "uSpecPower", kind == Kind.ControlPose ? 22 : 40);
         for (int fi = 0; fi < figures.Count; fi++)
         {
@@ -404,7 +416,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         {
             foreach (var m in _extraMeshes) m.Used = false;
             Flt(_figProg, "uShadowOn", 0);
-            Int(_figProg, "uMode", 2);
+            Int(_figProg, "uMode", 2); Vec(_figProg, "uFigTint", Vector3.One);
             Mat(_figProg, "uModel", Matrix4x4.Identity);
             var n9 = stackalloc float[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
             _gl.UniformMatrix3(Loc(_figProg, "uNormalMat"), 1, false, n9);

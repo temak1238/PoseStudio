@@ -40,6 +40,8 @@ internal static class Shaders
         uniform float uSpec;          // Glanz 0..1
         uniform float uSpecPower;     // Glanzschärfe (WPF: 40, ControlNet-Pose: 22)
         uniform int uMode;            // 0 normal, 1 Cel, 2 flach, 3 Tinte (Kontur)
+        uniform vec3 uFigTint;        // Tageszeit in der flachen Darstellung
+        uniform float uKeyOn;         // 0 = Sonne weg, Mond noch nicht da: alles im Schatten
         uniform float uToonShadow;    // Helligkeit der Schattenstufe
         uniform vec3 uAmb;
         uniform vec3 uKeyDir;  uniform vec3 uKeyCol;     // Richtung ZUM Licht
@@ -79,12 +81,12 @@ internal static class Shaders
             if (!gl_FrontFacing) n = -n;
             float ndl = dot(n, uKeyDir);
             float shadow = 1.0 - lit(n);                 // 0 = beleuchtet, 1 = im Schatten
-            if (uMode == 2) { fragColor = vec4(uColor, 1.0); return; }
+            if (uMode == 2) { fragColor = vec4(uColor * uFigTint, 1.0); return; }
             if (uMode == 1) {
                 // zwei Stufen: Schatten, wenn die Fläche vom Licht weg zeigt oder verdeckt ist
-                bool dark = ndl < 0.08 || shadow * uShadowStrength > 0.5;
+                bool dark = uKeyOn < 0.5 || ndl < 0.08 || shadow * uShadowStrength > 0.5;
                 vec3 sh = uColor * vec3(uToonShadow, uToonShadow * 0.9, uToonShadow * 0.97);
-                fragColor = vec4(dark ? sh : uColor, 1.0);
+                fragColor = vec4((dark ? sh : uColor) * uFigTint, 1.0);
                 return;
             }
             float key = max(ndl, 0.0) * (1.0 - shadow * uShadowStrength);
@@ -210,7 +212,10 @@ internal static class Shaders
         uniform vec3 uLook;
         uniform float uFigDist;     // Abstand Kamera–Figur in Blickrichtung
         uniform vec3 uTint;
-        uniform int uTime;          // 0 Tag, 1 Abend, 2 Nacht
+        uniform float uEve;          // Anteil Abend
+        uniform float uNight;        // Anteil Nacht
+        uniform float uLamps;        // Lampen an
+        vec3 tm(vec3 d, vec3 e, vec3 n) { return mix(mix(d, e, uEve), n, uNight); }
         uniform vec3 uFogCol;
         uniform float uFogDist;     // 0 = kein Dunst
         uniform vec3 uSkyTop;
@@ -291,7 +296,7 @@ internal static class Shaders
                 c = mix(c, tr * 0.85, box(vec2(p.x, q.y), vec2(-1.0, 0.0), vec2(999.0, 0.10)) * step(fract(uSeed * 0.21), 0.6));
                 glow = w * (1.0 - max(gridLine(q.x - 0.975, 9.0, 0.055), gridLine(q.y - 1.86, 9.0, 0.05))) * (0.65 + 0.35 * cell);
             }
-            lit = uTime == 2 ? step(0.30, cell) : uTime == 1 ? step(0.72, cell) : 0.0; glow *= lit;
+            lit = smoothstep(0.0, 0.08, cell - mix(mix(1.01, 0.72, uLamps), 0.30, uNight)); glow *= lit;
             return c;
         }
 
@@ -352,28 +357,28 @@ internal static class Shaders
                 if (uSeed > 0.5) { vec2 q = abs(n.x) > 0.6 ? vec2(vWorld.y, vWorld.z) : vec2(vWorld.x, vWorld.y + vWorld.z); base = wood(q, uColor * 1.06, uColor * 0.80, 0.7); }
                 else { float a = atan(vNrm.x, vNrm.z); float f = fbm(vec2(a * 5.0, vUv.y * 2.4)); base *= 0.62 + 0.75 * f; }
             } else if (uKind == 13) { float f = fbm(vWorld.xy * 2.6 + vWorld.z * 1.7), g = noise((vWorld.xz + vWorld.y) * 9.0); base *= 0.66 + 0.5 * f + 0.16 * g; base = mix(base, base * vec3(0.85, 1.0, 0.72), smoothstep(0.6, 0.95, vNrm.y) * vUv.y * 0.5);
-            } else if (uKind == 14) { float gl; base = facade(vUv, dist, gl); add = vec3(1.0, 0.80, 0.48) * gl * (uTime == 2 ? 0.85 : 0.5);
+            } else if (uKind == 14) { float gl; base = facade(vUv, dist, gl); add = vec3(1.0, 0.80, 0.48) * gl * mix(0.5, 0.85, uNight);
             } else if (uKind == 15) {    // Asphalt
                 float f = fbm(p * 0.8), g = noise(p * 55.0); base = mix(uColor, uColor2, f * 0.7) * (0.90 + 0.22 * g * near); float cr = abs(fbm(p * 0.9 + 20.0) - 0.5); base *= 1.0 - 0.28 * smoothstep(0.004, 0.0, cr) * near * smoothstep(0.55, 0.7, noise(p * 0.25 + 3.0));
             } else if (uKind == 16) {    // Gehwegplatten im Versatz
                 float row = floor(p.y / 0.4), x = p.x + mod(row, 2.0) * 0.3; vec2 id = vec2(floor(x / 0.6), row); base = uColor * (0.88 + 0.16 * hash(id)) * (0.93 + 0.12 * fbm(p * 4.0)); base = mix(base, uColor2 * 0.85, max(gridLine(x, 0.6, 0.012), gridLine(p.y, 0.4, 0.012)) * clamp(1.6 - dist / 30.0, 0.15, 1.0));
             } else if (uKind == 17) {    // Blick aus dem Fenster; Seed 1: Landschaftsbild
-                vec2 q = vUv; float hz = uSeed > 0.5 ? 0.42 : 0.40; vec3 st = uTime == 2 ? vec3(0.03, 0.05, 0.13) : uTime == 1 ? vec3(0.42, 0.40, 0.62) : vec3(0.42, 0.66, 0.90), sh = uTime == 2 ? vec3(0.13, 0.18, 0.33) : uTime == 1 ? vec3(0.98, 0.70, 0.45) : vec3(0.90, 0.95, 0.98);
+                vec2 q = vUv; float hz = uSeed > 0.5 ? 0.42 : 0.40; vec3 st = tm(vec3(0.42, 0.66, 0.90), vec3(0.42, 0.40, 0.62), vec3(0.03, 0.05, 0.13)), sh = tm(vec3(0.90, 0.95, 0.98), vec3(0.98, 0.70, 0.45), vec3(0.13, 0.18, 0.33));
                 if (uSeed > 0.5) { st = vec3(0.93, 0.72, 0.50); sh = vec3(0.99, 0.90, 0.72); }
-                vec3 c = mix(sh, st, smoothstep(hz, 1.0, q.y)); c = mix(c, vec3(1.0), smoothstep(0.52, 0.75, fbm(q * vec2(5.0, 9.0) + 2.0)) * 0.55 * step(uSeed, 0.5) * (uTime == 2 ? 0.05 : 1.0));
-                float t1 = hz + 0.07 * fbm(vec2(q.x * 9.0, 1.0)), t2 = hz - 0.10 + 0.16 * fbm(vec2(q.x * 5.0, 7.0)); vec3 gr = uTime == 2 ? vec3(0.03, 0.06, 0.07) : vec3(0.33, 0.50, 0.27);
+                vec3 c = mix(sh, st, smoothstep(hz, 1.0, q.y)); c = mix(c, vec3(1.0), smoothstep(0.52, 0.75, fbm(q * vec2(5.0, 9.0) + 2.0)) * 0.55 * step(uSeed, 0.5) * mix(1.0, 0.05, uNight));
+                float t1 = hz + 0.07 * fbm(vec2(q.x * 9.0, 1.0)), t2 = hz - 0.10 + 0.16 * fbm(vec2(q.x * 5.0, 7.0)); vec3 gr = mix(vec3(0.33, 0.50, 0.27), vec3(0.03, 0.06, 0.07), uNight);
                 if (uSeed > 0.5) { c = mix(c, vec3(0.55, 0.52, 0.62), step(q.y, t1 + 0.12 * fbm(vec2(q.x * 4.0, 3.0)))); gr = vec3(0.42, 0.45, 0.33); }
                 c = mix(c, mix(gr, sh, 0.45), step(q.y, t1)); c = mix(c, gr * (0.7 + 0.6 * fbm(q * 40.0)), step(q.y, t2)); if (uSeed < 0.5) { fragColor = vec4(c, 1.0); return; } base = c;
-            } else if (uKind == 18) { fragColor = vec4(uColor * 1.04, 1.0); return;
+            } else if (uKind == 18) {   // Lampen: leuchten ab der Dämmerung
             } else if (uKind == 19) { if (uSeed > 0.5) base = mix(uColor, uColor2, step(0.5, fract(vUv.x * 0.5))); base *= 0.93 + 0.10 * noise(vec2(vWorld.x * 90.0, vWorld.y * 90.0)) * near; if (uSeed < 0.5) base *= 0.88 + 0.12 * abs(sin(atan(vNrm.x, vNrm.z) * 7.0));
             } else if (uKind == 20) {    // Waldboden mit Laub
                 float a = fbm(p * 0.5), l = noise(p * 19.0 + 4.0 * noise(p * 5.0)), m = noise(p * 33.0); base = mix(uColor, uColor2, smoothstep(0.35, 0.65, a)); base = mix(base, vec3(0.62, 0.42, 0.20), step(0.70, l) * near * 0.65); base = mix(base, vec3(0.45, 0.24, 0.14), step(0.80, m) * near * 0.5); base *= 0.72 + 0.45 * fbm(p * 6.0);
                 float sun = smoothstep(0.55, 0.72, fbm(p * 0.42 + 9.0)); base *= 0.86 + 0.42 * sun;
             } else if (uKind == 22) base = mix(uColor * 0.80, mix(uColor, uColor2, vUv.y), smoothstep(0.0, 0.8, vUv.x));
 
-            if (uTime == 2 && (uKind == 15 || uKind == 16)) { // Lichtkegel der Laternen
+            if (uNight > 0.0 && (uKind == 15 || uKind == 16)) { // Lichtkegel der Laternen
                 vec2 a = vec2(mod(p.x + 43.0 + 8.0, 16.0) - 8.0, p.y + 8.15), b = vec2(mod(p.x + 35.5 + 8.0, 16.0) - 8.0, p.y + 2.05);
-                add = base * vec3(1.0, 0.78, 0.46) * (exp(-dot(a, a) * 0.11) + exp(-dot(b, b) * 0.11)) * 1.9;
+                add = base * vec3(1.0, 0.78, 0.46) * (exp(-dot(a, a) * 0.11) + exp(-dot(b, b) * 0.11)) * 1.9 * uNight;
             }
             if (uSpot > 0.5) base *= mix(0.50, 1.0, smoothstep(0.0, 1.0, vUv.x));
             float shade = 0.0;
@@ -397,7 +402,8 @@ internal static class Shaders
                 float t = (vWorld.z - uWinZ) / 0.95; vec2 w = vec2(vWorld.x + 0.42 * t, vWorld.y + t * 0.95); vec2 a = smoothstep(uWin.xz - 0.03, uWin.xz + 0.05, w) * (1.0 - smoothstep(uWin.yw - 0.05, uWin.yw + 0.03, w));
                 float mid = smoothstep(0.02, 0.05, abs(w.x - (uWin.x + uWin.y) * 0.5)) * smoothstep(0.015, 0.045, abs(w.y - mix(uWin.z, uWin.w, 0.68))); lit += base * vec3(1.0, 0.93, 0.78) * a.x * a.y * mid * 0.50;
             }
-            vec3 col = lit * uTint * (1.0 - shade) + add * (uKind == 14 ? 1.0 : 1.0 - shade * 0.7) * (uTime == 2 && uKind != 14 ? 0.35 : 1.0);
+            vec3 col = lit * uTint * (1.0 - shade) + add * (uKind == 14 ? 1.0 : 1.0 - shade * 0.7) * (uKind == 14 ? 1.0 : mix(1.0, 0.35, uNight));
+            if (uKind == 18) col = mix(col, uColor * 1.04, uLamps);
             if (vNrm.y > 0.9) {
                 float blob = 0.0;
                 for (int i = 0; i < uBlobCount; i++) {
@@ -440,7 +446,9 @@ internal static class Shaders
         uniform float uClouds;
         uniform int uRidge;        // 0 keine, 1 Hügel, 2 Berge, 3 Tafelberge, 4 Bäume, 5 Inseln
         uniform vec3 uRidgeCol;
-        uniform int uTime;
+        uniform float uEve; uniform float uNight;   // Anteil Abend, Nacht
+        uniform vec3 uSun; uniform vec3 uMoon;
+        vec3 tm(vec3 d, vec3 e, vec3 n) { return mix(mix(d, e, uEve), n, uNight); }
         uniform sampler2D uTex;
         out vec4 fragColor;
         float hash(vec2 p) {
@@ -457,15 +465,18 @@ internal static class Shaders
             if (uMode == 1) { fragColor = texture(uTex, vUv); return; }
             vec3 d = normalize(uLook + uRight * (vUv.x * 2.0 - 1.0) * uTan.x + uUp * (1.0 - vUv.y * 2.0) * uTan.y);
             float e = max(d.y, 0.0); vec3 c = mix(uHorizon, uTop, 1.0 - exp(-e * 4.2));
-            if (uTime == 1) { // Abendsonne hinter der Figur, leicht seitlich
-                float s = dot(d, normalize(vec3(0.42, 0.075, -1.0))); c += vec3(1.0, 0.55, 0.22) * (pow(max(s, 0.0), 24.0) * 0.40 + pow(max(s, 0.0), 4.0) * 0.12); c = mix(c, vec3(1.0, 0.95, 0.80), smoothstep(0.9988, 0.9993, s));
-            } else if (uTime == 2) { // Sterne und Mond
+            { // Sonne dort, wo das Hauptlicht herkommt
+                float s = max(dot(d, uSun), 0.0), day = 1.0 - uNight; vec3 g = mix(vec3(1.0, 0.96, 0.86) * (pow(s, 90.0) * 0.45 + pow(s, 8.0) * 0.10), vec3(1.0, 0.55, 0.22) * (pow(s, 24.0) * 0.40 + pow(s, 4.0) * 0.12), uEve) * day; c = 1.0 - (1.0 - c) * (1.0 - min(g, vec3(1.0)));
+                c = mix(c, mix(vec3(1.0, 1.0, 0.96), vec3(1.0, 0.95, 0.80), uEve), smoothstep(0.9988, 0.9993, s) * day);
+            }
+            if (uNight > 0.0) { // Sterne und Mond
+                vec3 c0 = c;
                 vec2 q = vec2(atan(d.x, d.z) * 90.0, asin(clamp(d.y, -1.0, 1.0)) * 110.0); float h = hash(q); vec2 f = fract(q) - 0.5; c += vec3(0.9, 0.95, 1.0) * step(0.975, h) * smoothstep(0.32, 0.05, length(f)) * smoothstep(0.03, 0.25, d.y) * (0.35 + 0.65 * hash(q + 91.0));
-                float s = dot(d, normalize(vec3(-0.55, 0.42, -1.0))); c += vec3(0.30, 0.36, 0.52) * pow(max(s, 0.0), 60.0); c = mix(c, vec3(0.96, 0.95, 0.88) * (0.88 + 0.12 * noise(d.xy * 90.0)), smoothstep(0.99925, 0.9994, s));
+                float s = dot(d, uMoon); c += vec3(0.30, 0.36, 0.52) * pow(max(s, 0.0), 60.0); c = mix(c, vec3(0.96, 0.95, 0.88) * (0.88 + 0.12 * noise(d.xy * 90.0)), smoothstep(0.99925, 0.9994, s)); c = mix(c0, c, uNight * uNight);
             }
             if (d.y > 0.0 && uClouds > 0.0) { // Wolkendecke in fester Höhe, zum Horizont hin dichter und blasser
                 vec2 p = d.xz / (d.y + 0.10) * 0.85 + vec2(3.1, 1.7); float w = fbm(p + 0.35 * fbm(p * 2.1)), t = mix(0.72, 0.42, uClouds), m = smoothstep(t, t + 0.20, w), under = smoothstep(t + 0.05, t + 0.42, fbm(p + vec2(0.10, 0.16)));
-                vec3 top = uTime == 2 ? vec3(0.16, 0.20, 0.32) : uTime == 1 ? vec3(1.0, 0.76, 0.60) : vec3(1.0), sh = uTime == 2 ? vec3(0.07, 0.09, 0.18) : uTime == 1 ? vec3(0.60, 0.44, 0.56) : vec3(0.76, 0.82, 0.90);
+                vec3 top = tm(vec3(1.0), vec3(1.0, 0.76, 0.60), vec3(0.16, 0.20, 0.32)), sh = tm(vec3(0.76, 0.82, 0.90), vec3(0.60, 0.44, 0.56), vec3(0.07, 0.09, 0.18));
                 c = mix(c, mix(top, sh, under * 0.75), m * smoothstep(0.0, 0.10, d.y) * 0.92);
             }
             if (uRidge > 0) { // Silhouetten am Horizont, hinten blasser
@@ -478,7 +489,7 @@ internal static class Shaders
                     else if (uRidge == 4) h = 0.10 + k * 0.05 + 0.07 * fbm(q * 5.0) + 0.05 * noise(a * (60.0 + k * 20.0) + 200.0);
                     else { if (i > 0) continue; h = max(0.0, fbm(q * 1.1) - 0.56) * 0.32; }
                     vec3 rc = mix(uRidgeCol, uHorizon, 0.25 + k * 0.24); float fw = 0.0012; 
-                    if (uRidge == 2) { float az = atan(a.x, a.y), snow = smoothstep(0.42, 0.58, (el - k * 0.030) / 0.085 + 0.75 * (fbm(vec2(az * 45.0, el * 160.0)) - 0.5)); vec3 sn = uTime == 2 ? vec3(0.30, 0.36, 0.52) : uTime == 1 ? vec3(0.98, 0.80, 0.74) : vec3(0.97); rc = mix(rc, mix(sn, uHorizon, k * 0.22), snow * (0.72 + 0.28 * noise(vec2(atan(a.x, a.y) * 60.0, el * 40.0)))); }
+                    if (uRidge == 2) { float az = atan(a.x, a.y), snow = smoothstep(0.42, 0.58, (el - k * 0.030) / 0.085 + 0.75 * (fbm(vec2(az * 45.0, el * 160.0)) - 0.5)); vec3 sn = tm(vec3(0.97), vec3(0.98, 0.80, 0.74), vec3(0.30, 0.36, 0.52)); rc = mix(rc, mix(sn, uHorizon, k * 0.22), snow * (0.72 + 0.28 * noise(vec2(atan(a.x, a.y) * 60.0, el * 40.0)))); }
                     else if (uRidge == 3) rc *= 0.90 + 0.10 * noise(vec2(3.0, el * 420.0)) + 0.10 * fbm(vec2(atan(a.x, a.y) * 60.0, el * 90.0));
                     else rc *= 0.94 + 0.12 * fbm(vec2(atan(a.x, a.y) * 40.0, el * 120.0));
                     c = mix(c, rc, (1.0 - smoothstep(h - fw, h + fw, el)) * step(0.0005, h)); c = mix(c, uHorizon, (1.0 - smoothstep(0.0, h + 0.004, el)) * (uRidge == 4 ? 0.97 : 0.45) * step(0.0005, h));

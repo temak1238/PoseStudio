@@ -7,6 +7,7 @@ namespace PoseStudio.Rendering;
 public sealed class LightSettings
 {
     public double Azimuth { get; set; } = 35;
+    /// <summary>Höhe über dem Horizont in Grad. In Kulissen auch negativ (Sonne untergegangen = Nacht, siehe DayLight).</summary>
     public double Elevation { get; set; } = 50;
     public double Intensity { get; set; } = 100;    // %
     public double Ambient { get; set; } = 35;       // %
@@ -26,7 +27,7 @@ public sealed class LightSettings
 
     public void Clamp()
     {
-        Elevation = Math.Clamp(Elevation, 5, 90);
+        Elevation = Math.Clamp(Elevation, DayLight.MinElevation, 90);
         Intensity = Math.Clamp(Intensity, 0, 200);
         Ambient = Math.Clamp(Ambient, 0, 100);
         ShadowStrength = Math.Clamp(ShadowStrength, 0, 100);

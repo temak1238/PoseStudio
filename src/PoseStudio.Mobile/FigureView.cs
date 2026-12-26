@@ -391,12 +391,9 @@ public sealed class FigureView : GLSurfaceView, GLSurfaceView.IRenderer
 
     private (G.MeshGeometry3D, G.Color)[] LightMarker(Mannequin m)
     {
-        var from = Options.Light.FromDirection(Camera);
         var pel = m.PelvisWorld;
         var center = new G.Point3D(pel.X, Math.Max(0.5, pel.Y), pel.Z);
-        var sun = center + from * 1.05;
-        var glow = G.Color.FromRgb(0xFF, 0xD2, 0x30);
-        return new[] { (MeshFactory.Sphere(sun, 0.06), glow), (MeshFactory.Tube(sun - from * 0.08, center + from * 0.45, 0.009, 0.004), glow) };
+        return DayLight.For(Options.Light, Options.Set.Type, Camera).Marker(center).ToArray();
     }
 
     // ================================================================= Gesten

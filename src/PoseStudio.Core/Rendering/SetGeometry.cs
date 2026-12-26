@@ -51,10 +51,6 @@ public sealed class SetScene3D
     public SetSky? Sky { get; set; }
     /// <summary>Einfarbiger Hintergrund hinter der Kulisse (z. B. Studio).</summary>
     public Color? Backdrop { get; set; }
-    /// <summary>Färbung der ganzen Kulisse je Tageszeit (Faktor je Kanal).</summary>
-    public Vector3D Tint { get; set; } = new(1, 1, 1);
-    /// <summary>0 Tag, 1 Abend, 2 Nacht.</summary>
-    public int Time { get; set; }
     /// <summary>Fenster (x0, x1, y0, y1) und Rückwand z für den Lichtfleck auf dem Boden.</summary>
     public (double X0, double X1, double Y0, double Y1, double Z)? Window { get; set; }
 }
@@ -91,11 +87,11 @@ public static partial class SetGeometry
 
     public static SetScene3D Build(SetSettings s)
     {
-        var scene = new SetScene3D { Time = s.Time == "Evening" ? 1 : s.Time == "Night" ? 2 : 0 };
+        var scene = new SetScene3D();
         var main = C(s.Color);
         switch (s.Type)
         {
-            case SetType.Studio: Studio(scene, main, s.WallDistance); scene.Time = 0; return scene;
+            case SetType.Studio: Studio(scene, main, s.WallDistance); break;
             case SetType.Meadow: Meadow(scene); break;
             case SetType.Beach: Beach(scene); break;
             case SetType.Desert: Desert(scene); break;
@@ -104,22 +100,7 @@ public static partial class SetGeometry
             case SetType.Room: Room(scene, main, s.Floor, s.RoomWidth, s.WallDistance, s.Furnished); break;
             case SetType.Street: Street(scene); break;
         }
-        // Tageszeit: Himmel und Färbung (innen nur schwächer – dort brennt Licht)
-        bool inside = s.Type == SetType.Room;
-        if (scene.Time == 1)
-        {
-            scene.Tint = inside ? new Vector3D(1.02, 0.92, 0.82) : new Vector3D(1.04, 0.84, 0.72);
-            if (scene.Sky is { } k) scene.Sky = Sky(C("#4A5C93"), C("#F6B27A"), k, C("#7A5E78"));
-        }
-        else if (scene.Time == 2)
-        {
-            scene.Tint = inside ? new Vector3D(0.92, 0.82, 0.70) : s.Type == SetType.Snow ? new Vector3D(0.30, 0.36, 0.50) : new Vector3D(0.29, 0.37, 0.62);
-            if (scene.Sky is { } k) scene.Sky = Sky(C("#070B1E"), C("#26345A"), k, C("#121A33"));
-        }
-        return scene;
-
-        static SetSky Sky(Color top, Color hor, SetSky k, Color ridge) =>
-            new() { Top = top, Horizon = hor, Clouds = k.Clouds, Ridge = k.Ridge, RidgeColor = ridge, FogDistance = k.FogDistance };
+        return scene;   // Tageszeit rechnet der Renderer (DayLight)
     }
 
     // ================================================================= Netze

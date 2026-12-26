@@ -324,6 +324,22 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     }
 
     /// <summary>Testmodus --view-shot: OpenGL-Ansicht im echten Fenster in mehreren Zuständen als Bild (nichts wird gespeichert).</summary>
+    /// <summary>Testmodus --scene-shot: ganzes Fenster mit dem Bereich „Szene“ je Lichthöhe (nur im Speicher).</summary>
+    internal async Task SceneShotAsync(string dir, string type, double[] elevations, double azimuth, bool cel)
+    {
+        _noSaveOnClose = true; Directory.CreateDirectory(dir);
+        WindowStartupLocation = WindowStartupLocation.Manual; ShowActivated = false; ShowInTaskbar = false;
+        Width = 1520; Height = 920; Left = -20000; Top = 0;
+        Show(); Left = -20000; await Task.Delay(2500);
+        foreach (var ex in new[] { AreaPose, AreaFigur, AreaSzene }) ex.Visibility = ex == AreaSzene ? Visibility.Visible : Visibility.Collapsed;
+        _set.Type = Enum.Parse<SetType>(type); ShowSet(_set); _light.ShowSource = true; _light.FollowCamera = false; _light.Azimuth = azimuth; _light.Toon = cel; _cam.Yaw = 0; _cam.Pitch = 3; CameraChanged();
+        foreach (var el in elevations)
+        {
+            _light.Elevation = el; LightChanged(); await Task.Delay(700); View.RenderNow(); await Task.Delay(200);
+            SaveWindowShot(this, Path.Combine(dir, $"{type}{el:0}.png"));
+        }
+    }
+
     internal async Task ViewShotAsync(string dir)
     {
         _noSaveOnClose = true;
@@ -784,7 +800,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         SetCombo.ItemsSource = SetTypes.Select(s => s.Name).ToList();
         SetFloorCombo.ItemsSource = FloorTypes.Select(f => f.Name).ToList();
-        SetTimeCombo.ItemsSource = SetSettings.Times.Select(t => t.Name).ToList();
+        SetTimeCombo.ItemsSource = DayLight.Times.Select(t => t.Name).ToList();
         SetItems.ItemsSource = _setAxes;
         foreach (var hex in SetColorPresets)
             SetColorPresetPanel.Children.Add(MakeSwatchButton(hex, c => { _set.Color = ToHex(c); ApplySet(); }));
@@ -797,7 +813,6 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         _set.Clamp();
         SetCombo.SelectedIndex = Math.Max(0, Array.FindIndex(SetTypes, t => t.Type == _set.Type));
         SetFloorCombo.SelectedIndex = Math.Max(0, Array.FindIndex(FloorTypes, f => f.Key == _set.Floor));
-        SetTimeCombo.SelectedIndex = Math.Max(0, Array.FindIndex(SetSettings.Times, t => t.Id == _set.Time));
         SetFurnishedCheck.IsChecked = _set.Furnished;
         HorizonCheck.IsChecked = _set.HorizonLine;
         _suppressSet = false;
@@ -813,7 +828,11 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         SetColorLabel.Text = t == SetType.Room ? "Wandfarbe" : "Studiofarbe";
         SetSwatch.Background = new SolidColorBrush(ParseColor(_set.Color, Colors.LightGray));
         SetFloorRow.Visibility = SetFurnishedCheck.Visibility = t == SetType.Room ? Visibility.Visible : Visibility.Collapsed;
-        SetTimeRow.Visibility = t is SetType.None or SetType.Studio ? Visibility.Collapsed : Visibility.Visible;
+        SetTimeRow.Visibility = DayLight.Natural(t) ? Visibility.Visible : Visibility.Collapsed;
+        if (_lightAxesNatural != DayLight.Natural(t)) BuildLightAxes();
+        if (!DayLight.Natural(t) && _light.Elevation < DayLight.LampMin) _light.Elevation = 45;   // Lampe statt untergegangener Sonne
+        foreach (var a in _lightAxes) a.Refresh();
+        ShowTime(); UpdateLightMarker();
 
         _setAxes.Clear();
         if (t == SetType.Room)
@@ -838,9 +857,19 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     private void SetTime_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSet || SetTimeCombo.SelectedIndex < 0) return;
-        _set.Time = SetSettings.Times[SetTimeCombo.SelectedIndex].Id;
-        ApplySet();
+        DayLight.SetTime(_light, SetTimeCombo.SelectedIndex, _set.Type);
+        LightChanged();
     }
+
+    /// <summary>Tageszeit-Auswahl folgt der Lichthöhe.</summary>
+    private void ShowTime()
+    {
+        bool old = _suppressSet; _suppressSet = true;
+        SetTimeCombo.SelectedIndex = DayLight.TimeIndex(_light.Elevation);
+        _suppressSet = old;
+    }
+
+    private bool? _lightAxesNatural;
 
     private void SetFurnished_Changed(object sender, RoutedEventArgs e)
     {
@@ -872,11 +901,11 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
 
     private void BuildLightAxes()
     {
-        _lightAxes.Clear();
+        _lightAxes.Clear(); _lightAxesNatural = DayLight.Natural(_set.Type);
         void Add(string label, double min, double max, Func<double> get, Action<double> set) =>
             _lightAxes.Add(new AxisViewModel(label, min, max, get, v => { set(v); LightChanged(); }));
         Add("Richtung (°)", -180, 180, () => NormalizeAngle(_light.Azimuth), v => _light.Azimuth = v);
-        Add("Höhe (°)", 5, 90, () => _light.Elevation, v => _light.Elevation = v);
+        Add(_lightAxesNatural == true ? "Sonnenhöhe (°)" : "Höhe (°)", DayLight.MinFor(_set.Type), 90, () => _light.Elevation, v => _light.Elevation = v);
         Add("Helligkeit (%)", 0, 200, () => _light.Intensity, v => _light.Intensity = v);
         Add("Umgebungslicht (%)", 0, 100, () => _light.Ambient, v => _light.Ambient = v);
         Add("Schattenstärke (%)", 0, 100, () => _light.ShadowStrength, v => _light.ShadowStrength = v);
@@ -903,6 +932,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         foreach (var a in _lightAxes) a.Refresh();
         if (!_ready) return;
+        ShowTime();
         UpdateLightMarker();
         RebuildFloor();
     }
@@ -942,12 +972,9 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
     {
         _lightMarker = Array.Empty<(G.MeshGeometry3D, G.Color)>();
         if (!_ready || !_light.ShowSource) return;
-        var from = _light.FromDirection(_cam);
         var pel = _figure.PelvisWorld;
         var center = new G.Point3D(pel.X, Math.Max(0.5, pel.Y), pel.Z);
-        var sun = center + from * 1.05;
-        var glow = G.Color.FromRgb(0xFF, 0xD2, 0x30);
-        _lightMarker = new[] { (MeshFactory.Sphere(sun, 0.06), glow), (MeshFactory.Tube(sun - from * 0.08, center + from * 0.45, 0.009, 0.004), glow) };
+        _lightMarker = DayLight.For(_light, _set.Type, _cam).Marker(center).ToArray();
     }
 
     // =================================================================== Haare
@@ -1884,17 +1911,30 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
         }
         // Kulisse: alle Arten und Tageszeiten, Bedienelemente passend
         {
-            var before = _set.Clone(); bool ok = true;
+            var before = _set.Clone(); var lightBefore = _light.Clone(); bool ok = true;
             foreach (var (t, _) in SetTypes)
             {
-                SetCombo.SelectedIndex = Array.FindIndex(SetTypes, x => x.Type == t); SetTimeCombo.SelectedIndex = 2;
+                SetCombo.SelectedIndex = Array.FindIndex(SetTypes, x => x.Type == t); _light.Elevation = 45; LightChanged(); if (SetTimeRow.Visibility == Visibility.Visible) SetTimeCombo.SelectedIndex = 2;
                 bool outside = t is not (SetType.None or SetType.Studio);
-                ok &= _set.Type == t && _set.Time == "Night" && (SetTimeRow.Visibility == Visibility.Visible) == outside && (SetFurnishedCheck.Visibility == Visibility.Visible) == (t == SetType.Room);
+                ok &= _set.Type == t && _light.Elevation == (outside ? -28 : 45) && Math.Abs(_lightAxes[1].Min - (outside ? -60 : 5)) < 0.1 && DayLight.For(_light, t, _cam).Night == (outside ? 1 : 0) && (SetTimeRow.Visibility == Visibility.Visible) == outside && (SetFurnishedCheck.Visibility == Visibility.Visible) == (t == SetType.Room);
                 if (t != SetType.None) { var sc = SetGeometry.Get(_set); ok &= sc.Parts.Count > 0 && sc.Parts.All(p => p.Mesh.Positions.All(q => double.IsFinite(q.X + q.Y + q.Z)) && p.Mesh.Normals.All(q => double.IsFinite(q.X + q.Y + q.Z))); }
             }
             var old = System.Text.Json.JsonSerializer.Deserialize<SetSettings>("{\"Type\":5,\"Color\":\"#D9D5CE\"}")!; old.Clamp();
-            ShowSet(before);
-            sb.AppendLine($"Kulissen: {SetTypes.Length} Arten, Tageszeit, alte Datei {old.Time}/{old.Furnished}" + (ok && old.Time == "Day" && _set.Type == before.Type && _set.Time == before.Time ? "" : " FEHLER"));
+            SetCombo.SelectedIndex = Array.FindIndex(SetTypes, x => x.Type == SetType.Beach); _light.Elevation = -20; LightChanged(); ok &= SetTimeCombo.SelectedIndex == 2;
+            SetCombo.SelectedIndex = Array.FindIndex(SetTypes, x => x.Type == SetType.Studio); ok &= _light.Elevation == 45;   // Studio: Lampe wieder über dem Boden
+            var last = DayLight.For(new LightSettings { Elevation = 90 }, SetType.Beach, _cam);   // Übergänge ohne Sprung
+            for (double el = 89.5; el >= -60; el -= 0.5)
+            {
+                var n = DayLight.For(new LightSettings { Elevation = el }, SetType.Beach, _cam);
+                ok &= Math.Abs(n.Night - last.Night) < 0.08 && Math.Abs(n.Evening - last.Evening) < 0.08 && (n.Key * n.KeyStrength - last.Key * last.KeyStrength).Length < 0.12; last = n;
+            }
+            foreach (var t in new[] { SetType.Beach, SetType.Room })   // Schnellwahl: dieselbe Seite bleibt beleuchtet
+            {
+                var q = new LightSettings { Azimuth = 40, Elevation = 45 }; var k0 = DayLight.For(q, t, _cam).Key; DayLight.SetTime(q, 2, t); var k1 = DayLight.For(q, t, _cam).Key;
+                DayLight.SetTime(q, 0, t); ok &= k0.X * k1.X + k0.Z * k1.Z > 0.2 && Math.Abs(q.Azimuth - 40) < 1e-6;
+            }
+            ShowLight(lightBefore); ShowSet(before);
+            sb.AppendLine($"Kulissen: {SetTypes.Length} Arten, Tageszeit, alte Datei {old.Furnished}" + (ok && old.Furnished && _set.Type == before.Type && _light.Elevation == lightBefore.Elevation ? "" : " FEHLER"));
         }
         // Augenfarbe: setzen, speichern, laden, zurück auf Standard
         {
@@ -2958,7 +2998,7 @@ public partial class MainWindow : Window, PoseStudio.Swarm.ISwarmScene
                 if (_lightDrag)
                 {
                     _light.Azimuth = NormalizeAngle(_light.Azimuth + d.X * 0.5);
-                    _light.Elevation = Math.Clamp(_light.Elevation - d.Y * 0.4, 5, 90);
+                    _light.Elevation = Math.Clamp(_light.Elevation - d.Y * 0.4, DayLight.MinFor(_set.Type), 90);
                     LightChanged();
                 }
                 else if (_figureDrag) DragFigure(p);

@@ -469,6 +469,19 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 4 && e.Args[0] == "--scene-shot")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var sw = new MainWindow();
+            Dispatcher.InvokeAsync(async () =>
+            {
+                try { await sw.SceneShotAsync(e.Args[1], e.Args[2], e.Args[3].Split(',').Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray(), e.Args.Length > 4 ? double.Parse(e.Args[4], System.Globalization.CultureInfo.InvariantCulture) : 150, e.Args.Contains("cel")); }
+                catch (Exception ex) { Directory.CreateDirectory(e.Args[1]); File.WriteAllText(Path.Combine(e.Args[1], "FEHLER.txt"), ex.ToString()); }
+                Environment.Exit(0);
+            });
+            return;
+        }
+
         if (e.Args.Length >= 2 && e.Args[0] == "--view-shot")
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

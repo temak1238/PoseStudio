@@ -25,8 +25,6 @@ public sealed class SetSettings
     public double RoomWidth { get; set; } = 6;
     /// <summary>Abstand der Rückwand hinter der Figur (Meter).</summary>
     public double WallDistance { get; set; } = 3;
-    /// <summary>Tageszeit: Day, Evening, Night (nicht im Studio).</summary>
-    public string Time { get; set; } = "Day";
     /// <summary>Innenraum eingerichtet (Vorhänge, Sideboard, Bild, Pflanze, Teppich).</summary>
     public bool Furnished { get; set; } = true;
     public bool HorizonLine { get; set; } = false;
@@ -37,7 +35,6 @@ public sealed class SetSettings
     {
         RoomWidth = Math.Clamp(RoomWidth, 3, 14);
         WallDistance = Math.Clamp(WallDistance, 1.2, 12);
-        if (Time is not ("Day" or "Evening" or "Night")) Time = "Day";
     }
 
     /// <summary>Auswahl für beide Oberflächen.</summary>
@@ -46,7 +43,6 @@ public sealed class SetSettings
         (SetType.None, "Keine (einfarbig / Bild)"), (SetType.Studio, "Fotostudio (Hohlkehle)"), (SetType.Meadow, "Draußen – Wiese"), (SetType.Forest, "Draußen – Wald"),
         (SetType.Beach, "Draußen – Strand"), (SetType.Desert, "Draußen – Wüste"), (SetType.Snow, "Draußen – Schnee"), (SetType.Room, "Innenraum"), (SetType.Street, "Straße"),
     };
-    public static readonly (string Id, string Name)[] Times = { ("Day", "Tag"), ("Evening", "Abend"), ("Night", "Nacht") };
 
-    public string CacheKey => $"{Type}|{Color}|{Floor}|{RoomWidth:F2}|{WallDistance:F2}|{Time}|{Furnished}";
+    public string CacheKey => $"{Type}|{Color}|{Floor}|{RoomWidth:F2}|{WallDistance:F2}|{Furnished}";
 }

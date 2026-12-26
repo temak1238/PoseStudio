@@ -430,11 +430,6 @@
                                             </DockPanel>
                                             <CheckBox x:Name="SetFurnishedCheck" Content="Eingerichtet (Möbel, Vorhänge, Teppich)" Margin="0,4,0,0"
                                                       Checked="SetFurnished_Changed" Unchecked="SetFurnished_Changed" />
-                                            <DockPanel x:Name="SetTimeRow" Margin="0,4,0,0">
-                                                <TextBlock Text="Tageszeit" Width="90" VerticalAlignment="Center" />
-                                                <ComboBox x:Name="SetTimeCombo" SelectionChanged="SetTime_Changed"
-                                                          ToolTip="Ändert Himmel und Farbstimmung der Kulisse. Das Licht auf der Figur stellst du unter „Licht &amp; Schatten“ ein." />
-                                            </DockPanel>
                                             <ItemsControl x:Name="SetItems" ItemTemplate="{StaticResource AxisTemplate}" Margin="0,4,0,0" />
                                             <CheckBox x:Name="HorizonCheck" Content="Horizontlinie (Augenhöhe der Kamera) zeigen" Margin="0,4,0,0"
                                                       Checked="Horizon_Changed" Unchecked="Horizon_Changed" />
@@ -442,6 +437,11 @@
                                     </GroupBox>
                                     <GroupBox Header="Licht &amp; Schatten">
                                         <StackPanel>
+                                            <DockPanel x:Name="SetTimeRow" Margin="0,0,0,4">
+                                                <TextBlock Text="Tageszeit" Width="90" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="SetTimeCombo" SelectionChanged="SetTime_Changed"
+                                                          ToolTip="Setzt die Sonnenhöhe. Du kannst die Sonne auch stufenlos bewegen: Regler „Sonnenhöhe“ oder Alt + ziehen. Unter dem Horizont wird es Nacht, dann leuchtet der Mond von der Gegenseite (im Innenraum die Lampe)." />
+                                            </DockPanel>
                                             <ItemsControl x:Name="LightItems" ItemTemplate="{StaticResource AxisTemplate}" />
                                             <UniformGrid Columns="4" Margin="0,4,0,2">
                                                 <Button Content="Vorne" Click="LightPreset_Click" Tag="20,45" ToolTip="Licht von vorne-seitlich" />
