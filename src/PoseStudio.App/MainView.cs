@@ -88,7 +88,8 @@ public sealed class MainView : UserControl, IHost
         var test = Kit.Button("Messlauf der 3D-Ansicht (10 Sekunden)", async () => await MeasureAsync(), "menu");
         _menuScale.Child = new ScrollViewer
         {
-            Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4), Children = {
+            // Rechts Platz für die Bildlaufleiste, sonst liegt sie auf den Knöpfen
+            Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4, 4, 18, 4), Children = {
                 Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
                 Kit.Tiles(1, Here("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Here("SwarmUI-Server …", _generate.ShowServerAsync), Here("Standardwerte …", _generate.ShowDefaultsAsync), Here("Sprachmodell …", _generate.ShowModelSetupAsync)),
                 Kit.Labeled("Design", design), _scale, test,
@@ -186,6 +187,8 @@ public sealed class MainView : UserControl, IHost
 
     private readonly PaneGrip _grip = new();
     internal PaneGrip Grip => _grip;
+    internal void OpenMenu() => _menu.Flyout!.ShowAt(_menu);
+    internal Control MenuContent => _menuScale;
     private double Share => _settings.PanelShare > 0 ? Math.Clamp(_settings.PanelShare, 0.2, 0.85) : 0.46;
 
     private void Arrange()

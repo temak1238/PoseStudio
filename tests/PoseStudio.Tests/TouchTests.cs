@@ -69,4 +69,11 @@ public class TouchTests
         await Pull(-150); double kept = Now(); view.SaveState(); win.Close(); (win, view) = await ViewTests.Open(w, h, Settings.Load(dir)); Assert.InRange(Now(), kept - 2, kept + 2);
         var mid = view.Grip.TranslatePoint(new Point(view.Grip.Bounds.Width / 2, view.Grip.Bounds.Height / 2), win)!.Value; for (int i = 0; i < 2; i++) { win.MouseDown(mid, Avalonia.Input.MouseButton.Left); win.MouseUp(mid, Avalonia.Input.MouseButton.Left); } await ViewTests.Settle(win); Assert.InRange(Now(), start - 2, start + 2); win.Close(); Directory.Delete(dir, true);
     });
+
+    [Fact]
+    public Task Menü_lässt_Platz_für_die_Bildlaufleiste() => ViewTests.Run(async () =>
+    {
+        var (win, view) = await ViewTests.Open(1280, 800); view.OpenMenu(); await ViewTests.Settle(win); var menu = view.MenuContent; var bar = menu.GetVisualDescendants().OfType<ScrollBar>().First(b => b.Orientation == Avalonia.Layout.Orientation.Vertical && b.IsVisible); double left = bar.TranslatePoint(default, menu)!.Value.X;
+        foreach (var b in menu.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.FindAncestorOfType<ScrollBar>() == null)) Assert.True(b.TranslatePoint(new Point(b.Bounds.Width, 0), menu)!.Value.X <= left + 1, $"„{b.Content}“ liegt unter der Leiste"); ViewTests.Shot(win, "menue"); win.Close();
+    });
 }
