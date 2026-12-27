@@ -15,6 +15,8 @@ public sealed class ResultItem
     /// <summary>Vorschau, während das Bild entsteht.</summary>
     public byte[]? Preview { get; set; }
     public double Progress { get; set; }
+    /// <summary>Breite durch Höhe; null = noch nicht bekannt.</summary>
+    public double? Aspect { get; set; }
     private JsonObject? _sent;
 
     public bool IsVideo => ResultStore.IsVideo(File);
@@ -61,11 +63,25 @@ public sealed class ResultList
         SaveOrder(); Changed?.Invoke();
     }
 
-    public List<ResultItem> AddPlaceholders(int count, string caption, int at = 0)
+    /// <param name="p">Auftrag; daraus kommt das Bildformat der Platzhalter.</param>
+    public List<ResultItem> AddPlaceholders(int count, string caption, int at = 0, JsonObject? p = null)
     {
-        var list = Enumerable.Range(0, count).Select(_ => new ResultItem { Caption = caption }).ToList();
+        double? aspect = double.TryParse(p?["width"]?.ToString(), out double w) && double.TryParse(p?["height"]?.ToString(), out double h) && w > 0 && h > 0 ? w / h : null;
+        var list = Enumerable.Range(0, count).Select(_ => new ResultItem { Caption = caption, Aspect = aspect }).ToList();
         _items.InsertRange(Math.Min(at, _items.Count), list); Changed?.Invoke(); return list;
     }
+
+    /// <summary>Seitenverhältnisse fertiger Bilder nachlesen, die noch keins haben. Falsch = es gab nichts zu tun.</summary>
+    public static async Task<bool> MeasureAsync(IEnumerable<ResultItem> items)
+    {
+        var open = items.Where(i => i is { Done: true, Aspect: null, File: not null }).ToList(); if (open.Count == 0) return false;
+        var found = await Task.Run(() => open.Select(i => AspectOf(i.File!)).ToList());
+        for (int n = 0; n < open.Count; n++) open[n].Aspect = found[n];
+        return true;
+    }
+
+    /// <summary>Unlesbare Bilder gelten als 3:4.</summary>
+    private static double AspectOf(string file) { try { return Images.AspectOf(ResultStore.IsVideo(file) ? ResultStore.PosterOf(file) : file) ?? 0.75; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0.75; } }
 
     public ResultItem AddAfter(ResultItem? last) { var i = new ResultItem(); _items.Insert(last == null ? 0 : _items.IndexOf(last) + 1, i); Changed?.Invoke(); return i; }
 
@@ -78,8 +94,8 @@ public sealed class ResultList
     {
         string file = Path.Combine(Folder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{index}{ResultStore.ExtensionOf(serverPath)}");
         for (int n = 1; System.IO.File.Exists(file); n++) file = Path.Combine(Folder, $"swarm_{DateTime.Now:yyyyMMdd_HHmmss}_{index}-{n}{ResultStore.ExtensionOf(serverPath)}");
-        await Task.Run(() => { System.IO.File.WriteAllBytes(file, data); ResultStore.Save(file, caption, seed, sent, serverPath); if (ResultStore.IsVideo(file) && Poster(sent) is { } still) System.IO.File.WriteAllBytes(ResultStore.PosterOf(file), still); });
-        item.File = file; item.ServerPath = serverPath; item.Seed = seed; item.Caption = caption; item.Done = true;
+        double aspect = await Task.Run(() => { System.IO.File.WriteAllBytes(file, data); ResultStore.Save(file, caption, seed, sent, serverPath); if (ResultStore.IsVideo(file) && Poster(sent) is { } still) System.IO.File.WriteAllBytes(ResultStore.PosterOf(file), still); return AspectOf(file); });
+        item.File = file; item.ServerPath = serverPath; item.Seed = seed; item.Caption = caption; item.Aspect = aspect; item.Done = true;
         item.Release(); SaveOrder(); item.Raise(); Finished?.Invoke(item);
     }
 

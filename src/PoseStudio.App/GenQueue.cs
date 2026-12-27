@@ -55,7 +55,7 @@ public sealed class GenQueue
     {
         // Zufallsseed selbst würfeln: Nachbessern und Nachholen brauchen den Seed jedes Bildes
         if (!long.TryParse(p["seed"]?.ToString(), out long seed) || seed < 0) p["seed"] = seed = Random.Shared.Next(1, int.MaxValue);
-        _waiting.Add(new Job(p, count, what, seed, _results.AddPlaceholders(count, "Wartet: " + what), done));
+        _waiting.Add(new Job(p, count, what, seed, _results.AddPlaceholders(count, "Wartet: " + what, 0, p), done));
         if (Running) Say($"Eingereiht: {what}");
         Resume();
     }
@@ -289,11 +289,11 @@ public sealed class GenQueue
         {
             if (l["p"] is not JsonObject p || (int?)l["open"] is not > 0 and var _) continue;
             int open = (int)l["open"]!, count = (int?)l["count"] ?? open; long seed = (long?)l["seed"] ?? 0;
-            _lost.Add(new Lost(p.DeepClone().AsObject(), count, l["what"]?.ToString() ?? "", seed, (DateTime?)l["since"] ?? DateTime.UtcNow, _results.AddPlaceholders(open, "Unterbrochen, Bild wird nachgeholt …"), Enumerable.Range(0, Math.Max(0, count - open)).Select(i => seed + i).ToHashSet(), resume, l["session"]?.ToString()));
+            _lost.Add(new Lost(p.DeepClone().AsObject(), count, l["what"]?.ToString() ?? "", seed, (DateTime?)l["since"] ?? DateTime.UtcNow, _results.AddPlaceholders(open, "Unterbrochen, Bild wird nachgeholt …", 0, p), Enumerable.Range(0, Math.Max(0, count - open)).Select(i => seed + i).ToHashSet(), resume, l["session"]?.ToString()));
         }
         if (resume)
             foreach (var w in (pending["waiting"] as JsonArray ?? []).OfType<JsonObject>())
-                if (w["p"] is JsonObject p) { int count = (int?)w["count"] ?? 1; string what = w["what"]?.ToString() ?? ""; _waiting.Add(new Job(p.DeepClone().AsObject(), count, what, (long?)w["seed"] ?? 0, _results.AddPlaceholders(count, "Wartet: " + what, _results.Items.Count(i => !i.Done)))); }
+                if (w["p"] is JsonObject p) { int count = (int?)w["count"] ?? 1; string what = w["what"]?.ToString() ?? ""; _waiting.Add(new Job(p.DeepClone().AsObject(), count, what, (long?)w["seed"] ?? 0, _results.AddPlaceholders(count, "Wartet: " + what, _results.Items.Count(i => !i.Done), p))); }
         Resume();
     }
 }

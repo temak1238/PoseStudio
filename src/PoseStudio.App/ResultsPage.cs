@@ -19,7 +19,7 @@ internal sealed class ResultsPage : AreaPage
     private const int Step = 60;
     private readonly SwarmHub _hub;
     private readonly IHost _host;
-    private readonly WrapPanel _tiles = new();
+    private readonly GalleryPanel _tiles = new();
     private readonly TextBlock _empty = Kit.Text("", "dim"), _count = Kit.Text("", "dim");
     private readonly Button _more;
     private readonly StackPanel _info = new() { Spacing = 14, Margin = new Thickness(18) };
@@ -27,17 +27,21 @@ internal sealed class ResultsPage : AreaPage
     private readonly LayoutTransformControl _bar;
     private int _filter, _limit = Step;
     private bool _pending;
+    private readonly StackPanel _tools = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+
+    /// <summary>Schmale Fenster: die Knöpfe rechts bekommen eine eigene Zeile.</summary>
+    public void SetNarrow(bool on) { Grid.SetRow(_tools, on ? 1 : 0); Grid.SetColumn(_tools, on ? 0 : 2); Grid.SetColumnSpan(_tools, on ? 3 : 1); _tools.Margin = new Thickness(0, on ? 8 : 0, 0, 0); }
 
     public ResultsPage(SwarmHub hub)
     {
         _hub = hub; _host = hub.Host;
         var filter = new Chips("Zeigen", ["Alle", "Mit Stern", "Videos"], 3); filter.Picked += i => { _filter = i; _limit = Step; Fill(); };
-        var edit = Kit.Button("Bild bearbeiten …", () => _host.Run(async () => { if (await _host.PickFileAsync("Bild bearbeiten", FilePickerFileTypes.ImageAll) is { } f) await _hub.EditFileAsync(f.Data); })); Grid.SetColumn(edit, 2); var clean = Kit.Button("Aufräumen …", () => _host.Run(CleanAsync)); Grid.SetColumn(clean, 3); _count.VerticalAlignment = VerticalAlignment.Center; _count.Margin = new Thickness(12, 0); Grid.SetColumn(_count, 1);
-        _bar = new LayoutTransformControl { Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 6, Margin = new Thickness(14, 12, 14, 10), Children = { filter, _count, edit, clean } } };
-        _more = Kit.Button("Ältere zeigen", () => { _limit += Step; Fill(); }); _more.HorizontalAlignment = HorizontalAlignment.Center; _more.Margin = new Thickness(0, 6, 0, 16);
+        var edit = Kit.Button("Bild bearbeiten …", () => _host.Run(async () => { if (await _host.PickFileAsync("Bild bearbeiten", FilePickerFileTypes.ImageAll) is { } f) await _hub.EditFileAsync(f.Data); })); var clean = Kit.Button("Aufräumen …", () => _host.Run(CleanAsync)); _tools.Children.AddRange([edit, clean]); Grid.SetColumn(_tools, 2); _count.VerticalAlignment = VerticalAlignment.Center; _count.Margin = new Thickness(12, 0); Grid.SetColumn(_count, 1);
+        _bar = new LayoutTransformControl { Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 6, Margin = new Thickness(14, 12, 14, 10), Children = { filter, _count, _tools } } };
+        _more = Kit.Button("Ältere zeigen", () => { _limit += Step; Fill(); }); _more.HorizontalAlignment = HorizontalAlignment.Center; _more.Margin = new Thickness(0, 14, 0, 16);
         _empty.HorizontalAlignment = HorizontalAlignment.Center; _empty.Margin = new Thickness(20, 60);
         DockPanel.SetDock(_bar, Dock.Top);
-        var main = new DockPanel { Children = { _bar, new ScrollViewer { Content = new StackPanel { Children = { _empty, new Border { Padding = new Thickness(14, 0, 4, 0), Child = _tiles }, _more } } } } };
+        var main = new DockPanel { Children = { _bar, new ScrollViewer { Content = new StackPanel { Children = { _empty, new Border { Padding = new Thickness(14, 0), Child = _tiles }, _more } } } } };
         main[!Panel.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Ground");
         Main = main; var copy = new Section(hub.All, "Ergebnis", "Ablage", Kit.Switch("Neue Bilder auch in den Speicherordner kopieren", hub.All.CopyResults, v => { hub.All.CopyResults = v; hub.Touch(); if (v && hub.NeedsFolder) _host.Run(hub.ChooseFolderAsync); }), Kit.Text($"Sie landen im Unterordner „{hub.All.CopyName ?? "Ergebnisse"}“" + (hub.All.CopyFolder != null ? " deines bisherigen Ergebnis-Ordners." : " des Ordners, in den auch „Speichern“ schreibt."), "dim"), Kit.Button("Bilder von dort einlesen", () => _host.Run(async () => { _host.Say("Ordner wird gelesen …", 60); int n = await hub.ReadCopiesAsync(); _host.Say(n == 0 ? "Keine neuen Bilder gefunden." : n == 1 ? "1 Bild eingelesen." : $"{n} Bilder eingelesen."); })));
         copy.Margin = new Thickness(18, 0, 18, 18); Side = new ScrollViewer { Content = new StackPanel { Children = { _info, copy } } };
@@ -70,20 +74,25 @@ internal sealed class ResultsPage : AreaPage
             if (!_buttons.TryGetValue(show[i], out var b)) { b = _buttons[show[i]] = TileFor(show[i]); _tiles.Children.Insert(Math.Min(i, _tiles.Children.Count), b); }
             else if (_tiles.Children.IndexOf(b) is var at && at != i) _tiles.Children.Move(at, i);
         }
+        _ = ShapeAsync(show);
         int done = _hub.Results.Done.Count(); _count.Text = done == 0 ? "" : done == 1 ? "1 Bild" : $"{done} Bilder";
         _more.IsVisible = all.Count > show.Count; _empty.IsVisible = all.Count == 0; _empty.Text = _filter switch { 1 => "Noch kein Bild mit Stern.", 2 => "Noch keine Videos.", _ => "Noch keine Bilder. Unter „Generieren“ entsteht dein erstes." };
         if (Selected == null || !_hub.Results.Items.Contains(Selected)) Select(_hub.Results.Done.FirstOrDefault()); Mark();
     }
 
+    /// <summary>Kacheln bekommen das Format ihres Bildes, sobald es gelesen ist.</summary>
+    private async Task ShapeAsync(List<ResultItem> items) { if (await ResultList.MeasureAsync(items)) foreach (var i in items) if (_buttons.TryGetValue(i, out var b)) GalleryPanel.SetAspect(b, i.Aspect ?? 0.75); }
+
     private Button TileFor(ResultItem r)
     {
-        var img = new Image { Width = 170, Height = 220, Stretch = Stretch.UniformToFill }; var star = new TextBlock { Text = "★", FontSize = 22, Foreground = Brush.Parse("#FFD24A"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 8, 0) };
+        var img = new Image { Stretch = Stretch.UniformToFill }; var star = new TextBlock { Text = "★", FontSize = 22, Foreground = Brush.Parse("#FFD24A"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 8, 0) };
         var text = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Brushes.White, Margin = new Thickness(8), TextAlignment = TextAlignment.Center }; var note = new Border { Background = new SolidColorBrush(0xB0000000), VerticalAlignment = VerticalAlignment.Bottom, Child = text };
         var play = new TextBlock { Text = "▶", FontSize = 40, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var b = new Button { Content = new Panel { Width = 170, Height = 220, Children = { img, play, star, note } }, Padding = new Thickness(0), Margin = new Thickness(0, 0, 10, 10), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Left };
+        var b = new Button { Content = new Panel { Children = { img, play, star, note } }, Padding = new Thickness(0), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         object? shown = null;
         void Show()
         {
+            if (r.Aspect is { } a) GalleryPanel.SetAspect(b, a);
             star.IsVisible = r.Starred; note.IsVisible = !r.Done; text.Text = r.Caption; play.IsVisible = r.IsVideo; AutomationProperties.SetName(b, r.Caption); ToolTip.SetTip(b, r.Caption);
             object? now = r.Done ? r.File : r.Preview; if (now == null || ReferenceEquals(now, shown)) return; shown = now; _ = GeneratePage.LoadAsync(img, _hub.ThumbAsync(r));
         }
@@ -122,7 +131,7 @@ internal sealed class ResultsPage : AreaPage
         _info.Children.AddRange([look, new TextBlock { Text = r.Caption, TextWrapping = TextWrapping.Wrap }, r.IsVideo ? Kit.Button("Video abspielen", () => _host.Run(() => OpenAsync(r))) : Kit.Tiles(2, Kit.Button("Groß ansehen", () => _host.Run(() => OpenAsync(r))), Kit.Button("Bearbeiten …", () => _host.Run(() => _hub.EditAsync(r))))]);
         if (!r.IsVideo) _info.Children.Add(both);
         var acts = Kit.Tiles(2, Kit.Button(r.Starred ? "★ Stern entfernen" : "☆ Stern setzen", () => _host.Run(() => _hub.ToggleStarAsync(r))), Kit.Button("Seed übernehmen", () => { _hub.Replace(() => _hub.S.Seed = r.Seed); _host.Say($"Seed {r.Seed} übernommen."); }));
-        if (sent != null && !r.IsVideo) acts.Children.AddRange([Kit.Button("Einstellungen nehmen", () => ToGenerate?.Invoke(p => p.Use(sent, null, false))), Kit.Button("Nur Prompts nehmen", () => ToGenerate?.Invoke(p => p.Use(sent, null, true)))]);
+        if (sent != null && !r.IsVideo) acts.Children.AddRange([Kit.Button("Alles nehmen", () => ToGenerate?.Invoke(p => p.Use(sent, null, false))), Kit.Button("Nur Prompts", () => ToGenerate?.Invoke(p => p.Use(sent, null, true)))]);
         if (!r.IsVideo) acts.Children.AddRange([Kit.Button("Video daraus …", () => _host.Run(() => _hub.VideoAsync(r))), Kit.Button("Prompt aus Bild …", () => ToGenerate?.Invoke(p => _host.Run(async () => { var d = await File.ReadAllBytesAsync(r.File!); await p.AssistAsync(await Task.Run(() => AssistPanel.ToJpeg(d))); }))), Kit.Button("Als eigenes Bild", () => ToGenerate?.Invoke(p => p.UseImage(r.File!)))]);
         acts.Children.Add(Kit.Button(Device.SaveToGallery != null ? "In die Galerie" : "Speichern unter …", () => _host.Run(() => SaveAsync(r))));
         if (Device.Share is { } share) acts.Children.Add(Kit.Button("Teilen …", () => _host.Run(() => share(r.File!))));
@@ -141,6 +150,8 @@ internal sealed class ResultsPage : AreaPage
         details.Children.Add(Kit.Button("Alles kopieren", () => Copy(ResultDetails.AsText(rows))));
         _info.Children.Add(new Section(_hub.All, "Ergebnis", "Angaben zum Bild", details));
     }
+
+    internal IReadOnlyList<Control> Tiles => _tiles.Children;
 
     private void Copy(string text) => _host.Run(async () => { if (TopLevel.GetTopLevel(Main)?.Clipboard is { } c) { await c.SetTextAsync(text); _host.Say("Kopiert."); } });
 

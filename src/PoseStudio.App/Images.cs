@@ -19,6 +19,15 @@ public static class Images
         return d.ToArray();
     }
 
+    /// <summary>Breite durch Höhe einer Bilddatei; liest nur den Dateikopf. null = kein lesbares Bild.</summary>
+    public static double? AspectOf(string file)
+    {
+        if (!File.Exists(file)) return null;
+        using var from = File.OpenRead(file); using var codec = SKCodec.Create(from); if (codec == null || codec.Info.Height < 1) return null;
+        double a = (double)codec.Info.Width / codec.Info.Height;
+        return codec.EncodedOrigin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom ? 1 / a : a;
+    }
+
     /// <summary>Graustufen (1 Byte je Punkt) als PNG.</summary>
     public static byte[] EncodeGray(byte[] gray, int w, int h)
     {

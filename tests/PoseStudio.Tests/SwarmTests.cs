@@ -201,6 +201,23 @@ public sealed class SwarmTests : IDisposable
         win.Close();
     });
 
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    [InlineData(500, 900)]
+    public Task Ergebnisse_zeigen_ihr_Format_und_füllen_die_Breite(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Swarm = new SwarmSettings { Url = "http://localhost:1" }; var (win, view) = await ViewTests.Open(w, h, s); (int W, int H)[] sizes = [(1712, 960), (1712, 960), (832, 1216), (1024, 1024), (832, 1216), (1712, 960), (832, 1216), (1712, 960), (2600, 600), (832, 1216), (832, 1216)];
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            var (a, b) = (sizes[i].W / 4, sizes[i].H / 4); var px = new byte[a * b * 4]; for (int y = 0; y < b; y++) for (int x = 0; x < a; x++) { int at = (y * a + x) * 4; bool edge = x < 8 || y < 8 || x >= a - 8 || y >= b - 8; px[at] = (byte)(edge ? 255 : x * 255 / a); px[at + 1] = (byte)(edge ? 200 : y * 255 / b); px[at + 2] = (byte)(edge ? 60 : 120); px[at + 3] = 255; }
+            File.WriteAllBytes(Path.Combine(view.Hub.Results.Folder, $"swarm_20261227_1000{99 - i}_0.png"), Images.Encode(px, a, b, true));
+        }
+        view.Hub.Results.Merge(); view.Hub.Results.AddPlaceholders(1, "Wartet: 1712×960, Creativity 0.8, ControlNet 1", 0, Job("x", 1, 1)); view.GoTo(Area.Results); await Task.Delay(500); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"galerie-{w}");
+        var tiles = view.Results.Tiles; Assert.Equal(12, tiles.Count); double full = ((Control)tiles[0].Parent!).Bounds.Width; Assert.Equal(1, tiles[0].Bounds.Width / tiles[0].Bounds.Height, 2);
+        for (int i = 0; i < sizes.Length; i++) Assert.Equal(Math.Min(2.6, (double)sizes[i].W / sizes[i].H), tiles[i + 1].Bounds.Width / tiles[i + 1].Bounds.Height, 1);
+        var rows = tiles.GroupBy(t => Math.Round(t.Bounds.Y)).OrderBy(g => g.Key).ToList(); Assert.All(rows.SkipLast(1), r => Assert.Equal(full, r.Max(t => t.Bounds.Right), 0)); Assert.All(rows, r => Assert.True(r.Max(t => t.Bounds.Right) <= full + 1 && r.First().Bounds.Height is > 90 and < 420, $"Reihe {r.First().Bounds}")); win.Close();
+    });
     [Fact]
     public Task Spalten_bleiben_ausgeglichen_und_stabil() => ViewTests.Run(() =>
     {
