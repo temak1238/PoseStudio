@@ -185,4 +185,22 @@ public class ViewTests
             win.Close();
         }
     });
+
+    /// <summary>Farbe ohne Farbcode aussuchen: Finger auf Fläche und Farbstreifen, der Dialog scrollt dabei nicht weg.</summary>
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    [InlineData(1000, 420)]
+    public Task Farbe_mit_dem_Finger_aussuchen(int w, int h) => Run(async () =>
+    {
+        var (win, view) = await Open(w, h); IHost host = view; var pick = host.PickColorAsync("Haarfarbe", PoseStudio.Geometry.Color.FromRgb(0x80, 0x80, 0x80), ["#151515", "#D9B866"]); await Settle(win); CheckFits(win);
+        var f = win.GetVisualDescendants().OfType<ColorField>().Single(); f.BringIntoView(); await Settle(win); var scroll = f.FindAncestorOfType<ScrollViewer>(); var offset = scroll?.Offset;
+        Point At(Rect r, double x, double y) => f.TranslatePoint(new Point(r.X + r.Width * x, r.Y + r.Height * y), win)!.Value;
+        async Task Drag(Point a, Point b) { var t = win.TouchBegin(a); for (int i = 1; i <= 8; i++) { win.TouchMove(t, a + (b - a) * (i / 8.0)); await Task.Delay(5); } win.TouchEnd(t, b); await Settle(win); }
+        await Drag(At(f.HueStrip, 0.1, 0.5), At(f.HueStrip, 2 / 3.0, 0.5)); Assert.InRange(f.Hue, 235, 243);     // Blau; bei Grau bleibt der Farbton gemerkt
+        await Drag(At(f.Area, 0.1, 0.9), At(f.Area, 1, 0)); Assert.InRange(f.Saturation, 0.98, 1); Assert.InRange(f.Brightness, 0.98, 1); Assert.InRange(f.Hue, 235, 243);
+        Assert.Equal(offset, scroll?.Offset); Shot(win, $"farbfeld-{w}x{h}");
+        var hex = win.GetVisualDescendants().OfType<TextBox>().Single(t => Avalonia.Automation.AutomationProperties.GetName(t) == "Farbcode"); Assert.EndsWith("FF", hex.Text); hex.Text = "00ff00"; await Settle(win); Assert.Equal(120, f.Hue, 0); hex.Text = "#808080"; await Settle(win); Assert.Equal(120, f.Hue, 0); hex.Text = "#00FF00"; await Settle(win);
+        host.Close(true); Assert.Equal("#00FF00", Scene.Hex((await pick)!.Value)); win.Close();
+    });
 }

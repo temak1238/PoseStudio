@@ -63,10 +63,10 @@ internal static class HostExtensions
     }
 }
 
-/// <summary>Farbauswahl mit dem Finger: fertige Farben, Farbton, Sättigung, Helligkeit oder Farbcode.</summary>
+/// <summary>Farbauswahl: fertige Farben antippen, auf der Farbfläche aussuchen oder einen Farbcode eingeben.</summary>
 internal sealed class ColorPanel : UserControl
 {
-    private readonly NumberSlider _h = new("Farbton", 0, 359, 0), _s = new("Sättigung in %", 0, 100, 0), _v = new("Helligkeit in %", 0, 100, 0);
+    private readonly ColorField _field = new();
     private readonly Border _show = new() { Height = 44, CornerRadius = new CornerRadius(10) };
     private readonly TextBox _hex = new() { Width = 120, MinHeight = 44, VerticalContentAlignment = VerticalAlignment.Center };
     private bool _sync;
@@ -84,19 +84,19 @@ internal sealed class ColorPanel : UserControl
             swatches.Children.Add(b);
         }
         AutomationProperties.SetName(_hex, "Farbcode");
-        foreach (var n in new[] { _h, _s, _v }) n.ValueChanged += _ => { if (!_sync) Set(FromHsv(_h.Value, _s.Value / 100.0, _v.Value / 100.0), false); };
-        _hex.TextChanged += (_, _) => { if (!_sync && _hex.Text is { Length: 7 } t && t[0] == '#') Set(Color.Parse(t, Value), true, false); };
+        _field.Changed += () => Set(FromHsv(_field.Hue, _field.Saturation, _field.Brightness), false);
+        _hex.TextChanged += (_, _) => { if (!_sync && _hex.Text?.Trim().TrimStart('#') is { Length: 6 } t && t.All(char.IsAsciiHexDigit) && Color.Parse("#" + t, Value) is var c && Scene.Hex(c) != Scene.Hex(Value)) Set(c, true, false); }; // kommt verzögert: eigene Eingaben der Farbfläche nicht zurückspielen
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,Auto"), Children = { _show, _hex } }; Grid.SetColumn(_hex, 2);
-        Content = new StackPanel { Spacing = 10, Children = { swatches, row, _h, _s, _v } };
+        Content = new StackPanel { Spacing = 10, Children = { swatches, _field, row } };
         Set(start, true);
     }
 
-    private void Set(Color c, bool sliders, bool text = true)
+    private void Set(Color c, bool field, bool text = true)
     {
         Value = c; _sync = true;
         try
         {
-            if (sliders) { var (h, s, v) = ToHsv(c); if (s > 0) _h.Show(h); _s.Show(s * 100); _v.Show(v * 100); }
+            if (field) { var (h, s, v) = ToHsv(c); _field.Show(s > 0 ? h : _field.Hue, s, v); }
             if (text) _hex.Text = Scene.Hex(c);
             _show.Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(c.R, c.G, c.B));
         }

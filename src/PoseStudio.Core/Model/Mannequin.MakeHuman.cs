@@ -246,7 +246,20 @@ public sealed partial class Mannequin
         var clothes = ClothesOf().ToList();
         if (clothes.Count > 0)
         {
-            var hidden = new HashSet<int>(clothes.SelectMany(c => c.Cloth.Delete));
+            var hidden = new HashSet<int>(clothes.Where(c => c.Kind != MaterialKind.Shoes).SelectMany(c => c.Cloth.Delete));
+            // Schuhe: die Vorgabe reicht bis über den Rand (Spalt an der Ferse) – zwei Reihen stehen lassen, den Rest regelt ClothFit
+            var inShoe = new HashSet<int>(clothes.Where(c => c.Kind == MaterialKind.Shoes).SelectMany(c => c.Cloth.Delete));
+            for (int ring = 0; ring < 2 && inShoe.Count > 0; ring++)
+            {
+                var rim = new List<int>();
+                for (int t = 0; t < tris.Count; t += 3)
+                {
+                    int p = tris[t], q = tris[t + 1], r = tris[t + 2];
+                    if (!inShoe.Contains(p) || !inShoe.Contains(q) || !inShoe.Contains(r)) { rim.Add(p); rim.Add(q); rim.Add(r); }
+                }
+                inShoe.ExceptWith(rim);
+            }
+            hidden.UnionWith(inShoe);
             var keep = new List<int>(tris.Count);
             for (int t = 0; t < tris.Count; t += 3)
                 if (!hidden.Contains(tris[t]) && !hidden.Contains(tris[t + 1]) && !hidden.Contains(tris[t + 2])) keep.AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
@@ -258,7 +271,6 @@ public sealed partial class Mannequin
         if (clothes.Count > 0)
         {
             // Haut unter der Kleidung etwas nach innen legen (sonst sticht sie an engen Stellen durch); am Rand weniger
-
             foreach (var (c, _) in clothes)
                 for (int i = 0; i < c.Ref.Length; i++) if (c.W[i] > 0.05f) under.Add(a.Nearest != null ? a.Nearest[c.Ref[i]] : c.Ref[i]);
             var edge = new HashSet<int>();
@@ -269,6 +281,19 @@ public sealed partial class Mannequin
                     if (under.Contains(u) != under.Contains(v)) { edge.Add(u); edge.Add(v); }
                 }
             foreach (var v in under) pos[v] -= nrm[v] * (edge.Contains(v) ? 0.0012 : 0.003);
+            // das genügt nicht überall (weit oder kantig geschnittene Stücke, Körperform-Regler): übrige Stellen gezielt unter den Stoff legen
+            var feet = new Dictionary<int, (Point3D A, Point3D B)>();
+            foreach (var id in new[] { "ankle_l", "ankle_r" })
+            {
+                // Fußachse von der Ferse bis kurz vor die Zehenspitzen
+                int j = jIdx[id]; var vs = tris.Distinct().Where(v => weights[v].Any(w => w.J == j && w.W > 0.5)).ToArray(); if (vs.Length == 0) continue;
+                double y0 = vs.Min(v => pos[v].Y), z0 = vs.Min(v => pos[v].Z), z1 = vs.Max(v => pos[v].Z);
+                double X(double from, double to) => vs.Where(v => pos[v].Z >= from && pos[v].Z <= to).Average(v => pos[v].X);
+                var axis = (new Point3D(X(z0, z0 + 0.07), y0 + 0.035, z0 + 0.04), new Point3D(X(z1 - 0.07, z1), y0 + 0.014, z1 - 0.035));
+                foreach (int v in vs) feet[v] = axis;
+            }
+            foreach (var fit in prepared.Where(x => x.Kind is not (MaterialKind.Hair or MaterialKind.ClothHat)).AsParallel().AsOrdered().Select(x => new ClothFit(x.Geo.P, x.Geo.T)).ToList())
+                tris = fit.Tuck(pos, nrm, tris, 0.0025, v => feet.TryGetValue(v, out var x) ? x : null);
         }
         var byJoint = AddSkinned(pos, nrm, weights, tris, MaterialKind.Body);
         foreach (var (geo, kind) in prepared) AddSkinned(geo.P, geo.N, geo.Wt, geo.T, kind);

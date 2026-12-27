@@ -64,7 +64,19 @@ internal sealed class EditorPage : UserControl, IGuarded
 
         // ---- Werkzeuge
         var colors = new WrapPanel { IsVisible = false };
-        foreach (var hex in Swatches) { var b = new Button { Background = Avalonia.Media.Brush.Parse(hex), Classes = { "swatch" }, Margin = new Thickness(0, 0, 8, 8) }; AutomationProperties.SetName(b, "Farbe " + hex); b.Click += (_, _) => { _canvas.PaintColor = Convert.ToUInt32("FF" + hex[1..], 16); foreach (var o in colors.Children.OfType<Button>()) o.BorderThickness = new Thickness(o == b ? 4 : 1); }; colors.Children.Add(b); }
+        void Mark(Button b) { foreach (var o in colors.Children.OfType<Button>()) o.BorderThickness = new Thickness(o == b ? 4 : 1); }
+        foreach (var hex in Swatches) { var b = new Button { Background = Avalonia.Media.Brush.Parse(hex), Classes = { "swatch" }, Margin = new Thickness(0, 0, 8, 8) }; AutomationProperties.SetName(b, "Farbe " + hex); b.Click += (_, _) => { _canvas.PaintColor = Convert.ToUInt32("FF" + hex[1..], 16); Mark(b); }; colors.Children.Add(b); }
+        // eigene Farbe: das Feld zeigt die zuletzt gewählte
+        var own = Kit.Button("Eigene …", () => { }); own.Margin = new Thickness(0, 0, 8, 8); AutomationProperties.SetName(own, "Eigene Farbe");
+        own.Click += (_, _) => _host.Run(async () =>
+        {
+            uint now = _canvas.PaintColor; if (await _host.PickColorAsync("Eigene Farbe", Geometry.Color.FromRgb((byte)(now >> 16), (byte)(now >> 8), (byte)now), Swatches) is not { } c) return;
+            _canvas.PaintColor = 0xFF000000 | (uint)c.R << 16 | (uint)c.G << 8 | c.B;
+            var b = colors.Children.OfType<Button>().FirstOrDefault(x => x.Tag is "eigene");
+            if (b == null) { b = new Button { Tag = "eigene", Classes = { "swatch" }, Margin = new Thickness(0, 0, 8, 8) }; AutomationProperties.SetName(b, "Zuletzt gewählte eigene Farbe"); b.Click += (_, _) => { _canvas.PaintColor = ((Avalonia.Media.ISolidColorBrush)b.Background!).Color.ToUInt32(); Mark(b); }; colors.Children.Insert(colors.Children.Count - 1, b); }
+            b.Background = new Avalonia.Media.SolidColorBrush(_canvas.PaintColor); Mark(b);
+        });
+        colors.Children.Add(own); Mark(colors.Children.OfType<Button>().First());
         var tools = new Chips("Werkzeug", ["Maske", "Farbe", "Radierer", "Hand"], 4); tools.Picked += i => { _canvas.Tool = (EditTool)i; colors.IsVisible = i == 1; };
         var size = new NumberSlider("Pinsel in Bildpunkten", 4, 800, (int)_set.Brush, 400); size.ValueChanged += v => { _set.Brush = v; _canvas.Brush = v; hub.Touch(); _canvas.InvalidateVisual(); };
         var top = new StackPanel { Spacing = 10, Margin = new Thickness(18, 12, 18, 10), Children = { tools, colors, size, _progress, _status } }; DockPanel.SetDock(top, Dock.Top);

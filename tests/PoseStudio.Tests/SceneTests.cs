@@ -67,6 +67,34 @@ public sealed class SceneTests : IDisposable
         Assert.DoesNotContain(Face(Make(real, FaceKinds.Real)), p => p.Kind == MaterialKind.EyeLight);
     }
 
+    /// <summary>Haut sticht nicht durch die Kleidung der realistischen Figuren und wird dafür nirgends weit weggeschoben (Zehen!).</summary>
+    [Theory]
+    [InlineData(FigureStyle.RealFemale, 100)]
+    [InlineData(FigureStyle.RealFemale, 170)]
+    [InlineData(FigureStyle.RealMale, 100)]
+    public void Haut_sticht_nicht_durch_die_Kleidung(FigureStyle style, double shape)
+    {
+        static (List<Geometry.Point3D> P, List<Geometry.Vector3D> N, List<int> T) Net(Mannequin m, Func<MaterialKind, bool> take)
+        {
+            var r = (P: new List<Geometry.Point3D>(), N: new List<Geometry.Vector3D>(), T: new List<int>());
+            foreach (var p in m.Joints.SelectMany(j => j.Parts).Where(p => take(p.Kind))) { int o = r.P.Count; r.P.AddRange(p.LocalPos); r.N.AddRange(p.LocalNrm); r.T.AddRange(p.Mesh.TriangleIndices.Select(i => i + o)); }
+            return r;
+        }
+        Mannequin Make(ClothingSettings c) { var m = new Mannequin(); m.SetFigure(style, false, new Proportions { Bust = shape, Hips = Math.Min(shape, 140) }); m.SetClothing(c); return m; }
+        static ClothingSettings None() => new() { RealTop = "none", RealBottom = "none", RealLegs = "none", RealShoes = "none", RealHat = "none" };
+        var bare = Net(Make(None()), k => k == MaterialKind.Body);
+        foreach (var (slot, id) in new[] { ("top", "toigo_basic_tucked_t-shirt"), ("top", "toigo_fisherman_sweater"), ("bottom", "toigo_halter_dress_midi"), ("legs", "toigo_lace_frill_socks"), ("legs", "kwnet_at_pantyhose01"), ("shoes", "toigo_mj_cloth_shoes") })
+        {
+            var c = None(); if (slot == "top") c.RealTop = id; else if (slot == "bottom") c.RealBottom = id; else if (slot == "legs") c.RealLegs = id; else c.RealShoes = id;
+            var m = Make(c); var skin = Net(m, k => k == MaterialKind.Body); var cloth = Net(m, k => k is MaterialKind.ClothTop or MaterialKind.ClothBottom or MaterialKind.ClothLegs or MaterialKind.Shoes);
+            Assert.InRange(new ClothFit(cloth.P, cloth.T).Poking(skin.P, skin.N, skin.T), 0, 6); Assert.True(skin.T.Count > bare.T.Count * 0.6, id);
+            Assert.True(skin.P.Max(p => Math.Abs(p.X)) <= bare.P.Max(p => Math.Abs(p.X)) + 0.001 && skin.P.Min(p => p.Y) >= bare.P.Min(p => p.Y) - 0.001, id);
+            // kein Dreieck wird auseinandergezogen
+            double Longest((List<Geometry.Point3D> P, List<Geometry.Vector3D> N, List<int> T) n) => Enumerable.Range(0, n.T.Count / 3).Max(k => Math.Max((n.P[n.T[k * 3]] - n.P[n.T[k * 3 + 1]]).Length, (n.P[n.T[k * 3 + 1]] - n.P[n.T[k * 3 + 2]]).Length));
+            Assert.True(Longest(skin) < Longest(bare) + 0.015, $"{id}: {Longest(skin)} statt {Longest(bare)}");
+        }
+    }
+
     [Fact]
     public void Stilwechsel_behält_Pose_Auswahl_und_eigene_Farbe()
     {
