@@ -56,6 +56,19 @@ public class ViewTests
     }
 
     [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task Verrutschtes_Bedienfeld_stellt_sich_selbst_wieder_her(int w, int h) => Run(async () =>
+    {
+        var (win, view) = await Open(w, h); view.GoTo(Area.Generate); await Settle(win); var side = (Control)view.Side.Parent!; var good = side.Bounds;
+        void Break() { side.Arrange(w > h ? new Rect(w - 12, 0, 12, good.Height) : new Rect(0, good.Bottom - 12, w, 12)); Assert.NotEqual(good, side.Bounds); }
+        Break(); view.SaveButton.IsVisible = true; await Settle(win); Assert.Equal(good, side.Bounds);   // beim nächsten Layout bemerkt
+        Break(); view.Resumed(); await Settle(win); Assert.Equal(good, side.Bounds);                    // Rückkehr in die App
+        win.Content = null; var next = new Window { Width = w, Height = h, Content = view }; next.Show(); await Settle(next); Assert.Equal(good, side.Bounds); win.Close();   // Android hat das Fenster neu gebaut
+        int laid = 0; view.LayoutUpdated += (_, _) => laid++; await Task.Delay(300); Assert.True(laid < 3, $"Layout kommt nicht zur Ruhe ({laid})"); next.Close();
+    });
+
+    [Theory]
     [InlineData(1280, 800, false)]
     [InlineData(800, 1280, true)]
     public Task Rahmen_passt_in_allen_Größen_und_Bereichen(int w, int h, bool portrait) => Run(async () =>

@@ -222,6 +222,27 @@ public sealed partial class MainView : UserControl, IHost
         foreach (var d in _dialogs) Fit(d.Box, d.Large);
     }
 
+    // ---- Nach der Rückkehr in die App stand das Bedienfeld auf Android manchmal fast ganz außerhalb: Das Gitter kannte seine Breite nicht mehr, bis man es antippte.
+
+    private int _repairs;
+
+    /// <summary>Bekommt das Bedienfeld den Platz, den es braucht?</summary>
+    private bool SideFits()
+    {
+        if (!_sideScale.IsVisible || Bounds.Width <= 0 || Bounds.Height <= 0) return true;
+        return Math.Abs(IsPortrait ? _sideScale.Bounds.Height - _side.Height * _zoom : _sideScale.Bounds.Width - _side.Width * _zoom) <= 2;
+    }
+
+    private void CheckSide()
+    {
+        if (SideFits()) { _repairs = 0; return; }
+        if (_repairs >= 3) return;   // in winzigen Fenstern passt es nie
+        _repairs++; Dispatcher.UIThread.Post(() => { if (!SideFits()) Remeasure(); }, DispatcherPriority.Background);
+    }
+
+    /// <summary>Anordnung von Grund auf neu berechnen.</summary>
+    private void Remeasure() { Arrange(); foreach (var c in new Control[] { _side, _sideScale, _main, _body, _root }) { c.InvalidateMeasure(); c.InvalidateArrange(); } }
+
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
@@ -234,13 +255,15 @@ public sealed partial class MainView : UserControl, IHost
         base.OnAttachedToVisualTree(e);
         if (TopLevel.GetTopLevel(this) is { } top) { top.BackRequested += OnBack; top.KeyDown += Keys; }
         if (TopLevel.GetTopLevel(this)?.InputPane is { } keys) keys.StateChanged += (_, _) => { _keyboard = keys.State == Avalonia.Controls.Platform.InputPaneState.Open ? keys.OccludedRect.Height : 0; _root.Margin = new Thickness(0, 0, 0, _keyboard); Later(); };
-        ShowTheme();
+        ShowTheme(); LayoutUpdated += Laid; _repairs = 0; Dispatcher.UIThread.Post(Remeasure, DispatcherPriority.Loaded);
     }
+
+    private void Laid(object? sender, EventArgs e) => CheckSide();
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is { } top) { top.BackRequested -= OnBack; top.KeyDown -= Keys; }
-        base.OnDetachedFromVisualTree(e);
+        LayoutUpdated -= Laid; base.OnDetachedFromVisualTree(e);
     }
 
     private void ShowTheme()
@@ -335,7 +358,7 @@ public sealed partial class MainView : UserControl, IHost
     }
 
     /// <summary>App kommt nach vorne: Warteschlange fortsetzen und fehlende Bilder nachholen.</summary>
-    public void Resumed() { if (_hub.Queue.Paused || _hub.Queue.Recovering > 0) _hub.Queue.Resume(); }
+    public void Resumed() { _repairs = 0; Dispatcher.UIThread.Post(Remeasure, DispatcherPriority.Loaded); if (_hub.Queue.Paused || _hub.Queue.Recovering > 0) _hub.Queue.Resume(); }
 
     /// <summary>Beim Start: Aufträge, die beim letzten Mal offen blieben.</summary>
     public async Task RestoreQueueAsync()
