@@ -12,6 +12,9 @@
     und die Infodatei (<name>.cm-info.json) werden mitkopiert, der Titel bekommt den Zusatz "(2.9B)" bzw. "(3.8B)".
     Originale werden nie verändert.
 
+    Manche LoRAs enthalten nur einen Teil der Blöcke (z. B. 16-23). Ob sie für 28 Blöcke gemacht sind, steht nicht in der Datei; sie
+    werden deshalb nur umgebaut, wenn die Datei einzeln angegeben ist. Bei Ordnern nennt das Skript sie als Hinweis.
+
     Zuordnung der 28 Original-Blöcke (aus ComfyUI-Anima52-LoRAPatch, anima52_maps.py):
       40 Blöcke: 0,1,3,4,6,7,9,10,12,13,15,16,18,19,20,22,23,25,26,28,29,31,32,34,35,37,38,39
       52 Blöcke: 0,1,4,5,8,9,12,13,16,17,20,21,24,25,26,29,30,33,34,37,38,41,42,45,46,49,50,51
@@ -176,11 +179,15 @@ function Write-Converted([string]$Src, [string]$Dst, [string]$Json, [long]$DataS
     }
 }
 
-# Dateien einsammeln
+# Dateien einsammeln; einzeln genannte merken (nur dort sind Teil-LoRAs erlaubt)
+$single = @{}
 $files = foreach ($p in $Path) {
     if (Test-Path -LiteralPath $p -PathType Container) {
         Get-ChildItem -LiteralPath $p -Filter *.safetensors -File -Recurse:$Recurse
-    } elseif (Test-Path -LiteralPath $p -PathType Leaf) { Get-Item -LiteralPath $p }
+    } elseif (Test-Path -LiteralPath $p -PathType Leaf) {
+        if ($p -notmatch '\.safetensors$') { Write-Warning "Keine safetensors-Datei: $(Split-Path $p -Leaf) - bitte die .safetensors-Datei oder den Ordner angeben"; continue }
+        $item = Get-Item -LiteralPath $p; $single[$item.FullName] = $true; $item
+    }
     else { Write-Warning "Nicht gefunden: $p" }
 }
 $files = @($files | Where-Object { $_.Name -notmatch '-(2\.9B|3\.8B)\.safetensors$' } | Sort-Object FullName -Unique)
@@ -207,7 +214,12 @@ foreach ($f in $files) {
         [pscustomobject]@{ Datei = $f.Name; Art = $kind; Bloecke = $blocks; GiB = [math]::Round($f.Length / 1GB, 2) }
         continue
     }
-    if ($max -ne 27 -or $kind -eq 'Modell') {
+    $partial = $kind -eq 'LoRA' -and $max -ge 0 -and $max -lt 27
+    if ($partial -and -not $single.ContainsKey($f.FullName)) {
+        Write-Warning "$($f.Name): enthält nur Blöcke bis $max. Falls sie für normale Anima-Modelle gemacht ist, die Datei einzeln angeben."; $skipped++; continue
+    }
+    if ($partial) { Write-Host "$($f.Name): Teil-LoRA (Blöcke bis $max), wird wie eine LoRA für 28 Blöcke behandelt." -ForegroundColor Yellow }
+    if (($max -ne 27 -and -not $partial) -or $kind -eq 'Modell') {
         Write-Verbose "Übersprungen ($kind, $blocks): $($f.Name)"; $skipped++; continue
     }
     foreach ($fam in $fams) {
@@ -221,7 +233,7 @@ foreach ($f in $files) {
         catch { Write-Warning "$([IO.Path]::GetFileName($dst)): $($_.Exception.Message)"; $failed++; continue }
         # Kontrolle: neue Datei lesen, höchste Blocknummer muss passen
         $chk = Get-MaxBlock (Read-Header $dst).Json
-        if ($chk -ne $Maps[$fam][-1]) { Remove-Item -LiteralPath $dst -Force; throw "Kontrolle fehlgeschlagen für $dst (höchster Block $chk)" }
+        if ($chk -ne $Maps[$fam][$max]) { Remove-Item -LiteralPath $dst -Force; throw "Kontrolle fehlgeschlagen für $dst (höchster Block $chk)" }
         # Nebendateien (<name>.preview.jpeg, <name>.cm-info.json, …) mitkopieren
         foreach ($side in Get-ChildItem -LiteralPath $f.DirectoryName -Filter ($f.BaseName + '.*') -File) {
             if ($side.Extension -in '.safetensors', '.tmp' -or -not $side.Name.StartsWith($f.BaseName + '.')) { continue }
