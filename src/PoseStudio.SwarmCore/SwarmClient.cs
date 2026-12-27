@@ -60,8 +60,6 @@ public sealed class SwarmClient : IDisposable
     private readonly Dictionary<string, List<SwarmModel>> _allModels = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Blockzahl je Modell-Id, vom Benutzer festgelegt (<see cref="SwarmSettings.ModelBlocks"/>); fehlt = aus dem Dateinamen geschätzt.</summary>
     public IReadOnlyDictionary<string, int>? ModelBlocks { get; set; }
-    /// <summary>Hinweise beim Senden, z. B. fehlende Anima-Kopien für ein 2.9B-Modell.</summary>
-    public event Action<string>? Notice;
 
     public SwarmClient(string baseUrl)
     {
@@ -156,35 +154,70 @@ public sealed class SwarmClient : IDisposable
     /// Fehler (ältere SwarmUI, fehlendes Recht) ergeben null – dann gilt die Schätzung aus dem Namen.</summary>
     public async Task<int?> DetectBlocksAsync(string? model, CancellationToken ct = default)
     {
-        if (FindModel(model) is not { } m || !AnimaBlocks.IsAnima(m)) return null;
+        if (FindModel(model) is not { } m || !AnimaBlocks.MayBeAnima(m)) return null;
         if (_detectedBlocks.TryGetValue(m.Name, out var known)) return known;
-        int? blocks = null;
-        try
-        {
-            var r = await PostAsync("GetModelHeaders", new JsonObject { ["model"] = m.Name, ["subtype"] = "Stable-Diffusion" }, ct);
-            if (r["headers"] is JsonObject h) blocks = AnimaBlocks.FromKeys(h.Select(kv => kv.Key));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException) { }
-        _detectedBlocks[m.Name] = blocks;
-        return blocks;
+        for (int attempt = 0; ; attempt++)
+            try
+            {
+                var keys = await KeysAsync(m.Name, "Stable-Diffusion", ct);
+                int? blocks = AnimaBlocks.IsAnima(m) || AnimaBlocks.LooksLikeAnima(keys) ? AnimaBlocks.FromKeys(keys) : null;
+                return _detectedBlocks[m.Name] = blocks;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                if (attempt > 0) return null;   // nicht merken: beim nächsten Bild wieder versuchen
+                await Task.Delay(300, ct);
+            }
     }
+
+    private async Task<List<string>> KeysAsync(string name, string subtype, CancellationToken ct) =>
+        (await PostAsync("GetModelHeaders", new JsonObject { ["model"] = name, ["subtype"] = subtype }, ct))["headers"] is JsonObject h ? h.Select(kv => kv.Key).ToList() : throw new InvalidOperationException("keine Angaben zur Datei");
+
+    /// <summary>Auftrag vor dem Senden prüfen: Blockzahl aus der Modelldatei lesen, LoRAs und ControlNets auf die passenden Kopien umstellen (in place). Fehlt etwas
+    /// in den Listen, werden sie einmal frisch geholt. Liefert Warnungen zu allem, was auf diesem Modell nicht richtig wirken kann.</summary>
+    public async Task<List<string>> PrepareAsync(JsonObject p, CancellationToken ct = default)
+    {
+        var notes = new List<string>(); string? model = p["model"]?.ToString(); if (string.IsNullOrWhiteSpace(model)) return notes;
+        var (loras, nets) = AnimaBlocks.Used(p); if (loras.Count + nets.Count == 0) return notes;
+        async Task ReloadAsync(params string[] types) { foreach (var t in types) try { await ListModelsAsync(t, ct); } catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or JsonException) { } }
+        if (FindModel(model) is not { Family: not "" }) await ReloadAsync("Stable-Diffusion");
+        if (FindModel(model) is not { } m) { notes.Add("SwarmUI nennt das gewählte Modell nicht in seiner Liste, die LoRA-Zuordnung ist deshalb ungeprüft."); return notes; }
+        if (!AnimaBlocks.MayBeAnima(m)) return notes;
+        int? read = await DetectBlocksAsync(model, ct); int blocks = BlocksOf(model);
+        if (read == null && m.Family == "" && blocks == AnimaBlocks.Standard) return notes;   // kein Anima
+        if (read == null) notes.Add($"Die Blockzahl des Modells ließ sich nicht lesen, angenommen sind {blocks}.");
+        List<string> Adapt() => AnimaBlocks.Adapt(p, blocks, _allModels.GetValueOrDefault("LoRA") ?? new(), _allModels.GetValueOrDefault("ControlNet") ?? new());
+        bool listed = _allModels.GetValueOrDefault("LoRA") is { Count: > 0 } || loras.Count == 0; listed &= _allModels.GetValueOrDefault("ControlNet") is { Count: > 0 } || nets.Count == 0;
+        if (!listed || Adapt().Count > 0) { await ReloadAsync("LoRA", "ControlNet"); Adapt(); }
+
+        // Kontrolle am fertigen Auftrag statt an der Absicht
+        string suffix = AnimaBlocks.Suffix(blocks); (loras, nets) = AnimaBlocks.Used(p); var weak = new List<string>(); var foreign = new List<string>();
+        foreach (var (names, type) in new[] { (loras, "LoRA"), (nets, "ControlNet") })
+            foreach (var name in names.Where(n => suffix == "" || !n.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)))
+            {
+                string file = name[(name.LastIndexOf('/') + 1)..]; int? own = await OwnBlocksAsync(name, type, ct);
+                if (own > AnimaBlocks.Standard + 4) { if (Math.Abs(own.Value - blocks) > 4) foreign.Add($"{file} ({own} Blöcke)"); }   // für ein anderes tiefes Modell gemacht
+                else if (own != null && suffix != "") weak.Add(file);
+            }
+        if (weak.Count > 0) notes.Add($"{string.Join(", ", weak)} {(weak.Count == 1 ? "wirkt" : "wirken")} auf diesem Modell kaum: Es hat {blocks} Blöcke, die Kopie „{suffix}“ fehlt (Convert-AnimaBlocks.ps1).");
+        if (foreign.Count > 0) notes.Add($"{string.Join(", ", foreign)} {(foreign.Count == 1 ? "passt" : "passen")} nicht zu diesem Modell mit {blocks} Blöcken.");
+        return notes;
+    }
+
+    /// <summary>Für wie viele Blöcke eine LoRA oder ein ControlNet gemacht ist (höchste Blocknummer in der Datei); null = keine Blöcke oder nicht lesbar.</summary>
+    private async Task<int?> OwnBlocksAsync(string name, string type, CancellationToken ct)
+    {
+        if (_own.TryGetValue(type + "/" + name, out var known)) return known;
+        try { return _own[type + "/" + name] = AnimaBlocks.FromKeys(await KeysAsync(name + ".safetensors", type, ct)); }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or JsonException) { return AnimaBlocks.Standard; }   // im Zweifel warnen
+    }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int?> _own = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Blockzahl aller Anima-Modelle im Hintergrund auslesen (nach dem Verbinden).</summary>
     public async Task DetectAllBlocksAsync(CancellationToken ct = default)
     {
         foreach (var m in (_allModels.GetValueOrDefault("Stable-Diffusion") ?? new()).Where(AnimaBlocks.IsAnima).ToList())
             await DetectBlocksAsync(m.Name, ct);
-    }
-
-    /// <summary>LoRAs und ControlNets in den Parametern an die Blockzahl des Modells anpassen (in place); Hinweise über <see cref="Notice"/>.
-    /// Ohne geladene Listen passiert nichts.</summary>
-    public List<string> AdaptBlocks(JsonObject parameters)
-    {
-        if (!_allModels.ContainsKey("Stable-Diffusion")) return new();
-        var notes = AnimaBlocks.Adapt(parameters, BlocksOf(parameters["model"]?.ToString()),
-            _allModels.GetValueOrDefault("LoRA") ?? new(), _allModels.GetValueOrDefault("ControlNet") ?? new());
-        foreach (var n in notes) Notice?.Invoke(n);
-        return notes;
     }
 
     /// <summary>Auswahl für das VAE-Feld: None (im Modell enthaltene VAE) und die VAE-Dateien; „Automatic“ fehlt, weil die API es ablehnt.</summary>
@@ -343,11 +376,9 @@ public sealed class SwarmClient : IDisposable
         throw new TimeoutException("keine Antwort von ComfyUI.");
     }
 
-    /// <summary>Bilder generieren (WebSocket mit Fortschritt). Parameter wie in SwarmUI (prompt, model, initimage …).</summary>
+    /// <summary>Bilder generieren (WebSocket mit Fortschritt). Vorher <see cref="PrepareAsync"/> aufrufen. Parameter wie in SwarmUI (prompt, model, initimage …).</summary>
     public async Task<List<SwarmResult>> GenerateAsync(JsonObject parameters, IProgress<SwarmProgress>? progress, CancellationToken ct)
     {
-        await DetectBlocksAsync(parameters["model"]?.ToString(), ct);
-        AdaptBlocks(parameters);   // in place: gespeicherte Parameter zeigen die tatsächlich benutzten Kopien
         var body = (JsonObject)parameters.DeepClone();
         return await Task.Run(() => SendAsync(body, progress, ct), CancellationToken.None);   // Senden und Empfangen im Hintergrund, beides viele MB
     }

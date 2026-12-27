@@ -20,6 +20,7 @@ internal sealed class SwarmHub
         Link = new SwarmLink(() => S); Results = new ResultList(s.ResultsFolder ?? (s.OldResults && OperatingSystem.IsWindows() ? pose.Folders.OldResults : Path.Combine(data, "Ergebnisse"))); _cache = Path.Combine(data, "Vorschau", "Ergebnisse");
         QueueFile = s.DataFolder is { } d ? Path.Combine(d, "warteschlange.json") : null;
         Queue = new GenQueue(Results, Link.EnsureAsync, QueueFile);
+        Queue.Warned += t => host.Say(t, 12);
         Results.Finished += r => host.Run(() => CopyAsync(r));
     }
 

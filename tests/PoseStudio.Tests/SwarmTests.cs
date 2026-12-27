@@ -28,6 +28,44 @@ public sealed class SwarmTests : IDisposable
         return (link, results, new GenQueue(results, link.EnsureAsync, queue) { Poll = TimeSpan.FromMilliseconds(60), Settle = TimeSpan.FromMilliseconds(200) });
     }
 
+    /// <summary>LoRAs und ControlNets kommen bei tiefen Anima-Modellen als passende Kopie an, auch wenn der Server gerade unvollständig antwortet oder eine alte Einstellung widerspricht.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("Typ fehlt")]
+    [InlineData("Abfrage scheitert einmal")]
+    [InlineData("Liste ohne Kopien")]
+    [InlineData("alte Einstellung")]
+    [InlineData("Modell anfangs nicht in der Liste")]
+    public async Task Anima_Kopien_passen_zum_Modell(string trouble)
+    {
+        _server.Deep = trouble != "Modell anfangs nicht in der Liste"; _server.HideTypes = trouble == "Typ fehlt"; _server.HideCopies = trouble == "Liste ohne Kopien" ? 1 : 0;
+        using var c = new SwarmClient(_server.Url) { ModelBlocks = trouble == "alte Einstellung" ? new Dictionary<string, int> { ["Anima/tief-52"] = 28, ["Anima/tief-40"] = 28 } : null };
+        await c.ConnectAsync(); foreach (var t in new[] { "Stable-Diffusion", "LoRA", "ControlNet" }) await c.ListModelsAsync(t); _server.Deep = true;
+        foreach (var (model, end) in new[] { ("Anima/tief-52", "-3.8B"), ("Anima/tief-40", "-2.9B"), ("Anima/klein", "") })
+        {
+            if (trouble == "Abfrage scheitert einmal") _server.FailHeaders = 1;
+            // auch mit der falschen Kopie im Auftrag, z. B. nach einem Modellwechsel
+            foreach (var lora in new[] { "Stil/a", "Stil/a-2.9B" })
+            {
+                var p = new JsonObject { ["model"] = model, ["prompt"] = "x <lora:Stil/a:0.5>", ["loras"] = new JsonArray(lora), ["controlnetmodel"] = "pose" };
+                Assert.Empty(await c.PrepareAsync(p)); Assert.Equal("Stil/a" + end, p["loras"]![0]!.ToString()); Assert.Equal("pose" + end, p["controlnetmodel"]!.ToString()); Assert.Equal($"x <lora:Stil/a{end}:0.5>", p["prompt"]!.ToString());
+            }
+        }
+        var other = new JsonObject { ["model"] = "Anima/sdxl", ["loras"] = new JsonArray("Stil/a") }; if (trouble == "Typ fehlt") { Assert.Empty(await c.PrepareAsync(other)); Assert.Equal("Stil/a", other["loras"]![0]!.ToString()); }
+    }
+
+    /// <summary>Ohne passende Kopie wird gewarnt, auch bei LoRAs ohne Typangabe; LoRAs, die schon für das tiefe Modell gemacht sind, bleiben ohne Warnung.</summary>
+    [Fact]
+    public Task Fehlende_Anima_Kopie_wird_gemeldet() => ViewTests.Run(async () =>
+    {
+        _server.Deep = true; var (_, _, queue) = Make(); var said = new List<string>(); queue.Warned += said.Add;
+        JsonObject With(string model, params string[] loras) { var p = Job("eins", 1, 5); p["model"] = model; p["loras"] = new JsonArray(loras.Select(l => (JsonNode?)l).ToArray()); return p; }
+        queue.Add(With("Anima/tief-40", "Stil/teil", "Stil/a", "Stil/eigen40"), 1, "a"); await Until(() => !queue.Running && queue.Waiting == 0, "Auftrag"); Assert.Contains("teil wirkt", Assert.Single(said)); Assert.DoesNotContain("eigen40", said[0]); Assert.Contains("-2.9B", said[0]);
+        Assert.Equal(["Stil/teil", "Stil/a-2.9B", "Stil/eigen40"], _server.Jobs[^1]["loras"]!.AsArray().Select(l => l!.ToString()));
+        queue.Add(With("Anima/klein", "Stil/teil", "Stil/a"), 1, "b"); await Until(() => _server.Jobs.Count == 2 && !queue.Running, "Auftrag 2"); Assert.Single(said);
+        queue.Add(With("Anima/tief-52", "Stil/eigen40", "Stil/a"), 1, "c"); await Until(() => _server.Jobs.Count == 3 && !queue.Running, "Auftrag 3"); Assert.Contains("eigen40 (40 Blöcke) passt nicht", said[1]);
+    });
+
     [Fact]
     public Task Aufträge_laufen_nacheinander_und_Ergebnisse_bleiben() => ViewTests.Run(async () =>
     {

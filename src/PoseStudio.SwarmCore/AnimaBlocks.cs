@@ -63,17 +63,34 @@ public static class AnimaBlocks
 
     private static string Key(string name) => name.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) ? name[..^12] : name;
 
-    /// <summary>Blockzahl eines Modells: Einstellung des Benutzers, sonst beim Server ausgelesen (<paramref name="detected"/>),
-    /// sonst Schätzung aus dem Dateinamen. Nur Anima-Modelle; andere = 28.</summary>
+    /// <summary>Blockzahl eines Modells: beim Server aus der Datei gelesen (<paramref name="detected"/>), sonst frühere Einstellung, sonst Schätzung
+    /// aus dem Dateinamen. Was in der Datei steht, gilt immer: Eine alte Einstellung darf es nicht überstimmen. Andere Modelle als Anima = 28.</summary>
     public static int Of(SwarmModel? model, IReadOnlyDictionary<string, int>? overrides, Func<SwarmModel, int?>? detected = null)
     {
-        if (model == null || !IsAnima(model)) return Standard;
+        if (model == null) return Standard;
+        if (detected?.Invoke(model) is { } read) return read;
+        if (!MayBeAnima(model)) return Standard;
         if (overrides != null && (overrides.TryGetValue(model.Id, out var b) || overrides.TryGetValue(model.Name, out b)) && b > 0) return b;
-        return Auto(model, detected);
+        return Guess(model.Name);
     }
 
-    /// <summary>Blockzahl ohne Einstellung des Benutzers: ausgelesen, sonst aus dem Dateinamen geschätzt.</summary>
-    public static int Auto(SwarmModel model, Func<SwarmModel, int?>? detected) => detected?.Invoke(model) ?? Guess(model.Name);
+    /// <summary>Anima oder ohne Typangabe: Der Server nennt den Typ nicht immer, dann entscheidet der Inhalt der Datei.</summary>
+    public static bool MayBeAnima(SwarmModel m) => m.Family == "" || IsAnima(m);
+
+    /// <summary>Gewichtsnamen, wie sie nur Anima-Modelle haben (für Modelle ohne Typangabe).</summary>
+    public static bool LooksLikeAnima(IEnumerable<string> keys) => keys.Any(k => k.Contains("adaln_modulation_cross_attn", StringComparison.Ordinal) || k.Contains("llm_adapter.blocks", StringComparison.Ordinal));
+
+    /// <summary>Namen aller LoRAs und ControlNets eines Auftrags (auch aus &lt;lora:…&gt; im Prompt).</summary>
+    public static (List<string> Loras, List<string> Nets) Used(JsonObject p)
+    {
+        var loras = new List<string>();
+        if (p["loras"] is JsonArray la) loras.AddRange(la.Select(l => l?.ToString() ?? "")); else if (p["loras"] is { } one) loras.AddRange(one.ToString().Split(',').Select(s => s.Trim()));
+        foreach (var key in new[] { "prompt", "negativeprompt" }) if (p[key]?.ToString() is { } text) loras.AddRange(LoraTag.Matches(text).Select(m => m.Groups[2].Value));
+        var nets = p.Where(kv => NetKey.IsMatch(kv.Key)).Select(kv => kv.Value?.ToString() ?? "").ToList();
+        return (loras.Where(l => l != "").Select(Key).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), nets.Where(n => n != "").Select(Key).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    private static readonly Regex NetKey = new(@"^controlnet(?:two|three)?model$");
 
     public static bool IsAnima(SwarmModel m) => m.Family.StartsWith("anima", StringComparison.OrdinalIgnoreCase);
 
@@ -85,13 +102,11 @@ public static class AnimaBlocks
         return models.FirstOrDefault(m => m.Id.Equals(k, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>LoRA- und ControlNet-Namen in den Parametern an die Blockzahl des Modells anpassen (in place).
-    /// Gibt Hinweise zurück, wenn zu einer Anima-LoRA bzw. einem Anima-ControlNet die nötige Kopie fehlt.</summary>
+    /// <summary>LoRA- und ControlNet-Namen in den Parametern an die Blockzahl des Modells anpassen (in place). Liefert die Namen, zu denen die nötige Kopie fehlt.</summary>
     /// <param name="loras">Alle LoRAs des Servers (mit Kopien).</param>
     /// <param name="controlNets">Alle ControlNets des Servers (mit Kopien).</param>
     public static List<string> Adapt(JsonObject p, int blocks, IReadOnlyCollection<SwarmModel> loras, IReadOnlyCollection<SwarmModel> controlNets)
     {
-        var notes = new List<string>();
         string suffix = Suffix(blocks);
         var missing = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -104,7 +119,7 @@ public static class AnimaBlocks
             if (suffix == "")
                 return original != null || !IsCopy(name) ? baseKey + ext : name;   // zurück zum Original, falls es existiert
             if (Find(list, baseKey + suffix) != null) return baseKey + suffix + ext;
-            if (original != null && original.Family.StartsWith("anima", StringComparison.OrdinalIgnoreCase)) missing.Add(original.Short);
+            missing.Add(baseKey);
             return original != null ? baseKey + ext : name;
         }
 
@@ -121,15 +136,9 @@ public static class AnimaBlocks
                 if (p[key] is JsonValue tv && tv.TryGetValue<string>(out var text) && text.Contains("<lora:", StringComparison.OrdinalIgnoreCase))
                     p[key] = LoraTag.Replace(text, m => m.Groups[1].Value + Key(Map(m.Groups[2].Value, loras)) + m.Groups[3].Value);
         }
-        if (missing.Count > 0)
-            notes.Add($"Modell mit {blocks} Blöcken: Für {string.Join(", ", missing)} fehlt die Kopie „{suffix}“ – LoRA wirkt kaum (Convert-AnimaBlocks.ps1).");
-
-        missing.Clear();
         if (controlNets.Count > 0)
-            foreach (var key in p.Select(kv => kv.Key).Where(k => Regex.IsMatch(k, @"^controlnet(?:two|three)?model$")).ToList())
+            foreach (var key in p.Select(kv => kv.Key).Where(k => NetKey.IsMatch(k)).ToList())
                 if (p[key]?.ToString() is { Length: > 0 } cn) p[key] = Map(cn, controlNets);
-        if (missing.Count > 0)
-            notes.Add($"Modell mit {blocks} Blöcken: Für ControlNet {string.Join(", ", missing)} fehlt die Kopie „{suffix}“ – Steuerung wirkt kaum (Convert-AnimaBlocks.ps1).");
-        return notes;
+        return missing.ToList();
     }
 }

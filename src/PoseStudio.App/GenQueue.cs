@@ -40,6 +40,8 @@ public sealed class GenQueue
     internal TimeSpan Settle { get; set; } = TimeSpan.FromSeconds(20);
 
     public event Action? Changed;
+    /// <summary>Etwas am Auftrag wirkt vermutlich nicht wie gewünscht (z. B. fehlende LoRA-Kopie).</summary>
+    public event Action<string>? Warned;
 
     private void Say(string text) { Status = text; Raise(); }
     private void Raise()
@@ -99,8 +101,9 @@ public sealed class GenQueue
         Save();
         var cancel = _cancel = new CancellationTokenSource(); var clock = Stopwatch.StartNew();
         foreach (var i in open) { i.Caption = "Warte auf SwarmUI …"; i.Raise(); }
-        await client.DetectBlocksAsync(p["model"]?.ToString());
-        var notes = client.AdaptBlocks(p); string note = notes.Count > 0 ? " Hinweis: " + string.Join(" ", notes) : "";
+        List<string> notes; try { notes = await client.PrepareAsync(p, cancel.Token); } catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or OperationCanceledException) { notes = cancel.IsCancellationRequested ? [] : ["Die LoRA-Zuordnung ließ sich nicht prüfen."]; }
+        if (notes.Count > 0) Warned?.Invoke(string.Join(" ", notes));
+        string note = notes.Count > 0 ? " Hinweis: " + string.Join(" ", notes) : "";
         Say("Generiere: " + what + note + Behind);
         var progress = new Progress<SwarmProgress>(r =>
         {

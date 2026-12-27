@@ -34,6 +34,29 @@ public sealed class FakeSwarm : IDisposable
     public int Refreshes { get; private set; }
     /// <summary>Beim ersten Bild stehen bleiben und immer neue Vorschauen schicken.</summary>
     public bool KeepDrawing { get; set; }
+    /// <summary>Tiefe Anima-Modelle (40 und 52 Blöcke) samt LoRAs anbieten; dazu Störungen, wie sie ein echter Server zeigt.</summary>
+    public bool Deep { get; set; }
+    public bool HideTypes { get; set; }
+    public int FailHeaders { get; set; }
+    /// <summary>So oft fehlen die umgebauten Kopien in den Listen.</summary>
+    public int HideCopies { get; set; }
+
+    private JsonArray DeepModels(string type)
+    {
+        string family = HideTypes ? "" : "anima"; bool copies = HideCopies <= 0; if (type == "ControlNet" && !copies) HideCopies--;
+        IEnumerable<string> names = type switch { "Stable-Diffusion" => ["Anima/klein", "Anima/tief-40", "Anima/tief-52", "Anima/sdxl"], "LoRA" => ["Stil/a", "Stil/teil", "Stil/eigen40"], "ControlNet" => ["pose"], _ => [] };
+        if (copies && type is "LoRA" or "ControlNet" && copies) names = names.Concat(type == "LoRA" ? ["Stil/a-2.9B", "Stil/a-3.8B"] : ["pose-2.9B", "pose-3.8B"]);
+        return new JsonArray(names.Select(n => (JsonNode?)Model(n + ".safetensors", type == "LoRA" && n != "Stil/a" ? "" : family)).ToArray());
+    }
+
+    private JsonObject Headers(string name)
+    {
+        if (FailHeaders > 0) { FailHeaders--; return new() { ["error"] = "gerade nicht" }; }
+        if (name.Contains("sdxl")) return new() { ["headers"] = new JsonObject { ["model.diffusion_model.input_blocks.1.0.weight"] = 1 } };
+        int n = name.Contains("tief-40") || name.Contains("eigen40") ? 40 : name.Contains("tief-52") ? 52 : name.Contains("teil") ? 24 : 28;
+        return new() { ["headers"] = new JsonObject(Enumerable.Range(0, n).Select(i => KeyValuePair.Create<string, JsonNode?>($"net.blocks.{i}.adaln_modulation_cross_attn.1.weight", 1))) };
+    }
+
     public void Dispose() => _http.Close();
 
     private async Task LoopAsync() { while (true) { HttpListenerContext c; try { c = await _http.GetContextAsync(); } catch (Exception) { return; } _ = Task.Run(async () => { try { await HandleAsync(c); } catch (Exception) { try { c.Response.Abort(); } catch (Exception) { } } }); } }
@@ -51,6 +74,8 @@ public sealed class FakeSwarm : IDisposable
         JsonObject answer = path[5..] switch
         {
             "GetNewSession" => new() { ["session_id"] = "s1", ["user_id"] = "local", ["version"] = "Test 1" },
+            "ListModels" when Deep => new() { ["files"] = DeepModels(q["subtype"]!.ToString()) },
+            "GetModelHeaders" => Headers(q["model"]!.ToString()),
             "ListModels" => new() { ["files"] = q["subtype"]!.ToString() switch
             {
                 "Stable-Diffusion" => new JsonArray(Model("Illustrious/wai.safetensors", sdxl), Model("Anima/base.safetensors", "anima"), Model("Video/h3-fl2v.safetensors", "minimax-h3")),
