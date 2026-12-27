@@ -203,4 +203,21 @@ public class ViewTests
         var hex = win.GetVisualDescendants().OfType<TextBox>().Single(t => Avalonia.Automation.AutomationProperties.GetName(t) == "Farbcode"); Assert.EndsWith("FF", hex.Text); hex.Text = "00ff00"; await Settle(win); Assert.Equal(120, f.Hue, 0); hex.Text = "#808080"; await Settle(win); Assert.Equal(120, f.Hue, 0); hex.Text = "#00FF00"; await Settle(win);
         host.Close(true); Assert.Equal("#00FF00", Scene.Hex((await pick)!.Value)); win.Close();
     });
+
+    /// <summary>Tag-Vorschläge brechen um, ohne Scrollleiste und ohne halbe Knöpfe; Antippen übernimmt.</summary>
+    [Theory]
+    [InlineData(340)]
+    [InlineData(700)]
+    public Task Tag_Vorschläge_brechen_um(int width) => Run(async () =>
+    {
+        var box = new TextBox { AcceptsReturn = true, MinHeight = 84, TextWrapping = Avalonia.Media.TextWrapping.Wrap }; var tags = new TagInput(box, () => true);
+        var win = new Window { Width = width, Height = 420, Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(18), Children = { tags, Kit.Button("darunter", () => { }) } } } }; win.Show();
+        for (int i = 0; i < 200 && PoseStudio.Swarm.BooruTags.Default == null; i++) await Task.Delay(25);
+        box.Focus(); win.KeyTextInput("1girl, looking"); await Settle(win); await Settle(win);
+        Assert.Equal(12, tags.Offered.Count); var bar = tags.GetVisualDescendants().OfType<WrapPanel>().Single(); Assert.InRange(bar.Bounds.Height, 70, 162.5); Assert.Empty(bar.GetVisualDescendants().OfType<ScrollBar>());
+        var seen = bar.Children.Where(c => c.Bounds.Y < bar.Bounds.Height - 1).ToArray(); Assert.True(seen.Length >= 7, $"nur {seen.Length} sichtbar"); Assert.True(seen.Select(c => c.Bounds.Y).Distinct().Count() > 1);
+        Assert.All(seen, c => Assert.True(c.Bounds.Right <= bar.Bounds.Width + 0.5 && c.Bounds.Bottom <= bar.Bounds.Height + 0.5, c.Bounds.ToString())); Shot(win, "tags-" + width);
+        var pick = (Button)seen[^1]; string name = Avalonia.Automation.AutomationProperties.GetName(pick)!; var at = pick.TranslatePoint(new Point(20, 20), win)!.Value; var t = win.TouchBegin(at); win.TouchEnd(t, at); await Settle(win);
+        Assert.Equal($"1girl, {name}, ", box.Text); Assert.False(bar.IsVisible); win.Close();
+    });
 }
