@@ -65,7 +65,18 @@ public sealed class ImageViewer : Control
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e) { base.OnSizeChanged(e); Limit(); }
-    protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { base.OnPointerWheelChanged(e); ZoomAt(e.GetPosition(this), Math.Pow(1.2, e.Delta.Y)); e.Handled = true; }
+    /// <summary>Mausrad um eine Raste gedreht: +1 nach unten, −1 nach oben. Genutzt blättert das Rad, sonst vergrößert es.</summary>
+    public event Action<int>? Wheeled;
+    private double _wheel;
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e); e.Handled = true;
+        if (Wheeled == null) { ZoomAt(e.GetPosition(this), Math.Pow(1.2, e.Delta.Y)); return; }
+        // Touchpads melden viele kleine Schritte: erst eine ganze Raste blättert
+        if (_wheel * e.Delta.Y > 0) _wheel = 0; _wheel -= e.Delta.Y; int steps = (int)Math.Truncate(_wheel + Math.Sign(_wheel) * 1e-6); if (steps == 0) return;
+        _wheel -= steps; Wheeled.Invoke(steps);
+    }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {

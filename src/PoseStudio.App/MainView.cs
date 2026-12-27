@@ -283,6 +283,7 @@ public sealed partial class MainView : UserControl, IHost
     {
         // In Eingabefeldern gehört Strg+Z dem Text
         if (e.Handled || _dialogs.Count > 0 || e.Source is Visual v && v.FindAncestorOfType<TextBox>(true) != null) { if (e.Key == Key.Escape && _dialogs.Count > 0) { ((IHost)this).Run(LeaveAsync); e.Handled = true; } else if (!e.Handled && _dialogs.Count > 0 && _dialogs[^1].Scale.Child is IGuarded page && e.Source is not TextBox) e.Handled = page.Shortcut(e); return; }
+        if (Area == Area.Generate && e.KeyModifiers == KeyModifiers.None && e.Key is (Key.Left or Key.Right)) { _generate.Step(e.Key == Key.Right ? 1 : -1); e.Handled = true; return; }
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || Area != Area.Pose) return;
         if (e.Key == Key.Z && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { _pose.Scene.Undo(); e.Handled = true; }
         else if (e.Key is Key.Y or Key.Z) { _pose.Scene.Redo(); e.Handled = true; }

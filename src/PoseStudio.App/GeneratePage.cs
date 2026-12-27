@@ -59,6 +59,8 @@ internal sealed partial class GeneratePage : AreaPage
         Side = new DockPanel { Children = { foot, _tabs } };
 
         _view.Tapped1 += () => { if (_shown is { Done: true } r) _host.Run(() => Open?.Invoke(r) ?? Task.CompletedTask); };
+        // Das Rad blättert; der Fokus wandert mit, damit danach auch die Pfeiltasten hier ankommen statt im Prompt
+        _view.Focusable = true; _view.Wheeled += n => { _view.Focus(); Step(n); };
         _empty.TextAlignment = TextAlignment.Center; _empty.HorizontalAlignment = HorizontalAlignment.Center; _empty.VerticalAlignment = VerticalAlignment.Center; _empty.IsHitTestVisible = false;
         _statusBox = new LayoutTransformControl { Child = new Border { Padding = new Thickness(14, 8), Child = new StackPanel { Spacing = 6, Children = { _progress, _status } } } };
         _stripBox = new LayoutTransformControl { Child = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Padding = new Thickness(14, 0, 14, 10), Content = _strip } };
@@ -146,7 +148,7 @@ internal sealed partial class GeneratePage : AreaPage
         try
         {
             string? file = r.File is { } f ? r.IsVideo ? ResultStore.PosterOf(f) : f : null; var preview = r.Preview;
-            var b = await Task.Run(() => r.Done && file != null && File.Exists(file) ? new Bitmap(file) : preview != null ? new Bitmap(new MemoryStream(preview)) : null);
+            var b = await Task.Run(() => !ReferenceEquals(_shown, r) ? null : r.Done && file != null && File.Exists(file) ? new Bitmap(file) : preview != null ? new Bitmap(new MemoryStream(preview)) : null);
             if (ReferenceEquals(_shown, r) && b != null) _view.Show(b, same); else b?.Dispose();
         }
         catch (Exception) { }   // unlesbare Vorschau: das nächste Bild kommt gleich
@@ -166,6 +168,19 @@ internal sealed partial class GeneratePage : AreaPage
         _follow = !r.Done; if (r.Done) Show(r); else if (_hub.Queue.Current is { Preview: not null } now) Show(now); Mark();
     }
 
+    /// <summary>Blättern wie in der Leiste: +1 zum älteren Bild, −1 zum neueren; vor dem neuesten steht das gerade entstehende.</summary>
+    public void Step(int by)
+    {
+        var list = _hub.Results.Done.ToList(); if (_hub.Queue.Current is { Done: false } now) list.Insert(0, now); if (list.Count == 0) return;
+        int at = _follow && _hub.Queue.Current is { Done: false } ? 0 : _shown == null ? -1 : list.IndexOf(_shown), to = Math.Clamp(at + by, 0, list.Count - 1); if (to == at) return;
+        Choose(list[to]);
+        // Die Leiste wächst mit, sonst fehlt das gezeigte Bild darin
+        int done = list.Take(to + 1).Count(i => i.Done); if (done > _stripCount) { _stripCount = done + 11; ShowStrip(); }
+        foreach (var (r, b) in _stripTiles) if (ReferenceEquals(r, list[to])) Dispatcher.UIThread.Post(() => b.BringIntoView(), DispatcherPriority.Background);
+    }
+
+    private int _stripCount = 12;
+
     private void Mark()
     {
         foreach (var (r, b) in _stripTiles) { bool on = ReferenceEquals(r, _shown) || _follow && ReferenceEquals(r, _hub.Queue.Current); b.BorderThickness = new Thickness(on ? 3 : 1); b[!Avalonia.Controls.Primitives.TemplatedControl.BorderBrushProperty] = Res(on ? "Acc" : "Edge"); }
@@ -174,10 +189,11 @@ internal sealed partial class GeneratePage : AreaPage
     /// <summary>Leiste unter dem Bild: zuerst das laufende, dann wartende, dann die neuesten fertigen Bilder.</summary>
     private void ShowStrip()
     {
+        if (_follow) _stripCount = 12;
         foreach (var (item, update) in _live) item.Changed -= update;
         _live.Clear(); foreach (var (_, old) in _stripTiles) Free(old); _stripTiles.Clear(); _strip.Children.Clear(); _current = _hub.Queue.Current;
         var waiting = _hub.Results.Items.Where(i => !i.Done && !ReferenceEquals(i, _current)).Reverse().Take(5);
-        foreach (var r in (_current == null ? [] : new[] { _current }).Concat(waiting).Concat(_hub.Results.Done.Take(12)))
+        foreach (var r in (_current == null ? [] : new[] { _current }).Concat(waiting).Concat(_hub.Results.Done.Take(_stripCount)))
         {
             var img = new Image { Width = 62, Height = 78, Stretch = Stretch.UniformToFill }; var b = Kit.Button("", () => Choose(r)); b.Padding = new Thickness(0); b.ClipToBounds = true; b.Content = img;
             if (r.Done) { Avalonia.Automation.AutomationProperties.SetName(b, r.Caption); _ = LoadAsync(img, _hub.ThumbAsync(r)); }

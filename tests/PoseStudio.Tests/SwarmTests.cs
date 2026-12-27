@@ -350,6 +350,25 @@ public sealed class SwarmTests : IDisposable
     });
 
     [Fact]
+    public Task Generieren_blättert_mit_Mausrad_und_Pfeiltasten() => ViewTests.Run(async () =>
+    {
+        string dir = Path.Combine(_dir, "Ergebnisse"); Directory.CreateDirectory(dir); var names = Enumerable.Range(0, 30).Select(i => $"2026010{i / 10 + 1}-0000{i % 10}0-1.png").Reverse().ToList();
+        foreach (var n in names) File.WriteAllBytes(Path.Combine(dir, n), FakeSwarm.Png); File.WriteAllText(Path.Combine(dir, "results.json"), System.Text.Json.JsonSerializer.Serialize(names));
+        var s = Settings.Load(_dir); s.ResultsFolder = dir; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Model = "Illustrious/wai" }; var (win, view) = await ViewTests.Open(1280, 800, s); view.GoTo(Area.Generate); await ViewTests.Settle(win);
+        var page = view.Generate; var done = view.Hub.Results.Done.ToList(); Assert.Equal(30, done.Count); int At() => done.IndexOf(page.ShownItem!); var viewer = win.GetVisualDescendants().OfType<ImageViewer>().First(v => v.IsEffectivelyVisible);
+        var mid = Avalonia.VisualExtensions.TranslatePoint(viewer, new Avalonia.Point(viewer.Bounds.Width / 2, viewer.Bounds.Height / 2), win)!.Value;
+        void Wheel(double y) => win.MouseWheel(mid, new Avalonia.Vector(0, y)); void Key(Avalonia.Input.PhysicalKey k) => win.KeyPressQwerty(k, Avalonia.Input.RawInputModifiers.None);
+        Assert.Equal(0, At()); Wheel(1); Assert.Equal(0, At()); Wheel(-1); Assert.Equal(1, At()); Assert.Equal(1, viewer.Zoom); Wheel(-0.5); Assert.Equal(1, At()); Wheel(-0.5); Assert.Equal(2, At()); Wheel(1); Assert.Equal(1, At());
+        Key(Avalonia.Input.PhysicalKey.ArrowRight); Assert.Equal(2, At()); Key(Avalonia.Input.PhysicalKey.ArrowLeft); Key(Avalonia.Input.PhysicalKey.ArrowLeft); Key(Avalonia.Input.PhysicalKey.ArrowLeft); Assert.Equal(0, At());
+        // Im Prompt gehören die Pfeile dem Text, nach dem Mausrad über dem Bild wieder dem Bild
+        var box = win.GetVisualDescendants().OfType<TextBox>().First(t => t.IsEffectivelyVisible); box.Focus(); Key(Avalonia.Input.PhysicalKey.ArrowRight); Assert.Equal(0, At()); Wheel(-1); Key(Avalonia.Input.PhysicalKey.ArrowRight); Assert.Equal(2, At());
+        for (int i = 0; i < 40; i++) Wheel(-1); Assert.Equal(29, At()); await ViewTests.Settle(win); var tile = page.Strip.Single(t => ReferenceEquals(t.Item, page.ShownItem)).Tile; double x = Avalonia.VisualExtensions.TranslatePoint(tile, default, win)!.Value.X; Assert.InRange(x, 0, 900); await Until(() => viewer.Image != null, "Bild"); ViewTests.Shot(win, "generieren-blaettern");
+        // Angeklickt öffnet sich die Großansicht, dort vergrößert das Rad
+        win.MouseDown(mid, Avalonia.Input.MouseButton.Left); win.MouseUp(mid, Avalonia.Input.MouseButton.Left); ImageViewer? Big() => win.GetVisualDescendants().OfType<ImageViewer>().LastOrDefault(v => v.IsEffectivelyVisible && !ReferenceEquals(v, viewer)); await Until(() => Big()?.Image != null, "groß");
+        Wheel(2); Assert.True(Big()!.Zoom > 1.3); Assert.Equal(29, At()); Key(Avalonia.Input.PhysicalKey.ArrowLeft); Assert.Equal(29, At()); await Until(() => win.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.StartsWith("29 / 30") == true), "Pfeil in der Großansicht"); win.Close();
+    });
+
+    [Fact]
     public async Task Vorschaubild_mehrfach_zugleich_angefordert()
     {
         string cache = Path.Combine(_dir, "klein"), png = Path.Combine(_dir, "gross.png"); Directory.CreateDirectory(_dir); File.WriteAllBytes(png, FakeSwarm.Png); var item = new ResultItem { File = png, Done = true }; var list = new ResultList(Path.Combine(_dir, "liste"));
