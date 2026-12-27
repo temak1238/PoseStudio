@@ -405,6 +405,7 @@ public sealed class SwarmSettings
         var b = new JsonObject();
         foreach (var (k, v) in p)
             if (!NotInBase.Contains(k) && !k.StartsWith("refiner")) b[k] = v?.DeepClone();
+        if (OwnSegmentModel(b["segmentmodel"], Model)) b.Remove("segmentmodel");   // hat BuildParams gesetzt, gilt nur für dieses Modell
         Base = b;
     }
 
@@ -483,9 +484,14 @@ public sealed class SwarmSettings
             // Renderbilder aus Pose Studio nicht vorverarbeiten: sonst macht SwarmUI daraus automatisch ein OpenPose-Skelett und anima_3dpose sieht die Pose nicht.
             // Eigene Bilder: SwarmUI erzeugt das Steuerbild mit dem gewählten Preprocessor.
             p["controlnetpreprocessor"] = string.IsNullOrWhiteSpace(ControlPreprocessor) ? "None" : ControlPreprocessor;
+            // Sonst malt SwarmUI Gesicht und Hände mit demselben ControlNet, das dann das Steuerbild der ganzen Figur auf den kleinen Ausschnitt legt.
+            // Mit ausdrücklich genanntem Modell beginnt der Bereich wieder beim Modell samt LoRAs, ohne ControlNet.
+            if (!p.ContainsKey("segmentmodel") && !string.IsNullOrWhiteSpace(Model) && p["prompt"]!.ToString().Contains("<segment:", StringComparison.OrdinalIgnoreCase)) p["segmentmodel"] = Model;
         }
         return p;
     }
+
+    private static bool OwnSegmentModel(JsonNode? segment, string? model) => segment != null && model != null && AnimaBlocks.Key(segment.ToString()).Equals(AnimaBlocks.Key(model), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Nachbessern: dieselben Parameter (mit dem tatsächlichen Seed des Bildes) plus Refiner-Durchgang.</summary>
     /// <param name="familyOf">Modellfamilie zu einer Modell-Id (aus der Modellliste des Servers), für die passende VAE
@@ -506,6 +512,7 @@ public sealed class SwarmSettings
             p["initimage"] = resultImage;
             p["initimagecreativity"] = 0;
         }
+        if (OwnSegmentModel(p["segmentmodel"], p["model"]?.ToString())) p.Remove("segmentmodel");   // hier lässt SwarmUI das ControlNet selbst weg, und ein eigenes Modell zum Nachbessern soll auch für die Bereiche gelten
         p["images"] = 1;
         p["seed"] = seed;
         p["refinercontrolpercentage"] = RefinerControl;

@@ -329,4 +329,42 @@ public sealed class SwarmTests : IDisposable
         await Show(); var a = win.TouchBegin(mid); var b = win.TouchBegin(mid + new Avalonia.Point(60, 0)); win.TouchMove(b, mid + new Avalonia.Point(160, 0)); win.TouchEnd(b, mid + new Avalonia.Point(160, 0)); win.TouchEnd(a, mid); await Task.Delay(400); Assert.True(Big()!.Zoom > 1.5); var t = win.TouchBegin(mid); win.TouchEnd(t, mid); await Task.Delay(400); Assert.NotNull(Big()); ((IHost)view).Close(null); await ViewTests.Settle(win);
         await Show(); t = win.TouchBegin(mid); win.TouchEnd(t, mid); await Until(() => Big() == null, "Tippen schließt"); await Task.Delay(600); await Show(); Click(); Click(); await Task.Delay(400); Assert.True(Big()?.Zoom > 2, "Doppelklick vergrößert"); win.Close();
     });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(600, 900)]
+    public Task Groß_ansehen_blättert_per_Wischen_und_Pfeilen(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 3, Model = "Illustrious/wai" };
+        var (win, view) = await ViewTests.Open(w, h, s); await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == 3 && !view.Hub.Queue.Running, "Bilder"); view.GoTo(Area.Results); await ViewTests.Settle(win);
+        _ = view.Results.OpenAsync(view.Hub.Results.Done.First()); ImageViewer? Big() => win.GetVisualDescendants().OfType<ImageViewer>().LastOrDefault(v => v.IsEffectivelyVisible); await Until(() => Big()?.Image != null, "groß"); await ViewTests.Settle(win);
+        Button? Arrow(string name) => win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == name); bool At(int n) => win.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.StartsWith($"{n} / 3") == true);
+        var mid = new Avalonia.Point(w / 2, h / 2);
+        async Task Swipe(double dx, double dy = 0) { var old = Big()!.Image; var t = win.TouchBegin(mid); for (int i = 1; i <= 4; i++) win.TouchMove(t, mid + new Avalonia.Point(dx * i / 4, dy * i / 4)); win.TouchEnd(t, mid + new Avalonia.Point(dx, dy)); await Task.Delay(450); Assert.NotNull(Big()); }
+        Assert.True(At(1)); Assert.Null(Arrow("Vorheriges Bild")); ViewTests.Shot(win, $"blaettern-{w}");
+        await Swipe(200); Assert.True(At(1)); await Swipe(-25); Assert.True(At(1)); await Swipe(-60, 200); Assert.True(At(1)); await Swipe(-200); Assert.True(At(2)); ViewTests.Shot(win, $"blaettern-mitte-{w}");
+        var left = Arrow("Vorheriges Bild")!; var right = Arrow("Nächstes Bild")!; double X(Button b) => Avalonia.VisualExtensions.TranslatePoint(b, new Avalonia.Point(b.Bounds.Width / 2, b.Bounds.Height / 2), win)!.Value.X; Assert.True(X(left) < 60 && X(right) > w - 60); ViewTests.CheckFits(win);
+        void Click(Button b) { var c = Avalonia.VisualExtensions.TranslatePoint(b, new Avalonia.Point(b.Bounds.Width / 2, b.Bounds.Height / 2), win)!.Value; win.MouseDown(c, Avalonia.Input.MouseButton.Left); win.MouseUp(c, Avalonia.Input.MouseButton.Left); }
+        Click(right); await Task.Delay(450); Assert.True(At(3)); Assert.Null(Arrow("Nächstes Bild")); await Swipe(200); Assert.True(At(2));
+        win.MouseWheel(mid, new Avalonia.Vector(0, 4)); await Swipe(-200); Assert.True(At(2) && Big()!.Zoom > 1.5, "vergrößert verschiebt Ziehen nur"); win.Close();
+    });
+
+    [Fact]
+    public async Task Vorschaubild_mehrfach_zugleich_angefordert()
+    {
+        string cache = Path.Combine(_dir, "klein"), png = Path.Combine(_dir, "gross.png"); Directory.CreateDirectory(_dir); File.WriteAllBytes(png, FakeSwarm.Png); var item = new ResultItem { File = png, Done = true }; var list = new ResultList(Path.Combine(_dir, "liste"));
+        for (int i = 0; i < 20; i++) { var all = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => list.ThumbAsync(item, cache))); Assert.All(all, b => Assert.True(b is { Length: > 100 })); Assert.Single(Directory.GetFiles(cache)); Directory.Delete(cache, true); }
+    }
+
+    [Fact]
+    public void Refiner_für_Bereiche_bekommen_kein_ControlNet()
+    {
+        var s = new SwarmSettings { Prompt = "1girl", Model = "Anima/tief", UseControlNet = true, ControlModel = "pose", Loras = { new SwarmLora { Name = "Stil/a", Weight = 0.4 } } };
+        Assert.False(s.BuildParams("", 512, 512, "bild").ContainsKey("segmentmodel"));   // ohne Bereiche unnötig
+        s.Segments.Add(new SegmentRefiner { Name = "Gesicht", Target = "yolo-face.pt" }); var p = s.BuildParams("", 512, 512, "bild"); Assert.Equal("Anima/tief", p["segmentmodel"]!.ToString());
+        Assert.False(s.BuildParams("", 512, 512, null).ContainsKey("segmentmodel"));     // ohne ControlNet auch
+        s.RefinerModel = "Illustrious/wai"; Assert.False(s.BuildRefine(p, 1).ContainsKey("segmentmodel"));
+        var next = new SwarmSettings(); next.ImportFrom(p, null); Assert.False(next.Base!.ContainsKey("segmentmodel"));   // klebt nicht am nächsten Modell
+        p["segmentmodel"] = "Anima/anderes"; next.ImportFrom(p, null); next.UseControlNet = true; next.ControlModel = "pose"; Assert.Equal("Anima/anderes", next.BuildParams("", 512, 512, "bild")["segmentmodel"]!.ToString());
+    }
 }

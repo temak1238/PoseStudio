@@ -61,7 +61,7 @@ public static class AnimaBlocks
         return m.Groups[1].Value.StartsWith('2') ? 40 : 52;
     }
 
-    private static string Key(string name) => name.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) ? name[..^12] : name;
+    internal static string Key(string name) => name.EndsWith(".safetensors", StringComparison.OrdinalIgnoreCase) ? name[..^12] : name;
 
     /// <summary>Blockzahl eines Modells: beim Server aus der Datei gelesen (<paramref name="detected"/>), sonst frühere Einstellung, sonst Schätzung
     /// aus dem Dateinamen. Was in der Datei steht, gilt immer: Eine alte Einstellung darf es nicht überstimmen. Andere Modelle als Anima = 28.</summary>

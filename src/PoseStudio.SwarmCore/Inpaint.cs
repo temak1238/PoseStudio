@@ -105,7 +105,7 @@ public static class Inpaint
         return x1 < 0 ? null : (x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 
-    private static readonly string[] DropPrefixes = { "initimage", "maskimage", "controlnet", "refiner", "maskshrinkgrow", "maskblur", "maskgrow", "segmenttargetresolution", "posestudio" };
+    private static readonly string[] DropPrefixes = { "initimage", "maskimage", "controlnet", "refiner", "maskshrinkgrow", "maskblur", "maskgrow", "segmenttargetresolution", "segmentmodel", "posestudio" };
 
     /// <summary>Parameter für SwarmUI. <paramref name="baseParams"/> sind die Parameter, mit denen das Bild entstand (Modell, LoRAs,
     /// Sampler …); ohne sie die aktuellen Einstellungen. Bild und Maske als data-URL in Originalgröße.</summary>

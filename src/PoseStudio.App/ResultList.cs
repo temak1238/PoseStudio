@@ -134,10 +134,13 @@ public sealed class ResultList
         string from = i.IsVideo ? ResultStore.PosterOf(file) : file, small = Path.Combine(cache, Path.GetFileName(file) + ".jpg");
         return await Task.Run(() =>
         {
-            if (System.IO.File.Exists(small)) return System.IO.File.ReadAllBytes(small);
+            try { if (System.IO.File.Exists(small)) return System.IO.File.ReadAllBytes(small); } catch (IOException) { }   // gerade in Arbeit: selbst erzeugen
             if (!System.IO.File.Exists(from)) return null;
             var p = Images.Decode(System.IO.File.ReadAllBytes(from), 420, false); var jpg = Images.Encode(p.Data, p.Width, p.Height, false, 86);
-            try { Directory.CreateDirectory(cache); System.IO.File.WriteAllBytes(small, jpg); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            // Mehrere Kacheln können dasselbe Bild zugleich anfordern: erst fertig schreiben, dann umbenennen
+            string part = $"{small}.{Guid.NewGuid():N}.neu";
+            try { Directory.CreateDirectory(cache); System.IO.File.WriteAllBytes(part, jpg); System.IO.File.Move(part, small, true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { try { System.IO.File.Delete(part); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { } }
             return jpg;
         });
     }

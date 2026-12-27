@@ -166,24 +166,27 @@ internal sealed class ResultsPage : AreaPage
 
     // ================================================================= Groß ansehen
 
-    /// <summary>Bild über die ganze Fläche, mit Blättern in der Reihenfolge der Kacheln.</summary>
+    /// <summary>Bild über die ganze Fläche, mit Blättern in der Reihenfolge der Kacheln: Wischen, Pfeile neben dem Bild oder Pfeiltasten.</summary>
     public async Task OpenAsync(ResultItem r)
     {
         if (r.IsVideo) { if (Device.Open is { } open) await open(r.File!); else if (OperatingSystem.IsWindows()) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.File!) { UseShellExecute = true }); return; }
-        var list = Filtered.Where(i => i is { Done: true, IsVideo: false }).ToList(); if (!list.Contains(r)) list = [r];
+        var list = Filtered.Where(i => i is { Done: true, IsVideo: false }).ToList(); if (!list.Contains(r)) list = _hub.Results.Done.Where(i => !i.IsVideo).ToList(); if (!list.Contains(r)) list = [r];
         int at = list.IndexOf(r); bool closed = false; var view = new ImageViewer(); view.SingleTapped += () => { if (view.Zoom <= 1.01 && view.IsAttachedToVisualTree()) _host.Close(null); };   // vergrößert schließen nur noch ✕ und Esc
         var text = new TextBlock { Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }; Button star = null!;
+        Button Arrow(string kind, string name, int step, HorizontalAlignment side) { var b = Kit.Icon(kind, name, () => Go(at + step)); b.Width = b.Height = 56; b.CornerRadius = new CornerRadius(28); b.Opacity = 0.8; b.Margin = new Thickness(12); b.HorizontalAlignment = side; b.VerticalAlignment = VerticalAlignment.Center; b.Focusable = false; return b; }
+        Button before = null!, after = null!; before = Arrow("left", "Vorheriges Bild", -1, HorizontalAlignment.Left); after = Arrow("right", "Nächstes Bild", 1, HorizontalAlignment.Right);
+        view.CanSwipe = step => at + step >= 0 && at + step < list.Count; view.Swiped += step => Go(at + step);
         async void Go(int to)
         {
-            at = Math.Clamp(to, 0, list.Count - 1); var now = list[at]; text.Text = $"{at + 1} / {list.Count}   {now.Caption}"; star.Content = now.Starred ? "★" : "☆";
-            try { var b = await Task.Run(() => new Bitmap(now.File!)); if (ReferenceEquals(list[at], now) && !closed) view.Show(b); else b.Dispose(); } catch (Exception ex) { text.Text = "Das Bild lässt sich nicht öffnen: " + ex.Message; }
+            at = Math.Clamp(to, 0, list.Count - 1); var now = list[at]; text.Text = $"{at + 1} / {list.Count}   {now.Caption}"; star.Content = now.Starred ? "★" : "☆"; before.IsVisible = at > 0; after.IsVisible = at < list.Count - 1;
+            try { var b = await Task.Run(() => new Bitmap(now.File!)); if (ReferenceEquals(list[at], now) && !closed) view.Show(b); else b.Dispose(); } catch (Exception ex) { if (!ReferenceEquals(list[at], now) || closed) return; view.Show(null); text.Text = "Das Bild lässt sich nicht öffnen: " + ex.Message; }
         }
         star = Kit.Icon("clear", "Stern", () => _host.Run(async () => { await _hub.ToggleStarAsync(list[at]); star.Content = list[at].Starred ? "★" : "☆"; }));
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"), ColumnSpacing = 8, Margin = new Thickness(12), Children = { Kit.Icon("left", "Vorheriges Bild", () => Go(at - 1)), Kit.Icon("right", "Nächstes Bild", () => Go(at + 1)), text, star,
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 8, Margin = new Thickness(12), Children = { text, star,
             Kit.Button("Nachbessern", () => _host.Run(async () => { await _hub.RefineAsync(list[at]); _host.Say("Nachbessern ist eingereiht."); })), Kit.Icon("clear", "Schließen", () => _host.Close(null)) } };
         for (int i = 0; i < bar.Children.Count; i++) Grid.SetColumn(bar.Children[i], i);
         DockPanel.SetDock(bar, Dock.Top);
-        var all = new DockPanel { Background = Brushes.Black, Focusable = true, Children = { bar, view } };
+        var all = new DockPanel { Background = Brushes.Black, Focusable = true, Children = { bar, new Panel { Children = { view, before, after } } } };
         all.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Left) { Go(at - 1); e.Handled = true; } else if (e.Key == Avalonia.Input.Key.Right) { Go(at + 1); e.Handled = true; } };
         all.AttachedToVisualTree += (_, _) => all.Focus(); Go(at);
         await _host.ShowFullAsync(all); closed = true; view.Show(null); if (_hub.Results.Items.Contains(list[at])) Select(list[at]);
