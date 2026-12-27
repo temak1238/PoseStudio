@@ -39,6 +39,34 @@ public sealed class SceneTests : IDisposable
         Assert.Equal(2, s.Figures.Count); Assert.Equal("kurz", s.Figures[0].HairStyle.Style); Assert.Equal(75, s.Figures[0][id].BendValue, 1);
     }
 
+    /// <summary>Realistisch mit Anime-Gesicht trägt dasselbe Gesicht wie die Anime-Figur, nicht das frühere mit den Punktaugen; Frisur und Hut ändern daran nichts.</summary>
+    [Theory]
+    [InlineData(FigureStyle.RealFemale, FigureStyle.AnimeFemale)]
+    [InlineData(FigureStyle.RealMale, FigureStyle.AnimeMale)]
+    public void Anime_Gesicht_ist_bei_Realistisch_dasselbe_wie_bei_Anime(FigureStyle real, FigureStyle anime)
+    {
+        static Mannequin Make(FigureStyle style, string face, string? hat = null)
+        {
+            var m = new Mannequin(); m.SetFace(face); m.SetFigure(style, true, new Proportions()); m.SetClothing(new ClothingSettings { RealHat = hat ?? "none" }); m.SetEyeColor("#3F8A4A"); return m;
+        }
+        // Teile des Gesichts mit Lage zur Nase, auf die Kopfgröße bezogen
+        static List<(MaterialKind Kind, int Points, double X, double Y)> Face(Mannequin m)
+        {
+            var parts = m["head"].Parts.Where(p => p.Kind is MaterialKind.EyeWhite or MaterialKind.Iris or MaterialKind.EyeColor or MaterialKind.EyeLight or MaterialKind.Line or MaterialKind.Mouth or MaterialKind.LipsSoft).ToList();
+            var mid = parts.Select(p => (p.Kind, p.LocalPos.Length, X: p.LocalPos.Average(q => q.X), Y: p.LocalPos.Average(q => q.Y))).ToList();
+            double size = mid.Max(p => p.Y) - mid.Min(p => p.Y), low = mid.Min(p => p.Y);
+            return mid.Select(p => (p.Kind, p.Length, p.X / size, (p.Y - low) / size)).OrderBy(p => p.Kind).ThenBy(p => p.Length).ThenBy(p => p.Item3).ToList();
+        }
+        var want = Face(Make(anime, FaceKinds.Anime)); Assert.Contains(want, p => p.Kind == MaterialKind.EyeLight);
+        foreach (var hat in new[] { null, MhCloth.All.First(c => c.Slot == "hat" && c.Delete.Length > 0).Id })
+        {
+            var m = Make(real, FaceKinds.Anime, hat); var got = Face(m); Assert.Equal(want.Count, got.Count);
+            foreach (var (a, b) in want.Zip(got)) { Assert.Equal(a.Kind, b.Kind); Assert.Equal(a.Points, b.Points); Assert.InRange(b.X - a.X, -0.03, 0.03); Assert.InRange(b.Y - a.Y, -0.03, 0.03); }
+            Assert.Equal(Make(anime, FaceKinds.Anime).ColorOf(MaterialKind.Iris), m.ColorOf(MaterialKind.Iris));
+        }
+        Assert.DoesNotContain(Face(Make(real, FaceKinds.Real)), p => p.Kind == MaterialKind.EyeLight);
+    }
+
     [Fact]
     public void Stilwechsel_behält_Pose_Auswahl_und_eigene_Farbe()
     {

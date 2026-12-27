@@ -131,8 +131,17 @@ public sealed partial class Mannequin
         }
         int headJ = jIdx["head"];
         double HeadW(int i) => weights[i].Where(w => w.J == headJ).Sum(w => w.W);
-        var region = new HashSet<int>(); var faceC = new Point3D();
-        if (Face == FaceKinds.Anime) (region, faceC) = ShapeFace(a, pos, HeadW);
+        bool anime = Face == FaceKinds.Anime;
+        var region = new HashSet<int>(); var covered = new HashSet<int>(); var faceC = new Point3D();
+        var animeHead = anime ? BodySculpt.AnimeHeadShape.For(female) : null; var animeAt = new Point3D();
+        var realPos = pos; Func<Point3D, double, Point3D>? toAnime = null;
+        if (animeHead != null)
+        {
+            realPos = (Point3D[])pos.Clone();
+            (region, covered, faceC, animeAt) = FitAnimeHead(a, pos, HeadW, animeHead);
+            toAnime = AnimeWarp(a, realPos, HeadW, animeHead, faceC, female);
+        }
+        Point3D OnBody(System.Numerics.Vector3 p) => new(animeAt.X + p.X * AnimeHeadScale, animeAt.Y + p.Y * AnimeHeadScale, animeAt.Z + p.Z * AnimeHeadScale);
 
         // Ruhe-Systeme (Bind) top-down: Eltern-Bind × Ruhe-Ausrichtung, dann kleinste Drehung auf die MakeHuman-Knochenrichtung
         var rot = new Dictionary<string, Matrix3D>();
@@ -162,7 +171,7 @@ public sealed partial class Mannequin
         }
         if (region.Count > 0)
         {
-            // geglättetes Gesicht: nach innen gefaltete Flächen liegen auf der neuen Oberfläche doppelt (Eigenschatten-Streifen) – weglassen
+            // Anime-Kopf: nach innen gefaltete Flächen (Mund, Lider, Ohren) liegen doppelt (Eigenschatten-Streifen) – weglassen
             var keep = new List<int>(tris.Count);
             for (int t = 0; t < tris.Count; t += 3)
             {
@@ -170,7 +179,8 @@ public sealed partial class Mannequin
                 var fn = Vector3D.CrossProduct(pos[tris[t + 1]] - p0, pos[tris[t + 2]] - p0);
                 bool inside = region.Contains(tris[t]) && region.Contains(tris[t + 1]) && region.Contains(tris[t + 2])
                               && Vector3D.DotProduct(fn, p0 - faceC) < 0;
-                if (!inside) keep.AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
+                if (inside || covered.Contains(tris[t]) && covered.Contains(tris[t + 1]) && covered.Contains(tris[t + 2])) continue; // innen oder ganz unter dem Anime-Kopf
+                keep.AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
             }
             tris = keep;
         }
@@ -244,10 +254,11 @@ public sealed partial class Mannequin
         }
         var zs = clothes.Select(c => c.Cloth.ZDepth).Distinct().OrderBy(z => z).ToList();
         var prepared = clothes.Select(c => (Geo: PrepareCloth(c.Cloth, zs.IndexOf(c.Cloth.ZDepth)), c.Kind)).ToList();
+        var under = new HashSet<int>();
         if (clothes.Count > 0)
         {
             // Haut unter der Kleidung etwas nach innen legen (sonst sticht sie an engen Stellen durch); am Rand weniger
-            var under = new HashSet<int>();
+
             foreach (var (c, _) in clothes)
                 for (int i = 0; i < c.Ref.Length; i++) if (c.W[i] > 0.05f) under.Add(a.Nearest != null ? a.Nearest[c.Ref[i]] : c.Ref[i]);
             var edge = new HashSet<int>();
@@ -266,12 +277,13 @@ public sealed partial class Mannequin
         {
             int cn = c.Count;
             var P = new Point3D[cn]; var Wt = new (int J, double W)[cn][];
+            bool onHead = toAnime != null && c.Slot is ("hair" or "hat"); var src = onHead ? realPos : pos; // Frisur und Hut: am ursprünglichen Kopf anlegen, dann verformen
             var s3 = new double[3];
             for (int ax = 0; ax < 3; ax++)
             {
                 var (ia, ib, d) = c.Scale[ax];
                 if (d <= 0) { s3[ax] = 1; continue; }
-                var pa = pos[ia]; var pb = pos[ib];
+                var pa = src[ia]; var pb = src[ib];
                 double dist = ax == 0 ? Math.Abs(pa.X - pb.X) : ax == 1 ? Math.Abs(pa.Y - pb.Y) : Math.Abs(pa.Z - pb.Z);
                 s3[ax] = dist / (d * 0.1);
             }
@@ -282,7 +294,7 @@ public sealed partial class Mannequin
                 {
                     int r = c.Ref[i * 3 + k]; double w = c.W[i * 3 + k];
                     if (w == 0) continue;
-                    acc += (Vector3D)pos[r] * w;
+                    acc += (Vector3D)src[r] * w;
                     foreach (var (jj, ww) in weights[r]) wsum[jj] = (wsum.TryGetValue(jj, out var o) ? o : 0) + ww * w;
                 }
                 acc += new Vector3D(c.Off[i * 3] * 0.1 * s3[0], c.Off[i * 3 + 1] * 0.1 * s3[1], c.Off[i * 3 + 2] * 0.1 * s3[2]);
@@ -290,6 +302,7 @@ public sealed partial class Mannequin
                 var top = wsum.OrderByDescending(kv => kv.Value).Take(4).ToList(); double sw = top.Sum(kv => kv.Value);
                 Wt[i] = top.Select(kv => (kv.Key, kv.Value / sw)).ToArray();
             }
+            if (onHead) System.Threading.Tasks.Parallel.For(0, cn, i => P[i] = toAnime!(P[i], c.Slot == "hat" ? 0.0040 : 0.0022));
             var T = new List<int>();
             for (int f = 0; f < c.Faces.Length; f += 4)
             {
@@ -312,7 +325,16 @@ public sealed partial class Mannequin
         Point3D H(Point3D p) => hb.Transform(p);
         var headTris = byJoint.TryGetValue(headJ, out var ht) ? ht : new List<int>();
         var headMesh = new MeshGeometry3D();
-        foreach (var v in headTris) { headMesh.Positions.Add(H(pos[v])); headMesh.TriangleIndices.Add(headMesh.Positions.Count - 1); }
+        // Kopf ohne Rücksicht auf Hüte (die blenden Haut aus): alle Flächen mit Kopfgewicht
+        var full = new MeshGeometry3D();
+        for (int f = 0; f < a.Body.Length; f += 4)
+        {
+            if (HeadW(a.Body[f]) < 0.2) continue;
+            var q = a.Body[f + 3] >= 0 ? new[] { 0, 1, 2, 0, 2, 3 } : new[] { 0, 1, 2 };
+            foreach (int k in q) { full.Positions.Add(H(pos[a.Body[f + k]])); full.TriangleIndices.Add(full.Positions.Count - 1); }
+        }
+        if (anime) headMesh = full;
+        else foreach (var v in headTris) { headMesh.Positions.Add(H(pos[v])); headMesh.TriangleIndices.Add(headMesh.Positions.Count - 1); }
         var eyeC = new Dictionary<int, Point3D>();
         foreach (var (side, faces) in new[] { (1, a.EyeL), (-1, a.EyeR) })
         {
@@ -320,7 +342,7 @@ public sealed partial class Mannequin
             var c = new Vector3D();
             foreach (var v in faces.Where(v => v >= 0).Distinct()) c += (Vector3D)H(pos[v]);
             eyeC[side] = (Point3D)(c / faces.Where(v => v >= 0).Distinct().Count());
-            if (Face == FaceKinds.Anime) continue;
+            if (anime) { eyeC[side] = H(OnBody(new System.Numerics.Vector3(0, animeHead!.EyeY, animeHead.Nose.Z))); continue; }
             for (int f = 0; f < faces.Length; f += 4)
                 foreach (var v in faces[f + 3] >= 0 ? new[] { faces[f], faces[f + 1], faces[f + 2], faces[f], faces[f + 2], faces[f + 3] } : new[] { faces[f], faces[f + 1], faces[f + 2] })
                 {
@@ -334,8 +356,32 @@ public sealed partial class Mannequin
             var iris = BodyBuilder.Decals.Of(eye);
             AddPart("head", iris.Ellipse(ec.X, ec.Y, r * 0.52, r * 0.52, 0, 0.0004), MaterialKind.Iris, true);
         }
-        if (Face == FaceKinds.Anime) BuildAnimeFace(headMesh, eyeC, female);
-        _mhNose = headMesh.Positions.Count > 0 ? headMesh.Positions.Where(p => Math.Abs(p.X) < 0.01).MaxBy(p => p.Z) : new Point3D(0, 0.08, 0.1);
+        // Ohr unter Haaren oder Mütze? Strahl von der Ohrmitte nach außen
+        bool EarHidden(int side)
+        {
+            foreach (var (geo, kind) in prepared)
+            {
+                if (kind is not (MaterialKind.Hair or MaterialKind.ClothHat)) continue;
+                int hits = 0;
+                foreach (float dy in new[] { -0.012f, 0f, 0.014f })
+                {
+                    var e = OnBody(new System.Numerics.Vector3(side * animeHead!.Ear.X, animeHead.Ear.Y + dy, animeHead.Ear.Z)); bool hit = false;
+                    for (int t = 0; t < geo.T.Count && !hit; t += 3)
+                    {
+                        Point3D p = geo.P[geo.T[t]], q = geo.P[geo.T[t + 1]], r = geo.P[geo.T[t + 2]];
+                        // Lage in der Y-Z-Ebene (baryzentrisch)
+                        double det = (q.Y - p.Y) * (r.Z - p.Z) - (r.Y - p.Y) * (q.Z - p.Z); if (Math.Abs(det) < 1e-12) continue;
+                        double u = ((e.Y - p.Y) * (r.Z - p.Z) - (r.Y - p.Y) * (e.Z - p.Z)) / det, v = ((q.Y - p.Y) * (e.Z - p.Z) - (e.Y - p.Y) * (q.Z - p.Z)) / det;
+                        if (u >= 0 && v >= 0 && u + v <= 1 && (p.X + u * (q.X - p.X) + v * (r.X - p.X) - e.X) * side > -0.012) hit = true;
+                    }
+                    if (hit) hits++;
+                }
+                if (hits >= 2) return true;
+            }
+            return false;
+        }
+        if (animeHead != null) AddAnimeHead(animeHead, p => H(OnBody(p)), d => hb.Transform(d), EarHidden, clothes.SelectMany(c => c.Cloth.Delete).Where(covered.Contains).ToHashSet(), under, covered, pos, H);
+        _mhNose = animeHead != null ? H(OnBody(animeHead.Nose)) : headMesh.Positions.Count > 0 ? headMesh.Positions.Where(p => Math.Abs(p.X) < 0.01).MaxBy(p => p.Z) : new Point3D(0, 0.08, 0.1);
 
         // Kopfhaut: Ellipsoid über dem Schädel (oberhalb der Augen)
         double eyeY = (eyeC[1].Y + eyeC[-1].Y) / 2;
@@ -345,80 +391,56 @@ public sealed partial class Mannequin
             double top = cran.Max(p => p.Y), rx = cran.Max(p => Math.Abs(p.X)), z0 = cran.Min(p => p.Z), z1 = cran.Max(p => p.Z);
             double rz = (z1 - z0) / 2, ry = rz * 0.95;
             _mhScalp = (new Point3D(0, top - ry, (z0 + z1) / 2), new Vector3D(rx, ry, rz));
-            // Kopf ohne Rücksicht auf Hüte (die blenden Haut aus): alle Flächen mit Kopfgewicht
-            var full = new MeshGeometry3D();
-            for (int f = 0; f < a.Body.Length; f += 4)
-            {
-                if (HeadW(a.Body[f]) < 0.2) continue;
-                var q = a.Body[f + 3] >= 0 ? new[] { 0, 1, 2, 0, 2, 3 } : new[] { 0, 1, 2 };
-                foreach (int k in q) { full.Positions.Add(H(pos[a.Body[f + k]])); full.TriangleIndices.Add(full.Positions.Count - 1); }
-            }
-            var sc0 = _mhScalp.Value.C; bool anime = Face == FaceKinds.Anime;
+            var sc0 = _mhScalp.Value.C;
             _mhHairBase = () => MhHairBases.GetOrAdd((female, anime), _ =>
             {
                 var cast = BodyBuilder.Decals.Of(full); var c = new System.Numerics.Vector3((float)sc0.X, (float)sc0.Y, (float)sc0.Z);
-                float e = (float)eyeY;
-                var line = new[] { (0f, 0.064f), (28f, 0.063f), (50f, 0.044f), (66f, -0.004f), (74f, 0.001f), (81f, 0.022f), (106f, 0.022f), (115f, -0.004f), (126f, -0.028f), (150f, -0.044f), (180f, -0.047f) };
+                float e = (float)eyeY, eye = animeHead?.EyeY ?? 0;
+                var line = anime ? animeHead!.HairLine.Select(l => (l.A, (l.Y - eye) * AnimeHeadScale)).ToArray()
+                    : new[] { (0f, 0.064f), (28f, 0.063f), (50f, 0.044f), (66f, -0.004f), (74f, 0.001f), (81f, 0.022f), (106f, 0.022f), (115f, -0.004f), (126f, -0.028f), (150f, -0.044f), (180f, -0.047f) };
                 return HairBase.Build(d =>
                 {
                     var v = new Vector3D(d.X, d.Y, d.Z);
                     var hit = cast.Cast(sc0 + v * 0.25, -v) ?? sc0 + v * 0.09;
                     return new System.Numerics.Vector3((float)hit.X, (float)hit.Y, (float)hit.Z);
-                }, th => e + HairBase.Lerp(line, th), default, c, eyeY + 0.022);
+                }, th => e + HairBase.Lerp(line, th), default, c, eyeY + (animeHead != null ? (animeHead.BrowY - eye) * AnimeHeadScale : 0.022));
             });
         }
     }
 
-    /// <summary>Anime-Gesicht vorbereiten – Gesicht glätten: Die Kopfoberfläche wird um einen Punkt im Kopf als Abstand je Richtung beschrieben und
-    /// dieser Abstand über benachbarte Richtungen gemittelt (Gauß, Breite sigma). Schmale Formen wie Nase, Lippen,
-    /// Augenhöhlen und Ohren verschwinden, die große Eiform von Schädel, Wangen und Kinn bleibt.
-    /// Anime: schmalere Mittelung (weiche Reste von Kinn und Wangen) und etwas schmaleres Kinn.</summary>
-    private static (HashSet<int> Region, Point3D Center) ShapeFace(MhAsset a, Point3D[] pos, Func<int, double> headW)
+    /// <summary>Größe des Anime-Kopfs auf dem realistischen Körper (vor der Kopfskalierung).</summary>
+    private const float AnimeHeadScale = 0.84f;
+    private const double HairLower = 0.24;
+
+    /// <summary>Kopf der Anime-Figur auf den MakeHuman-Körper setzen: Kinnspitze an Kinnspitze. Die MakeHuman-Punkte des Kopfs wandern
+    /// knapp unter seine Oberfläche (Frisuren und Hüte richten sich nach ihnen), zum Hals hin läuft das weich aus.
+    /// Region = verschobene Punkte, Covered = ganz verdeckte, Center = Mitte der Projektion, At = Nullpunkt des Anime-Kopfs.</summary>
+    private static (HashSet<int> Region, HashSet<int> Covered, Point3D Center, Point3D At) FitAnimeHead(MhAsset a, Point3D[] pos, Func<int, double> headW, BodySculpt.AnimeHeadShape shape)
     {
         int n = pos.Length;
         var used = new bool[n];
         foreach (var v in a.Body) if (v >= 0) used[v] = true;
-        Point3D EyeMean(int[] f) { var s = new Vector3D(); int c = 0; foreach (var v in f) if (v >= 0) { s += (Vector3D)pos[v]; c++; } return (Point3D)(s / c); }
-        var el = EyeMean(a.EyeL); var er = EyeMean(a.EyeR);
-        double eyeY = (el.Y + er.Y) / 2, eyeZ = (el.Z + er.Z) / 2;
-        var c0 = new Point3D(0, eyeY - 0.012, eyeZ - 0.09);
         var idx = Enumerable.Range(0, n).Where(i => used[i] && headW(i) > 0.3).ToArray();
-        var dir = new Vector3D[idx.Length]; var r = new double[idx.Length];
-        for (int k = 0; k < idx.Length; k++) { var d = pos[idx[k]] - c0; r[k] = d.Length; d.Normalize(); dir[k] = d; }
-        double sigma = 0.22, inv = 1 / (sigma * sigma);
-        // geglätteter Abstand je Richtung (Gauß über die ursprünglichen Abstände)
-        double Field(Vector3D d)
+        // Kinn: vorderster Punkt der Mitte im untersten Zentimeter des Gesichts
+        var eyes = a.EyeL.Concat(a.EyeR).Where(v => v >= 0).ToArray(); double eyeZ = eyes.Average(v => pos[v].Z);
+        var mid = idx.Where(i => Math.Abs(pos[i].X) < 0.006 && pos[i].Z > eyeZ - 0.02 && headW(i) > 0.9).ToArray();
+        double low = mid.Min(i => pos[i].Y); var chin = pos[mid.Where(i => pos[i].Y < low + 0.012).MaxBy(i => pos[i].Z)];
+        var at = new Point3D(0, chin.Y - 0.006 - shape.Chin.Y * AnimeHeadScale, chin.Z - 0.014 - shape.Chin.Z * AnimeHeadScale); // etwas zurück und tiefer, sonst knickt der Nacken
+        var c0 = at + new Vector3D(shape.Center.X, shape.Center.Y, shape.Center.Z) * AnimeHeadScale;
+        void Project(bool first)
         {
-            double sw = 0, sr = 0;
-            for (int q = 0; q < idx.Length; q++)
-            {
-                double dot = Vector3D.DotProduct(d, dir[q]);
-                if (dot < 0.6) continue;
-                double g = Math.Exp(-(1 - dot) * inv);
-                sw += g; sr += g * r[q];
-            }
-            double rr = sr / sw;
-            // Kinn und Unterkiefer etwas zurück und schmaler, weich nach hinten und oben auslaufend
-            {
-                double down = Math.Clamp((-d.Y - 0.05) / 0.5, 0, 1), front = Math.Clamp((d.Z + 0.2) / 0.6, 0, 1);
-                rr *= 1 - 0.07 * down * down * (3 - 2 * down) * front * front * (3 - 2 * front);
-            }
-            return rr;
-        }
-        void Project()
-        {
-            var res = new Point3D[idx.Length];
             System.Threading.Tasks.Parallel.For(0, idx.Length, k =>
             {
-                double m = Mask(headW(idx[k]));
+                double m = Mask(headW(idx[k])); if (m <= 0) return;
                 var d = pos[idx[k]] - c0; double r0 = d.Length; d.Normalize();
-                res[k] = m <= 0 ? pos[idx[k]] : c0 + d * (m * Field(d) + (1 - m) * r0);
+                if (first) d = LowerFront(d);
+                double r = (shape.Hit(new System.Numerics.Vector3((float)d.X, (float)d.Y, (float)d.Z)) - shape.Center).Length() * AnimeHeadScale - 0.0008;
+                pos[idx[k]] = c0 + d * (m * r + (1 - m) * r0);
             });
-            for (int k = 0; k < idx.Length; k++) pos[idx[k]] = res[k];
         }
-        Project();
+        Project(true);
 
-        // Falten (zusammengefallene Ohren, Lidkanten) entspannen, danach wieder genau auf die geglättete Oberfläche
+        // Falten (zusammengefallene Ohren, Lidkanten) entspannen, danach wieder genau auf die Oberfläche
         var nb = new HashSet<int>[n];
         for (int f = 0; f < a.Body.Length; f += 4)
         {
@@ -440,32 +462,103 @@ public sealed partial class Mannequin
             }
             for (int k = 0; k < idx.Length; k++) pos[idx[k]] = tmp[k];
         }
-        Project();
-
-        return (idx.Where(i => Mask(headW(i)) > 0).ToHashSet(), c0);
+        Project(false);
+        return (idx.Where(i => Mask(headW(i)) > 0).ToHashSet(), idx.Where(i => Mask(headW(i)) > 0.999).ToHashSet(), c0, at);
 
         // weicher Übergang zum Hals: voll erst bei fast reinem Kopfgewicht
         static double Mask(double w) { double t = Math.Clamp((w - 0.3) / 0.65, 0, 1); return t * t * (3 - 2 * t); }
     }
 
-    /// <summary>Gezeichnete Anime-Augen, Brauen und Mund auf dem geglätteten Gesicht (Kopf-System).</summary>
-    private void BuildAnimeFace(MeshGeometry3D headMesh, Dictionary<int, Point3D> eyeC, bool female)
+    /// <summary>Die Anime-Stirn ist höher: Richtungen vorne nach unten rücken, damit der Haaransatz der MakeHuman-Frisuren passt.</summary>
+    private static Vector3D LowerFront(Vector3D d)
     {
-        var face = BodyBuilder.Decals.Of(headMesh);
-        double eh = female ? 1.0 : 0.85;
-        foreach (var s in new[] { 1, -1 })
+        if (d.Y <= 0) return d;
+        double el = Math.Asin(Math.Min(1, d.Y)), front = Math.Clamp((d.Z + 0.3) / 0.9, 0, 1), h = Math.Sqrt(Math.Max(1e-9, d.X * d.X + d.Z * d.Z));
+        el -= HairLower * front * Math.Sin(2 * el);
+        return new Vector3D(d.X / h * Math.Cos(el), Math.Sin(el), d.Z / h * Math.Cos(el));
+    }
+
+    private const int WarpCols = 64, WarpRows = 32;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<bool, double[]> HeadRadii = new();
+
+    /// <summary>Verformung vom MakeHuman-Kopf auf den Anime-Kopf für Frisuren und Hüte: Der Abstand zur Haut bleibt je Richtung gleich, unterhalb des
+    /// Kinns läuft sie aus. Der ursprüngliche Kopf geht geglättet ein (ohne Ohren und Nase), sonst werfen die Haare Falten.</summary>
+    private static Func<Point3D, double, Point3D> AnimeWarp(MhAsset a, Point3D[] real, Func<int, double> headW, BodySculpt.AnimeHeadShape shape, Point3D c0, bool female)
+    {
+        var grid = HeadRadii.GetOrAdd(female, _ =>
         {
-            double ex = eyeC[s].X * 1.05, ey = eyeC[s].Y - 0.003;
-            void Add(MeshGeometry3D m, MaterialKind k) => AddPart("head", m, k, true);
-            Add(face.Ellipse(ex, ey, 0.0125, 0.0145 * eh, 0, 0.0005), MaterialKind.EyeWhite);
-            Add(face.Ellipse(ex - s * 0.0012, ey - 0.0012, 0.0094, 0.0128 * eh, 0, 0.0009), MaterialKind.Iris);
-            Add(face.Ellipse(ex + s * 0.0035, ey + 0.0055, 0.0026, 0.0034, 0, 0.0013), MaterialKind.EyeWhite);
-            Add(face.Arc(ex, ey - 0.001, 0.0142, 0.0158 * eh, s > 0 ? 8 : 172, s > 0 ? 172 : 8, 0.0032, 0.0014, 0.0012), MaterialKind.Line);
-            Add(face.Arc(ex, ey + 0.001, 0.0128, 0.0150 * eh, s > 0 ? -20 : 200, s > 0 ? -60 : 240, 0.0012, 0.0006, 0.0012), MaterialKind.Line);
-            Add(face.Arc(ex + s * 0.002, ey + 0.016, 0.017, 0.007, s > 0 ? 25 : 155, s > 0 ? 155 : 25, 0.0018, 0.0009, 0.0008), MaterialKind.Hair);
+            // je Hautfläche: Abstand, Richtung, Gewicht = Größe; nach innen gefaltete Haut (Mund, Lider, Nase) zählt nicht
+            var pts = new List<(double R, Vector3D D, double A)>();
+            for (int f = 0; f < a.Body.Length; f += 4)
+            {
+                if (headW(a.Body[f]) < 0.3) continue;
+                Point3D p0 = real[a.Body[f]], p1 = real[a.Body[f + 1]], p2 = real[a.Body[f + 2]], p3 = a.Body[f + 3] >= 0 ? real[a.Body[f + 3]] : p0;
+                var n = Vector3D.CrossProduct(p2 - p0, p3 == p0 ? p2 - p1 : p3 - p1); double area = n.Length; if (area < 1e-12) continue;
+                var m = p0 + ((p1 - p0) + (p2 - p0) + (p3 - p0)) / (p3 == p0 ? 3 : 4) - c0; double r = m.Length; m.Normalize();
+                double face = Vector3D.DotProduct(n, m) / area; if (face > 0.4) pts.Add((r, m, area * face));
+            }
+            var g = new double[(WarpRows + 1) * WarpCols];
+            System.Threading.Tasks.Parallel.For(0, g.Length, k =>
+            {
+                double phi = Math.PI * (k / WarpCols) / WarpRows, th = 2 * Math.PI * (k % WarpCols) / WarpCols, sw = 0, sr = 0;
+                var d = new Vector3D(Math.Sin(phi) * Math.Sin(th), Math.Cos(phi), Math.Sin(phi) * Math.Cos(th));
+                foreach (var (r, q, area) in pts) { double dot = Vector3D.DotProduct(d, q); if (dot < 0.6) continue; double w = area * Math.Exp((dot - 1) * 70); sw += w; sr += w * r; }
+                g[k] = sw > 0 ? sr / sw : 0.1;
+            });
+            return g;
+        });
+        double Old(Vector3D d)
+        {
+            double y = Math.Acos(Math.Clamp(d.Y, -1, 1)) / Math.PI * WarpRows, x = Math.Atan2(d.X, d.Z) / (2 * Math.PI) * WarpCols; if (x < 0) x += WarpCols;
+            int y0 = Math.Min((int)y, WarpRows - 1), x0 = (int)x % WarpCols, x1 = (x0 + 1) % WarpCols; double fy = y - y0, fx = x - Math.Floor(x);
+            double Row(int r) => grid[r * WarpCols + x0] * (1 - fx) + grid[r * WarpCols + x1] * fx;
+            return Row(y0) * (1 - fy) + Row(y0 + 1) * fy;
         }
-        double my = (eyeC[1].Y + eyeC[-1].Y) / 2 - 0.047;
-        AddPart("head", face.Arc(0, my, 0.0085, 0.0035, 200, 340, 0.0013, 0.0008, 0.0008), MaterialKind.Mouth, true);
+        return (p, gap) =>
+        {
+            var d = p - c0; double r = d.Length; if (r < 1e-6) return p; d.Normalize();
+            double t = Math.Clamp((d.Y * r + 0.115) / 0.085, 0, 1), k = t * t * (3 - 2 * t);
+            var to = LowerFront(d); double skin = (shape.Hit(new System.Numerics.Vector3((float)to.X, (float)to.Y, (float)to.Z)) - shape.Center).Length() * AnimeHeadScale;
+            var q = p + (c0 + to * (r + skin - Old(d)) - p) * k;
+            // nie im Kopf verschwinden
+            var e = q - c0; double re = e.Length; e.Normalize();
+            double min = (shape.Hit(new System.Numerics.Vector3((float)e.X, (float)e.Y, (float)e.Z)) - shape.Center).Length() * AnimeHeadScale + gap;
+            return re < min ? c0 + e * min : q;
+        };
+    }
+
+    /// <summary>Haut und Gesicht des Anime-Kopfs als Teile am Kopf. Unter Hüten (hidden) fehlt die Haut, verdeckte Ohren entfallen, unter Haaren und Mützen (under) liegt sie etwas tiefer –
+    /// maßgeblich ist jeweils der nächste MakeHuman-Punkt.</summary>
+    private void AddAnimeHead(BodySculpt.AnimeHeadShape shape, Func<System.Numerics.Vector3, Point3D> at, Func<Vector3D, Vector3D> turn, Func<int, bool> earHidden, HashSet<int> hidden, HashSet<int> under, HashSet<int> covered, Point3D[] pos, Func<Point3D, Point3D> toHead)
+    {
+        MeshGeometry3D Mesh(BodySculpt.Skin s)
+        {
+            var m = new MeshGeometry3D();
+            foreach (var p in s.P) m.Positions.Add(at(p));
+            foreach (var n in s.N) { var v = turn(new Vector3D(n.X, n.Y, n.Z)); v.Normalize(); m.Normals.Add(v); }
+            foreach (var t in s.T) m.TriangleIndices.Add(t);
+            return m;
+        }
+        var skin = Mesh(shape.Without(earHidden(1), earHidden(-1)));
+        if (hidden.Count > 0 || under.Count > 0)
+        {
+            var ids = covered.ToArray(); var pts = ids.Select(i => toHead(pos[i])).ToArray(); var near = new int[skin.Positions.Count]; var src = skin.Positions.ToArray();
+            System.Threading.Tasks.Parallel.For(0, near.Length, i =>
+            {
+                double best = double.MaxValue;
+                for (int k = 0; k < pts.Length; k++) { double d = (pts[k] - src[i]).LengthSquared; if (d < best) { best = d; near[i] = ids[k]; } }
+            });
+            for (int i = 0; i < near.Length; i++) if (under.Contains(near[i])) skin.Positions[i] = src[i] - skin.Normals[i] * 0.003;
+            var tris = new List<int>();
+            for (int t = 0; t < skin.TriangleIndices.Count; t += 3)
+            {
+                int p = skin.TriangleIndices[t], q = skin.TriangleIndices[t + 1], r = skin.TriangleIndices[t + 2];
+                if (!hidden.Contains(near[p]) || !hidden.Contains(near[q]) || !hidden.Contains(near[r])) tris.AddRange(new[] { p, q, r });
+            }
+            skin.TriangleIndices.Clear(); foreach (int t in tris) skin.TriangleIndices.Add(t);
+        }
+        AddPart("head", skin, MaterialKind.Body, true);
+        foreach (var (kind, mesh) in shape.Face) AddPart("head", Mesh(mesh), kind, true);
     }
 
     /// <summary>Gewählte MakeHuman-Kleidung mit Material je Bereich.</summary>

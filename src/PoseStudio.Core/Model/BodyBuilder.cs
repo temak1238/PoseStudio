@@ -119,32 +119,6 @@ internal sealed class BodyBuilder
             return Project(x, y, rot, lift, local, tri);
         }
 
-        /// <summary>Bogen auf der Ellipse (rx, ry) um (x, y) von Winkel a0 bis a1 (Grad, 0 = rechts/+X, 90 = oben);
-        /// Strichstärke w0 am Anfang, w1 am Ende, an beiden Enden spitz auslaufend.</summary>
-        public MeshGeometry3D Arc(double x, double y, double rx, double ry, double a0, double a1, double w0, double w1, double lift)
-        {
-            const int seg = 24;
-            var local = new List<(double u, double v)>();
-            for (int i = 0; i <= seg; i++)
-            {
-                double t = (double)i / seg, a = (a0 + (a1 - a0) * t) * Math.PI / 180;
-                double w = (w0 + (w1 - w0) * t) * Math.Pow(Math.Sin(Math.PI * Math.Clamp(t * 0.9 + 0.05, 0, 1)), 0.6);
-                var c = (u: rx * Math.Cos(a), v: ry * Math.Sin(a));
-                var n = (u: Math.Cos(a) / rx, v: Math.Sin(a) / ry);
-                double len = Math.Sqrt(n.u * n.u + n.v * n.v);
-                n = (n.u / len, n.v / len);
-                local.Add((c.u + n.u * w / 2, c.v + n.v * w / 2));
-                local.Add((c.u - n.u * w / 2, c.v - n.v * w / 2));
-            }
-            var tri = new List<int>();
-            for (int i = 0; i < seg; i++)
-            {
-                int a = 2 * i, b = a + 1, c = a + 2, d = a + 3;
-                tri.AddRange(new[] { a, b, c, c, b, d });
-            }
-            return Project(x, y, 0, lift, local, tri);
-        }
-
         private MeshGeometry3D Project(double x, double y, double rot, double lift, List<(double u, double v)> local, List<int> tri)
         {
             var (c, n) = Hit(x, y) ?? (new Point3D(x, y, 0.09), new Vector3D(0, 0, 1));

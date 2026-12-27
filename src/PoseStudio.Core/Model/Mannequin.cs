@@ -146,7 +146,7 @@ public sealed partial class Mannequin
             MaterialKind.EyeLight => _eyeColor is { } e ? Color.FromRgb((byte)(e.R + (255 - e.R) * 0.48), (byte)(e.G + (255 - e.G) * 0.48), (byte)(e.B + (255 - e.B) * 0.48)) : Color.FromRgb(0xD2, 0x93, 0x5E),
             MaterialKind.EyeWhite => Color.FromRgb(0xF4, 0xF1, 0xEC),
             // Anime: Iris ist der dunkle Rand; sonst die ganze Iris
-            MaterialKind.Iris => _eyeColor is { } i ? Shade(i, Style.IsAnime() ? 0.38 : 0.8) : Color.FromRgb(0x3B, 0x2C, 0x22),
+            MaterialKind.Iris => _eyeColor is { } i ? Shade(i, Face == FaceKinds.Anime ? 0.38 : 0.8) : Color.FromRgb(0x3B, 0x2C, 0x22),
             MaterialKind.Hair => _hairColor,
             MaterialKind.PropWood => Color.FromRgb(0x7A, 0x52, 0x32),
             MaterialKind.PropMetal => Color.FromRgb(0xC4, 0xC8, 0xCC),

@@ -85,7 +85,7 @@ internal sealed class BodySculpt
 
     // ------------------------------------------------------------------ Aufbau
 
-    private BodySculpt(bool female, SculptKind kind, Proportions p)
+    private BodySculpt(bool female, SculptKind kind, Proportions p, bool headOnly = false)
     {
         _female = female; _s = p; _anime = kind == SculptKind.Anime; _suit = kind == SculptKind.Suit;
         _smooth = kind != SculptKind.Human; // ruhigere Oberfläche
@@ -96,7 +96,7 @@ internal sealed class BodySculpt
         _shoulderX = ShoulderX(female); _hipX = HipX(female);
         _torso = TorsoTube(); _arm = ArmTube(); _leg = LegTube(); _palm = PalmTube(); _jaw = JawTube();
         BuildBind();
-        BuildMeshes();
+        if (!headOnly) BuildMeshes();
     }
 
     private void BuildBind()
@@ -648,6 +648,60 @@ internal sealed class BodySculpt
         return (new Point3D(0, c.Y * k - Drop(an), c.Z * k), new Vector3D(r.X * k, r.Y * k, r.Z * k));
     }
 
+    /// <summary>Kopf der Anime-Figur für den realistischen Körper: geschlossen, ohne Hals, Nullpunkt = Kopf-Nullpunkt.</summary>
+    public sealed class AnimeHeadShape
+    {
+        private readonly BodySculpt _s;
+        public Skin Mesh { get; }
+        public List<(MaterialKind Kind, Skin Mesh)> Face { get; }
+        /// <summary>Kinnspitze, Augenhöhe, Nasenspitze und Kopfmitte.</summary>
+        public Vector3 Chin { get; }
+        public float EyeY { get; }
+        public Vector3 Nose { get; }
+        public Vector3 Center { get; }
+        /// <summary>Mitte des linken Ohrs.</summary>
+        public Vector3 Ear { get; }
+        private readonly Skin?[] _bare = new Skin?[4];
+        /// <summary>Haaransatz (Winkel, Höhe) und Höhe, bis zu der der Pony reicht.</summary>
+        public (float A, float Y)[] HairLine { get; }
+        public float BrowY { get; }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<bool, Lazy<AnimeHeadShape>> Heads = new();
+        public static AnimeHeadShape For(bool female) => Heads.GetOrAdd(female, f => new(() => new AnimeHeadShape(f))).Value;
+
+        private AnimeHeadShape(bool female)
+        {
+            _s = new BodySculpt(female, SculptKind.Anime, new Proportions(), headOnly: true);
+            float up = _s.HeadY, k = AnimeK(female);
+            Mesh = Build(_s.HeadShape);
+            Face = _s.SharedFace().Select(x => (x.Item1, Move(x.Item2, 0.63f - up))).ToList();
+            EyeY = (female ? 0.0930f : 0.0945f) * k; Nose = new Vector3(0, 0.0725f, 0.0855f) * k; Center = new Vector3(0, 0.090f, 0.004f) * k; Ear = new Vector3(0.0765f, 0.088f, -0.008f) * k;
+            Chin = Hit(Vector3.Normalize(new Vector3(0, 0.0135f, 0.060f) * k - Center));
+            HairLine = AnimeHairLine.Select(l => (l.A, l.Y * k)).ToArray(); BrowY = AnimeBrowY * k;
+        }
+
+        private static Skin Move(Skin s, float dy) => new() { P = s.P.Select(p => p + new Vector3(0, dy, 0)).ToList(), N = s.N, T = s.T };
+        private Skin Build(Func<Vector3, float> f) => Move(Net(f, new(-0.12f, 0.553f, -0.14f), new(0.12f, 0.90f, 0.14f), 0.0058f, Matrix4x4.Identity, null), -_s.HeadY);
+
+        /// <summary>Kopfnetz, auf Wunsch ohne linkes bzw. rechtes Ohr (liegt sonst durch die Haare).</summary>
+        public Skin Without(bool left, bool right)
+        {
+            if (!left && !right) return Mesh;
+            return _bare[(left ? 1 : 0) + (right ? 2 : 0)] ??= Build(p => _s.HeadShape(p, p.X > 0 ? !left : !right));
+        }
+
+        /// <summary>Oberfläche ohne Ohren von der Kopfmitte aus in Richtung dir.</summary>
+        public Vector3 Hit(Vector3 dir)
+        {
+            float t = 0.2f; var c = Center + new Vector3(0, _s.HeadY, 0);
+            for (int i = 0; i < 50; i++) { float d = _s.HeadShape(c + dir * t, false); if (Math.Abs(d) < 0.00005f) break; t -= d * 0.85f; }
+            return Center + dir * t;
+        }
+    }
+
+    private static readonly (float A, float Y)[] AnimeHairLine = { (0f, 0.171f), (28f, 0.168f), (50f, 0.150f), (66f, 0.104f), (74f, 0.106f), (80f, 0.120f), (100f, 0.120f), (108f, 0.100f), (120f, 0.078f), (150f, 0.064f), (180f, 0.062f) };
+    private const float AnimeBrowY = 0.121f;
+
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(bool, bool), HairBase> HairBases = new();
 
     /// <summary>Kopfoberfläche unter den Haaren (ohne Ohren) bis zum Haaransatz, im Gelenk-System des Kopfs.</summary>
@@ -659,7 +713,7 @@ internal sealed class BodySculpt
             var (c0, _) = _anime ? AnimeSkull(_female) : SkullOf(_female); var c = c0 * k;
             float m = _female ? 0 : 0.003f;
             var line = _anime
-                ? new[] { (0f, 0.171f), (28f, 0.168f), (50f, 0.150f), (66f, 0.104f), (74f, 0.106f), (80f, 0.120f), (100f, 0.120f), (108f, 0.100f), (120f, 0.078f), (150f, 0.064f), (180f, 0.062f) }
+                ? AnimeHairLine
                 : new[] { (0f, 0.177f + m), (28f, 0.176f + m), (50f, 0.156f + m), (66f, 0.106f), (74f, 0.110f), (80f, 0.129f), (100f, 0.129f), (109f, 0.106f), (121f, 0.082f), (150f, 0.067f), (180f, 0.064f) };
             float up = 0.63f - drop;
             Vector3 Hit(Vector3 dir)
@@ -668,7 +722,7 @@ internal sealed class BodySculpt
                 for (int i = 0; i < 40; i++) { float d = HeadShape(c + dir * t + new Vector3(0, up, 0), false); if (Math.Abs(d) < 0.00005f) break; t -= d * 0.85f; }
                 return c + dir * t;
             }
-            return HairBase.Build(Hit, th => HairBase.Lerp(line, th) * k, new Vector3(0, -drop, 0), c - new Vector3(0, drop, 0), (_anime ? 0.121f : 0.1285f) * k - drop);
+            return HairBase.Build(Hit, th => HairBase.Lerp(line, th) * k, new Vector3(0, -drop, 0), c - new Vector3(0, drop, 0), (_anime ? AnimeBrowY : 0.1285f) * k - drop);
         });
     }
 
@@ -699,8 +753,10 @@ internal sealed class BodySculpt
         }
         System.Threading.Tasks.Parallel.ForEach(jobs, j => j());
         if (_suit) BuildSeams();
-        else Face.AddRange(FaceShared.GetOrAdd((_female, _anime), _ => { if (_anime) BuildAnimeFace(); else BuildFace(); var l = Face.ToList(); Face.Clear(); return l; }));
+        else Face.AddRange(SharedFace());
     }
+
+    private List<(MaterialKind, Skin)> SharedFace() => FaceShared.GetOrAdd((_female, _anime), _ => { if (_anime) BuildAnimeFace(); else BuildFace(); var l = Face.ToList(); Face.Clear(); return l; });
 
     private Skin FootNet(int i, bool sock) => Once($"Fuß{i}{sock}", () => Net(p => FootD(i, p, sock), new(-0.07f, -0.10f, -0.08f), new(0.07f, 0.05f, 0.21f), sock ? 0.0085f : 0.0062f,
         Bind[i == 0 ? "ankle_l" : "ankle_r"], p => -LegL(i, p).Y - LegCut + Overlap));

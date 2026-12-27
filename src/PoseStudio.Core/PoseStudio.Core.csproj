@@ -16,6 +16,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PoseStudio.App" />
     <InternalsVisibleTo Include="PoseStudio.Render" />
+    <InternalsVisibleTo Include="PoseStudio.Tests" />
   </ItemGroup>
 
   <!-- MakeHuman-Daten (CC0), erzeugt mit den Testmodi mh-build, mh-poses, mh-clothes des Windows-Programms.
