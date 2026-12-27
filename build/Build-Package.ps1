@@ -15,9 +15,10 @@ $info = if ($commit) { "$version+$commit" } else { $version }
 $out = Join-Path $root "publish\PoseStudio-$version"
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 
+# Vorkompiliert (ReadyToRun) und unkomprimiert: Das Fenster steht in gut 1 statt knapp 4 Sekunden. Die EXE ist dafür größer, das ZIP nur etwas
 dotnet publish $proj -c Release -r win-x64 --self-contained true -p:PoseStudioFinal=true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:EnableCompressionInSingleFile=true -p:InformationalVersion=$info `
+    -p:EnableCompressionInSingleFile=false -p:PublishReadyToRun=true -p:InformationalVersion=$info `
     -o $out
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish fehlgeschlagen" }
 

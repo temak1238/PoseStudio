@@ -76,14 +76,16 @@ public static class ResultStore
         {
             string index = System.IO.Path.Combine(folder, IndexName);
             if (!File.Exists(index) || JsonNode.Parse(File.ReadAllText(index)) is not JsonArray arr) return list;
-            foreach (var n in arr)
+            // Gleichzeitig lesen: Die Begleitdateien enthalten oft das Ausgangsbild und bremsen sonst den Start, vor allem auf Netzlaufwerken
+            var names = arr.Select(n => n?.ToString() ?? "").ToList();
+            list.AddRange(names.AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(name =>
             {
-                string path = System.IO.Path.Combine(folder, n?.ToString() ?? "");
-                if (!File.Exists(path)) continue;
+                string path = System.IO.Path.Combine(folder, name);
+                if (!File.Exists(path)) return null;
                 var meta = (Caption: (string?)null, Seed: -1L, Server: (string?)null, Starred: false);
                 try { if (File.Exists(path + ".json")) meta = ReadMeta(File.ReadAllBytes(path + ".json")); } catch { }
-                list.Add(new StoredResult(path, meta.Caption ?? System.IO.Path.GetFileName(path), meta.Seed, null, meta.Server, meta.Starred));
-            }
+                return new StoredResult(path, meta.Caption ?? System.IO.Path.GetFileName(path), meta.Seed, null, meta.Server, meta.Starred);
+            }).OfType<StoredResult>());
         }
         catch { }
         return list;
