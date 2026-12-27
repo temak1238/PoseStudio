@@ -147,7 +147,7 @@ internal sealed partial class GeneratePage : AreaPage
         {
             string? file = r.File is { } f ? r.IsVideo ? ResultStore.PosterOf(f) : f : null; var preview = r.Preview;
             var b = await Task.Run(() => r.Done && file != null && File.Exists(file) ? new Bitmap(file) : preview != null ? new Bitmap(new MemoryStream(preview)) : null);
-            if (ReferenceEquals(_shown, r) && b != null) _view.Show(b, same);
+            if (ReferenceEquals(_shown, r) && b != null) _view.Show(b, same); else b?.Dispose();
         }
         catch (Exception) { }   // unlesbare Vorschau: das nächste Bild kommt gleich
     }
@@ -175,7 +175,7 @@ internal sealed partial class GeneratePage : AreaPage
     private void ShowStrip()
     {
         foreach (var (item, update) in _live) item.Changed -= update;
-        _live.Clear(); _stripTiles.Clear(); _strip.Children.Clear(); _current = _hub.Queue.Current;
+        _live.Clear(); foreach (var (_, old) in _stripTiles) Free(old); _stripTiles.Clear(); _strip.Children.Clear(); _current = _hub.Queue.Current;
         var waiting = _hub.Results.Items.Where(i => !i.Done && !ReferenceEquals(i, _current)).Reverse().Take(5);
         foreach (var r in (_current == null ? [] : new[] { _current }).Concat(waiting).Concat(_hub.Results.Done.Take(12)))
         {
@@ -196,6 +196,12 @@ internal sealed partial class GeneratePage : AreaPage
 
     internal static async Task LoadAsync(Image image, Task<byte[]?> from)
     {
-        try { if (await from is { } data) image.Source = await Task.Run(() => new Bitmap(new MemoryStream(data))); } catch (Exception) { }   // ohne Bild bleibt die Kachel leer
+        try { if (await from is { } data) { var b = await Task.Run(() => new Bitmap(new MemoryStream(data))); var old = image.Source as Bitmap; image.Source = b; old?.Dispose(); } } catch (Exception) { }   // ohne Bild bleibt die Kachel leer
+    }
+
+    /// <summary>Bilder einer entfernten Kachel sofort freigeben. Der Speicher liegt außerhalb von .NET, die Speicherbereinigung bemerkt ihn nicht und käme zu spät.</summary>
+    internal static void Free(Control tile)
+    {
+        foreach (var i in tile.GetSelfAndLogicalDescendants().OfType<Image>()) if (i.Source is Bitmap b) { i.Source = null; b.Dispose(); }
     }
 }

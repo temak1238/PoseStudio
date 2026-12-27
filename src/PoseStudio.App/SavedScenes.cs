@@ -32,7 +32,7 @@ internal static class SavedScenes
     public static async Task<string> SaveAsync(IStorageFolder root, string name, IReadOnlyList<Exporter.Raw> images, byte[] info, PoseData scene)
     {
         var tablet = await Folders.SubfolderAsync(root, TabletTemplate.FolderName); string dir = FolderFor(name, Exporter.Stamp());
-        var into = await tablet.CreateFolderAsync(dir) ?? throw new IOException("Der Ordner zum Speichern ließ sich nicht anlegen.");
+        var into = await Task.Run(() => tablet.CreateFolderAsync(dir)) ?? throw new IOException("Der Ordner zum Speichern ließ sich nicht anlegen.");
         foreach (var raw in images) await Folders.WriteAsync(into, raw.Name, await Task.Run(() => raw.Encode(92)));
         await Folders.WriteAsync(into, TabletTemplate.InfoFile, info);
         await Folders.WriteAsync(into, SceneFile, System.Text.Encoding.UTF8.GetBytes(scene.ToJson()));
@@ -42,9 +42,9 @@ internal static class SavedScenes
     /// <summary>Gespeicherte Szenen, neueste zuerst; dazu die Zahl der älteren Ordner ohne Szenen-Datei.</summary>
     public static async Task<(List<SavedScene> Scenes, int Older)> ListAsync(IStorageFolder root)
     {
-        var tablet = string.Equals(root.Name, TabletTemplate.FolderName, StringComparison.OrdinalIgnoreCase) ? root : await Folders.FindAsync(root, TabletTemplate.FolderName) as IStorageFolder;
+        var tablet = string.Equals(root.Name, TabletTemplate.FolderName, StringComparison.OrdinalIgnoreCase) ? root : await Folders.FindFolderAsync(root, TabletTemplate.FolderName);
         if (tablet == null) return ([], 0);
-        var dirs = new List<IStorageFolder>(); await foreach (var i in tablet.GetItemsAsync()) if (i is IStorageFolder f) dirs.Add(f);
+        var dirs = (await Folders.ListAsync(tablet)).Where(i => i.Value is IStorageFolder).Select(i => (Name: i.Key, Folder: (IStorageFolder)i.Value)).ToList();
         // Am Tablet ist jeder Ordner eine eigene Abfrage: einige gleichzeitig
         using var some = new SemaphoreSlim(6); int older = 0;
         var found = await Task.WhenAll(dirs.Select(async d =>
@@ -52,7 +52,7 @@ internal static class SavedScenes
             await some.WaitAsync();
             try
             {
-                var files = new Dictionary<string, IStorageFile>(StringComparer.OrdinalIgnoreCase); await foreach (var i in d.GetItemsAsync()) if (i is IStorageFile f) files[f.Name] = f;
+                var files = (await Folders.ListAsync(d.Folder)).Where(i => i.Value is IStorageFile).ToDictionary(i => i.Key, i => (IStorageFile)i.Value, StringComparer.OrdinalIgnoreCase);
                 if (files.TryGetValue(SceneFile, out var scene)) return new SavedScene(d.Name, NameOf(d.Name), scene, files.GetValueOrDefault(TabletTemplate.PreviewFile(files.Keys)));
                 if (files.ContainsKey(TabletTemplate.PoseFile)) Interlocked.Increment(ref older);
                 return null;

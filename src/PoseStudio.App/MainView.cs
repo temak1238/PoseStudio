@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -84,6 +85,7 @@ public sealed partial class MainView : UserControl, IHost
         Button Item(string text, Func<Task> work) => Kit.Button(text, () => { _menu.Flyout?.Hide(); Do(work); }, "menu");
         // Ohne Wechsel in den Bereich Posieren
         Button Here(string text, Func<Task> work) => Kit.Button(text, () => { _menu.Flyout?.Hide(); ((IHost)this).Run(work); }, "menu");
+        Control Exits() => Device.Exits != null ? Here("Letzte Abbrüche der App …", ShowExitsAsync) : new Panel { IsVisible = false };
         var folder = Kit.Text(_pose.Folders.Label, "dim");
         var test = Kit.Button("Messlauf der 3D-Ansicht (10 Sekunden)", async () => await MeasureAsync(), "menu");
         _menuScale.Child = new ScrollViewer
@@ -92,7 +94,7 @@ public sealed partial class MainView : UserControl, IHost
             Content = new StackPanel { Width = 340, Spacing = 12, Margin = new Thickness(4, 4, 18, 4), Children = {
                 Kit.Tiles(1, Item("Öffnen …", _pose.OpenAsync), Item("Bild exportieren …", _pose.ExportAsync), Item("Szene aus Datei öffnen …", _pose.OpenSceneAsync), Item("Szene als Datei speichern …", _pose.SaveSceneAsync), Item("Ordner für Bilder und Vorlagen …", async () => await _pose.Folders.ChooseAsync())), folder,
                 Kit.Tiles(1, Here("Modelle und LoRAs neu einlesen", _generate.ReloadAsync), Here("SwarmUI-Server …", _generate.ShowServerAsync), Here("Standardwerte …", _generate.ShowDefaultsAsync), Here("Sprachmodell …", _generate.ShowModelSetupAsync)),
-                Kit.Labeled("Design", design), _scale, test,
+                Kit.Labeled("Design", design), _scale, test, Exits(),
                 Kit.Tiles(1, Here("Nach Updates suchen", () => CheckUpdateAsync(true))), Kit.Switch("Beim Start nach Updates sehen", settings.CheckUpdates, v => _settings.CheckUpdates = v),
                 Kit.Text(Edition.Final ? "" : "Testversion der neuen gemeinsamen App. Deine heutigen Apps und ihre Daten bleiben unberührt.", "dim"),
                 Kit.Text("Version " + Version, "dim") } },
@@ -344,6 +346,18 @@ public sealed partial class MainView : UserControl, IHost
     }
 
     public void SaveState() { _pose.Store(); _settings.Save(); }
+
+    /// <summary>Programmende am PC: auf die Warteschlange warten, sie wird im Hintergrund geschrieben.</summary>
+    public void Finish() { SaveState(); _hub.Queue.Saved.Wait(TimeSpan.FromSeconds(10)); }
+
+    /// <summary>App nicht mehr zu sehen: sichern und Speicher zurückgeben.</summary>
+    public void Hidden() { SaveState(); _hub.Trim(); _ = Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true)); }
+
+    private async Task ShowExitsAsync()
+    {
+        string text = await Task.Run(Device.Exits!); var box = new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 13 };
+        if (await ((IHost)this).ShowAsync("Letzte Abbrüche der App", new ScrollViewer { Content = box }, true, ("Kopieren", "copy"), ("Schließen", null)) is "copy" && TopLevel.GetTopLevel(this)?.Clipboard is { } c) { await c.SetTextAsync(text); Say("Kopiert."); }
+    }
 
     /// <summary>Testmodus am PC: Messlauf in einer Kulisse, danach Fensterbild und Zahlen.</summary>
     internal async Task ShotAsync(Window w, string file, string? set)

@@ -227,19 +227,50 @@ public sealed class GenQueue
     private void Save()
     {
         if (_file == null) return;
+        // DeepClone teilt sich die eingebetteten Bilder mit dem Auftrag; teuer (viele MB) ist erst das Schreiben, das läuft im Hintergrund
         static JsonObject J(JsonObject p, int count, string what, long seed) => new() { ["p"] = p.DeepClone(), ["count"] = count, ["what"] = what, ["seed"] = seed };
-        try
+        var lost = new List<JsonObject>();
+        void Add(JsonObject o, IEnumerable<ResultItem> open, DateTime since, string? session) { o["open"] = open.Count(i => !i.Done); o["since"] = since; o["session"] = session; lost.Add(o); }
+        foreach (var l in _lost) Add(J(l.P, l.Count, l.What, l.Seed), l.Open, l.Since, l.Session);
+        // Beendet jemand die App jetzt, kommen die Bilder des laufenden Auftrags beim nächsten Start aus der Historie
+        if (_running is { } r) Add(J(r.P, r.Count, r.What, r.Seed), r.Open, DateTime.UtcNow, _client?.SessionId);
+        var waiting = _waiting.Select(j => J(j.P, j.Count, j.What, j.Seed)).ToList();
+        lock (_gate)
         {
-            var lost = new JsonArray(); var waiting = new JsonArray();
-            void Add(JsonObject o, IEnumerable<ResultItem> open, DateTime since, string? session) { o["open"] = open.Count(i => !i.Done); o["since"] = since; o["session"] = session; lost.Add(o); }
-            foreach (var l in _lost) Add(J(l.P, l.Count, l.What, l.Seed), l.Open, l.Since, l.Session);
-            // Beendet jemand die App jetzt, kommen die Bilder des laufenden Auftrags beim nächsten Start aus der Historie
-            if (_running is { } r) Add(J(r.P, r.Count, r.What, r.Seed), r.Open, DateTime.UtcNow, _client?.SessionId);
-            foreach (var j in _waiting) waiting.Add(J(j.P, j.Count, j.What, j.Seed));
-            if (lost.Count + waiting.Count == 0) { File.Delete(_file); return; }
-            File.WriteAllText(_file + ".neu", new JsonObject { ["waiting"] = waiting, ["lost"] = lost }.ToJsonString()); File.Move(_file + ".neu", _file, true);
+            _next = (waiting, lost);   // ein älterer, noch nicht geschriebener Stand ist überholt
+            if (_busy) return;
+            _busy = true; Saved = Task.Run(WriteLoop);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private readonly object _gate = new();
+    private (List<JsonObject> Waiting, List<JsonObject> Lost)? _next;
+    private bool _busy;
+    /// <summary>Endet, wenn der letzte Stand auf dem Speicher ist.</summary>
+    public Task Saved { get; private set; } = Task.CompletedTask;
+
+    private void WriteLoop()
+    {
+        while (true)
+        {
+            (List<JsonObject> Waiting, List<JsonObject> Lost) now;
+            lock (_gate) { if (_next is not { } n) { _busy = false; return; } now = n; _next = null; }
+            try { Write(_file!, now.Waiting, now.Lost); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void Write(string file, List<JsonObject> waiting, List<JsonObject> lost)
+    {
+        if (lost.Count + waiting.Count == 0) { File.Delete(file); return; }
+        using (var to = File.Create(file + ".neu"))
+        using (var w = new System.Text.Json.Utf8JsonWriter(to, new System.Text.Json.JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            w.WriteStartObject();
+            // Je Auftrag wegschreiben, sonst lägen alle eingebetteten Bilder noch einmal im Speicher
+            foreach (var (name, list) in new[] { ("waiting", waiting), ("lost", lost) }) { w.WriteStartArray(name); foreach (var o in list) { o.WriteTo(w); w.Flush(); } w.WriteEndArray(); }
+            w.WriteEndObject();
+        }
+        File.Move(file + ".neu", file, true);
     }
 
     /// <summary>Beim letzten Mal offene Aufträge; null = keine.</summary>

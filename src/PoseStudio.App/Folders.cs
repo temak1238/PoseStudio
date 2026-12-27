@@ -41,30 +41,38 @@ public sealed class Folders(Settings settings, Func<IStorageProvider?> storage)
         return await s.TryGetFolderFromPathAsync(new Uri(DefaultPath + Path.DirectorySeparatorChar));
     }
 
-    public static async Task<IStorageItem?> FindAsync(IStorageFolder folder, string name)
-    {
-        await foreach (var i in folder.GetItemsAsync()) if (string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase)) return i;
-        return null;
-    }
+    // Auf Android arbeiten alle Zugriffe auf gewählte Ordner blockierend, auch die mit „Async“ im Namen, und schon der Name jeder Datei
+    // ist eine eigene Abfrage. Im Oberflächen-Thread hing die App bei vollen Ordnern sekundenlang, deshalb läuft hier alles im Hintergrund.
 
-    public static async Task<IStorageFolder> SubfolderAsync(IStorageFolder folder, string name) =>
+    /// <summary>Dateien und Unterordner eines Ordners nach Namen.</summary>
+    public static Task<Dictionary<string, IStorageItem>> ListAsync(IStorageFolder folder) => Task.Run(async () =>
+    {
+        var all = new Dictionary<string, IStorageItem>(StringComparer.OrdinalIgnoreCase); await foreach (var i in folder.GetItemsAsync()) all[i.Name] = i;
+        return all;
+    });
+
+    /// <summary>Unterordner; null, wenn es ihn nicht gibt.</summary>
+    public static Task<IStorageFolder?> FindFolderAsync(IStorageFolder folder, string name) => Task.Run(async () =>
+        await folder.GetFolderAsync(name) ?? (await ListAsync(folder)).GetValueOrDefault(name) as IStorageFolder);   // die Liste findet auch andere Großschreibung
+
+    public static Task<IStorageFolder> SubfolderAsync(IStorageFolder folder, string name) => Task.Run(async () =>
         string.Equals(folder.Name, name, StringComparison.OrdinalIgnoreCase) ? folder
-        : await FindAsync(folder, name) as IStorageFolder ?? await folder.CreateFolderAsync(name) ?? throw new IOException($"Der Ordner „{name}“ ließ sich nicht anlegen.");
+        : await FindFolderAsync(folder, name) ?? await folder.CreateFolderAsync(name) ?? throw new IOException($"Der Ordner „{name}“ ließ sich nicht anlegen."));
 
-    /// <summary>Datei schreiben; eine gleichnamige wird ersetzt.</summary>
-    public static async Task WriteAsync(IStorageFolder folder, string name, byte[] data, bool mayExist = false)
+    /// <summary>Datei schreiben; eine gleichnamige wird ersetzt (CreateFileAsync liefert dann die vorhandene).</summary>
+    public static Task WriteAsync(IStorageFolder folder, string name, byte[] data) => Task.Run(async () =>
     {
-        var file = (mayExist ? await FindAsync(folder, name) as IStorageFile : null) ?? await folder.CreateFileAsync(name) ?? throw new IOException($"„{name}“ ließ sich nicht anlegen.");
+        var file = await folder.CreateFileAsync(name) ?? throw new IOException($"„{name}“ ließ sich nicht anlegen.");
         await using var s = await file.OpenWriteAsync();
         if (s.CanSeek) try { s.SetLength(0); } catch (NotSupportedException) { }
         await s.WriteAsync(data);
-    }
+    });
 
-    public static async Task<byte[]> ReadAsync(IStorageFile file)
+    public static Task<byte[]> ReadAsync(IStorageFile file) => Task.Run(async () =>
     {
         await using var s = await file.OpenReadAsync();
         using var m = new MemoryStream(); await s.CopyToAsync(m); return m.ToArray();
-    }
+    });
 
     public static string SafeName(string name)
     {
@@ -102,14 +110,13 @@ public sealed class Templates(Settings settings, Folders folders)
         if (folders.Chosen)
             try
             {
-                if (await folders.OpenAsync() is { } root && await Folders.FindAsync(root, Folders.UserFolder) is IStorageFolder dir)
+                if (await folders.OpenAsync() is { } root && await Folders.FindFolderAsync(root, Folders.UserFolder) is { } dir)
                 {
-                    var files = new Dictionary<string, IStorageFile>(StringComparer.OrdinalIgnoreCase);
-                    await foreach (var i in dir.GetItemsAsync()) if (i is IStorageFile f) files[f.Name] = f;
-                    foreach (var (name, f) in files)
+                    var files = await Folders.ListAsync(dir);
+                    foreach (var (name, item) in files)
                     {
-                        if (!name.EndsWith(Ext, StringComparison.OrdinalIgnoreCase)) continue;
-                        string bare = name[..^Ext.Length]; files.TryGetValue(bare + ".png", out var png);
+                        if (item is not IStorageFile f || !name.EndsWith(Ext, StringComparison.OrdinalIgnoreCase)) continue;
+                        string bare = name[..^Ext.Length]; var png = files.GetValueOrDefault(bare + ".png") as IStorageFile;
                         try
                         {
                             var pose = PoseData.FromJson(System.Text.Encoding.UTF8.GetString(await Folders.ReadAsync(f)));
@@ -148,7 +155,7 @@ public sealed class Templates(Settings settings, Folders folders)
         if (folders.Chosen && await folders.OpenAsync() is { } root)
         {
             var dir = await Folders.SubfolderAsync(root, Folders.UserFolder);
-            await Folders.WriteAsync(dir, name + Ext, json, true); await Folders.WriteAsync(dir, name + ".png", png, true);
+            await Folders.WriteAsync(dir, name + Ext, json); await Folders.WriteAsync(dir, name + ".png", png);
             return;
         }
         string local = LocalFolder ?? throw new IOException("Kein Ordner für Vorlagen vorhanden.");

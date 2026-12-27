@@ -55,12 +55,57 @@ public sealed class SwarmTests : IDisposable
         string file = Path.Combine(_dir, "warteschlange.json"); Directory.CreateDirectory(_dir); var results = new ResultList(Path.Combine(_dir, "Ergebnisse"));
         var down = new GenQueue(results, () => throw new InvalidOperationException("Keine Verbindung"), file);
         down.Add(Job("später", 1, 7), 1, "wartet"); await Until(() => down.Paused, "Pause"); Assert.Equal(1, down.Waiting); Assert.Contains("angehalten", down.Status);
-        var open = GenQueue.Pending(file)!; Assert.Equal(1, GenQueue.CountOf(open));
+        await down.Saved; var open = GenQueue.Pending(file)!; Assert.Equal(1, GenQueue.CountOf(open));
         var (_, fresh, queue) = Make(file); queue.Restore(open, true); await Until(() => fresh.Done.Any(), "Fortsetzen");
-        Assert.Equal(7, fresh.Done.Single().Seed); await Until(() => !queue.Running, "Ende"); Assert.Null(GenQueue.Pending(file));
+        Assert.Equal(7, fresh.Done.Single().Seed); await Until(() => !queue.Running, "Ende"); await queue.Saved; Assert.Null(GenQueue.Pending(file));
         down.ClearWaiting(); Assert.Empty(results.Items);
     });
 
+    [Fact]
+    public Task Kopieren_in_vollen_Ordner_hält_die_Oberfläche_nicht_an() => ViewTests.Run(async () =>
+    {
+        // Wie Android: jeder Zugriff blockiert, und schon der Name einer Datei ist eine eigene Abfrage
+        var target = SlowItem.Folder("Ergebnisse", 400); var root = SlowItem.Folder("Bilder"); SlowItem.Of(root).Files["Ergebnisse"] = target; var files = SlowItem.Of(target).Files; SlowItem.OnUi = 0;
+        var gap = System.Diagnostics.Stopwatch.StartNew(); double longest = 0; var beat = new Avalonia.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(10), Avalonia.Threading.DispatcherPriority.Send, (_, _) => { longest = Math.Max(longest, gap.Elapsed.TotalMilliseconds); gap.Restart(); }); beat.Start();
+        await Task.Delay(100); longest = 0;
+        var into = await Folders.SubfolderAsync(root, "Ergebnisse"); Assert.Same(target, into);
+        await Folders.WriteAsync(into, "neu.png", new byte[1 << 20]); await Folders.WriteAsync(into, "neu.png", new byte[5]); Assert.Equal(5, SlowItem.Of(files["neu.png"]).Data.Length); Assert.Equal(5, (await Folders.ReadAsync((Avalonia.Platform.Storage.IStorageFile)files["neu.png"])).Length);
+        Assert.Equal(401, (await Folders.ListAsync(into)).Count); Assert.Null(await Folders.FindFolderAsync(root, "fehlt"));
+        beat.Stop(); Assert.Equal(0, SlowItem.OnUi); Assert.True(longest < 400, $"Oberfläche stand {longest:0} ms");
+    });
+
+    [Fact]
+    public Task Abbruch_Protokoll_im_Menü() => ViewTests.Run(async () =>
+    {
+        Device.Exits = () => "Pose Studio, Android 16\n" + string.Join("\n", Enumerable.Range(1, 60).Select(i => $"27.12.2026 08:{i % 60:00}:00: reagierte nicht, Speicher 900 MB"));
+        try
+        {
+            var (win, view) = await ViewTests.Open(600, 900); view.OpenMenu(); await ViewTests.Settle(win); var item = view.MenuContent.GetLogicalDescendants().OfType<Button>().Single(b => b.Content as string == "Letzte Abbrüche der App …");
+            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); await Task.Delay(100); await ViewTests.Settle(win); Assert.NotNull(view.Dialog); ViewTests.CheckFits(win); ViewTests.Shot(win, "abbrueche"); ((IHost)view).Close(null); win.Close();
+        }
+        finally { Device.Exits = null; }
+    });
+
+    [Fact]
+    public Task Große_Warteschlange_wird_im_Hintergrund_gesichert() => ViewTests.Run(async () =>
+    {
+        string file = Path.Combine(_dir, "warteschlange.json"); Directory.CreateDirectory(_dir); var (_, results, queue) = Make(file); _server.Hang = true; string image = "data:image/png;base64," + new string('+', 6_000_000); var clock = new System.Diagnostics.Stopwatch();
+        for (int i = 0; i < 6; i++) { var p = Job("groß " + i, 1, i + 1); p["initimage"] = image; clock.Start(); queue.Add(p, 1, "Bild " + i); clock.Stop(); }
+        Assert.True(clock.ElapsedMilliseconds < 400, $"Einreihen dauerte {clock.ElapsedMilliseconds} ms"); await queue.Saved;
+        var open = GenQueue.Pending(file)!; Assert.Equal(6, GenQueue.CountOf(open)); Assert.Equal(image, open["waiting"]![0]!["p"]!["initimage"]!.ToString());
+        queue.ClearWaiting(); await queue.CancelAsync(); await Until(() => !queue.Running, "Ende"); await queue.Saved; Assert.Null(GenQueue.Pending(file));
+    });
+
+    [Fact]
+    public Task Neues_Fenster_zeigt_dieselbe_Oberfläche_weiter() => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 1 };
+        var (win, view) = await ViewTests.Open(1280, 800, s); view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!));
+        _server.Hang = true; await view.Hub.GenerateAsync(); await Until(() => _server.Jobs.Count == 1, "Start"); view.Hidden();
+        win.Content = null; win.Close(); _server.Hang = false; await Until(() => view.Hub.Results.Done.Count() == 1, "Bild ohne Fenster");
+        var next = new Window { Width = 800, Height = 1280, Content = view }; next.Show(); await ViewTests.Settle(next); view.Resumed(); await Task.Delay(150); await ViewTests.Settle(next); ViewTests.CheckFits(next); Assert.Single(view.Generate.Strip); Assert.Equal(Area.Generate, view.Area); ViewTests.Shot(next, "neues-fenster");
+        view.GoTo(Area.Pose); await ViewTests.Settle(next); view.GoTo(Area.Results); await Task.Delay(150); await ViewTests.Settle(next); Assert.Equal(1, view.Results.Shown); next.Close();
+    });
     [Fact]
     public Task Abbrechen_verwirft_nur_den_laufenden_Auftrag() => ViewTests.Run(async () =>
     {
@@ -85,7 +130,7 @@ public sealed class SwarmTests : IDisposable
     public Task Aufräumen_behält_neue_Bilder_und_Sterne() => ViewTests.Run(async () =>
     {
         var list = new ResultList(Path.Combine(_dir, "Ergebnisse")); var now = new DateTime(2026, 12, 26);
-        async Task<ResultItem> Add(string day, bool star) { var i = list.AddPlaceholders(1, "")[0]; await list.FillAsync(i, FakeSwarm.Png, $"raw/{day}/b.png", 1, new JsonObject(), "Bild", 0); ResultList.SetStar(i, star); return i; }
+        async Task<ResultItem> Add(string day, bool star) { var i = list.AddPlaceholders(1, "")[0]; await list.FillAsync(i, FakeSwarm.Png, $"raw/{day}/b.png", 1, new JsonObject(), "Bild", 0); await ResultList.SetStarAsync(i, star); return i; }
         var old = await Add("2026-11-01", false); var starred = await Add("2026-11-01", true); var fresh = await Add("2026-12-26", false); string orphan = Path.Combine(list.Folder, "alt.png"); File.WriteAllBytes(orphan, FakeSwarm.Png); File.SetLastWriteTime(orphan, now.AddDays(-90));
         var (items, files) = list.ToPrune(3, true, now); Assert.Equal([old], items); Assert.Equal([orphan], files);
         list.Prune(3, true, now); Assert.Equal([fresh, starred], list.Items); Assert.False(File.Exists(orphan) || File.Exists(old.File!) || File.Exists(old.File + ".json")); Assert.Equal(2, new ResultList(list.Folder).Items.Count);

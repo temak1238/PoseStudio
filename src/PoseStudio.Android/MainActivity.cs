@@ -42,6 +42,7 @@ public class MainApplication(nint handle, JniHandleOwnership transfer) : Avaloni
     {
         // Ablage der Swarm-App, die diese Ausgabe ablöst
         if (PoseStudio.App.Edition.Final && FilesDir?.AbsolutePath is { } files) PoseStudio.App.Device.OldData = new(files, true, GetExternalFilesDir(null)?.AbsolutePath is { } ext ? System.IO.Path.Combine(ext, "SwarmUI") : null, null);
+        DeviceLink.Register();
         return base.CustomizeAppBuilder(builder).WithInterFont();
     }
 }

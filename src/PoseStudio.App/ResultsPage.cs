@@ -64,7 +64,7 @@ internal sealed class ResultsPage : AreaPage
     private void Fill()
     {
         var all = Filtered.ToList(); var show = all.Take(_limit).ToList();
-        foreach (var gone in _buttons.Keys.Except(show).ToList()) { _tiles.Children.Remove(_buttons[gone]); _buttons.Remove(gone); }
+        foreach (var gone in _buttons.Keys.Except(show).ToList()) { _tiles.Children.Remove(_buttons[gone]); GeneratePage.Free(_buttons[gone]); _buttons.Remove(gone); }
         for (int i = 0; i < show.Count; i++)
         {
             if (!_buttons.TryGetValue(show[i], out var b)) { b = _buttons[show[i]] = TileFor(show[i]); _tiles.Children.Insert(Math.Min(i, _tiles.Children.Count), b); }
@@ -106,15 +106,19 @@ internal sealed class ResultsPage : AreaPage
         ShowInfo(); Mark();
     }
 
-    private void ShowInfo()
+    private int _infoNo;
+
+    private async void ShowInfo()
     {
-        _info.Children.Clear();
+        // Die gesendeten Einstellungen enthalten eingebettete Bilder: im Hintergrund lesen, so lange bleiben die bisherigen Angaben stehen
+        int no = ++_infoNo; var sent = Selected is { } now ? await Task.Run(() => now.Sent) : null; if (no != _infoNo) return;
+        foreach (var c in _info.Children) GeneratePage.Free(c); _info.Children.Clear();
         if (Selected is not { } r) { _info.Children.Add(Kit.Text("Wähle ein Bild, dann stehen hier seine Aktionen und Angaben.", "dim")); return; }
         var img = new Image { MaxHeight = 300, Stretch = Stretch.Uniform }; _ = GeneratePage.LoadAsync(img, _hub.ThumbAsync(r));
         var look = new Button { Content = img, Padding = new Thickness(0), BorderThickness = new Thickness(0) }; AutomationProperties.SetName(look, "Groß ansehen"); look.Click += (_, _) => _host.Run(() => OpenAsync(r));
         var refine = Kit.Button("Nachbessern", () => _host.Run(async () => { await _hub.RefineAsync(r); _host.Say("Nachbessern ist eingereiht."); }), "go"); var set = Kit.Icon("gear", "Einstellungen zum Nachbessern", () => ToGenerate?.Invoke(p => p.ShowRefine())); Grid.SetColumn(set, 2);
         var both = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,Auto"), Children = { refine, set } };
-        var sent = r.Sent; refine.IsEnabled = sent != null && !r.IsVideo;
+        refine.IsEnabled = sent != null && !r.IsVideo;
         _info.Children.AddRange([look, new TextBlock { Text = r.Caption, TextWrapping = TextWrapping.Wrap }, r.IsVideo ? Kit.Button("Video abspielen", () => _host.Run(() => OpenAsync(r))) : Kit.Tiles(2, Kit.Button("Groß ansehen", () => _host.Run(() => OpenAsync(r))), Kit.Button("Bearbeiten …", () => _host.Run(() => _hub.EditAsync(r))))]);
         if (!r.IsVideo) _info.Children.Add(both);
         var acts = Kit.Tiles(2, Kit.Button(r.Starred ? "★ Stern entfernen" : "☆ Stern setzen", () => _host.Run(() => _hub.ToggleStarAsync(r))), Kit.Button("Seed übernehmen", () => { _hub.Replace(() => _hub.S.Seed = r.Seed); _host.Say($"Seed {r.Seed} übernommen."); }));
@@ -156,12 +160,12 @@ internal sealed class ResultsPage : AreaPage
     {
         if (r.IsVideo) { if (Device.Open is { } open) await open(r.File!); else if (OperatingSystem.IsWindows()) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.File!) { UseShellExecute = true }); return; }
         var list = Filtered.Where(i => i is { Done: true, IsVideo: false }).ToList(); if (!list.Contains(r)) list = [r];
-        int at = list.IndexOf(r); var view = new ImageViewer(); view.SingleTapped += () => { if (view.Zoom <= 1.01 && view.IsAttachedToVisualTree()) _host.Close(null); };   // vergrößert schließen nur noch ✕ und Esc
+        int at = list.IndexOf(r); bool closed = false; var view = new ImageViewer(); view.SingleTapped += () => { if (view.Zoom <= 1.01 && view.IsAttachedToVisualTree()) _host.Close(null); };   // vergrößert schließen nur noch ✕ und Esc
         var text = new TextBlock { Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }; Button star = null!;
         async void Go(int to)
         {
             at = Math.Clamp(to, 0, list.Count - 1); var now = list[at]; text.Text = $"{at + 1} / {list.Count}   {now.Caption}"; star.Content = now.Starred ? "★" : "☆";
-            try { var b = await Task.Run(() => new Bitmap(now.File!)); if (ReferenceEquals(list[at], now)) view.Show(b); } catch (Exception ex) { text.Text = "Das Bild lässt sich nicht öffnen: " + ex.Message; }
+            try { var b = await Task.Run(() => new Bitmap(now.File!)); if (ReferenceEquals(list[at], now) && !closed) view.Show(b); else b.Dispose(); } catch (Exception ex) { text.Text = "Das Bild lässt sich nicht öffnen: " + ex.Message; }
         }
         star = Kit.Icon("clear", "Stern", () => _host.Run(async () => { await _hub.ToggleStarAsync(list[at]); star.Content = list[at].Starred ? "★" : "☆"; }));
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"), ColumnSpacing = 8, Margin = new Thickness(12), Children = { Kit.Icon("left", "Vorheriges Bild", () => Go(at - 1)), Kit.Icon("right", "Nächstes Bild", () => Go(at + 1)), text, star,
@@ -171,7 +175,7 @@ internal sealed class ResultsPage : AreaPage
         var all = new DockPanel { Background = Brushes.Black, Focusable = true, Children = { bar, view } };
         all.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Left) { Go(at - 1); e.Handled = true; } else if (e.Key == Avalonia.Input.Key.Right) { Go(at + 1); e.Handled = true; } };
         all.AttachedToVisualTree += (_, _) => all.Focus(); Go(at);
-        await _host.ShowFullAsync(all); if (_hub.Results.Items.Contains(list[at])) Select(list[at]);
+        await _host.ShowFullAsync(all); closed = true; view.Show(null); if (_hub.Results.Items.Contains(list[at])) Select(list[at]);
     }
 
     // ================================================================= Aufräumen

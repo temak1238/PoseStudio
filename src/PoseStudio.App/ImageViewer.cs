@@ -25,8 +25,9 @@ public sealed class ImageViewer : Control
     public event Action? Tapped1;
     public double Zoom => _zoom;
 
+    /// <summary>Bild zeigen; es gehört danach der Ansicht und wird mit dem nächsten freigegeben.</summary>
     /// <param name="keep">Ausschnitt behalten (Vorschau desselben Bildes).</param>
-    public void Show(Bitmap? image, bool keep = false) { _image = image; if (!keep) { _zoom = 1; _shift = default; } InvalidateVisual(); }
+    public void Show(Bitmap? image, bool keep = false) { if (!ReferenceEquals(_image, image)) _image?.Dispose(); _image = image; if (!keep) { _zoom = 1; _shift = default; } InvalidateVisual(); }
     public Bitmap? Image => _image;
 
     private Rect Place()

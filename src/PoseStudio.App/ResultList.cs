@@ -91,7 +91,7 @@ public sealed class ResultList
     }
 
     /// <summary>Stern merken (gesetzt wird er in SwarmUI).</summary>
-    public static void SetStar(ResultItem i, bool on) { if (i.File is { } f && i.Starred != on) { ResultStore.Save(f, i.Caption, i.Seed, i.Sent, i.ServerPath, on); i.Starred = on; i.Raise(); } }
+    public static async Task SetStarAsync(ResultItem i, bool on) { if (i.File is not { } f || i.Starred == on) return; await Task.Run(() => ResultStore.Save(f, i.Caption, i.Seed, i.Sent, i.ServerPath, on)); i.Starred = on; i.Raise(); }
 
     /// <summary>Aus der Liste nehmen und die lokale Kopie löschen; die Bilder auf dem SwarmUI-Server bleiben.</summary>
     public void Delete(IEnumerable<ResultItem> items) { var list = items.Where(i => i.Done).ToList(); Remove(list); foreach (var i in list) if (i.File != null) DeleteFile(i.File); }

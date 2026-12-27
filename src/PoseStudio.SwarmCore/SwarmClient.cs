@@ -82,7 +82,10 @@ public sealed class SwarmClient : IDisposable
         return _session;
     }
 
-    private async Task<JsonObject> PostRawAsync(string route, JsonObject body, CancellationToken ct)
+    /// <summary>Im Hintergrund: Bilderlisten und eingebettete Bilder sind viele MB groß, ihr JSON hielte sonst die Oberfläche an.</summary>
+    private Task<JsonObject> PostRawAsync(string route, JsonObject body, CancellationToken ct) => Task.Run(() => PostNowAsync(route, body, ct), ct);
+
+    private async Task<JsonObject> PostNowAsync(string route, JsonObject body, CancellationToken ct)
     {
         using var content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using var resp = await _http.PostAsync($"{BaseUrl}/API/{route}", content, ct);
@@ -213,6 +216,11 @@ public sealed class SwarmClient : IDisposable
     public async Task<List<SwarmHistoryImage>> ListHistoryAsync(int max, CancellationToken ct = default)
     {
         var r = await PostAsync("ListImages", new JsonObject { ["path"] = "", ["depth"] = 4, ["sortBy"] = "Date", ["sortReverse"] = false }, ct);
+        return await Task.Run(() => ReadHistory(r, max), ct);
+    }
+
+    private List<SwarmHistoryImage> ReadHistory(JsonObject r, int max)
+    {
         var list = new List<SwarmHistoryImage>();
         foreach (var f in r["files"] as JsonArray ?? new JsonArray())
         {
@@ -341,6 +349,11 @@ public sealed class SwarmClient : IDisposable
         await DetectBlocksAsync(parameters["model"]?.ToString(), ct);
         AdaptBlocks(parameters);   // in place: gespeicherte Parameter zeigen die tatsächlich benutzten Kopien
         var body = (JsonObject)parameters.DeepClone();
+        return await Task.Run(() => SendAsync(body, progress, ct), CancellationToken.None);   // Senden und Empfangen im Hintergrund, beides viele MB
+    }
+
+    private async Task<List<SwarmResult>> SendAsync(JsonObject body, IProgress<SwarmProgress>? progress, CancellationToken ct)
+    {
         await UpscaleInitAsync(body, progress, ct);
         body["session_id"] = await SessionAsync(ct);
         var wsUrl = new Uri((BaseUrl.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws") + BaseUrl[BaseUrl.IndexOf(':')..] + "/API/GenerateText2ImageWS");

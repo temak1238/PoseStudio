@@ -10,7 +10,7 @@ internal sealed class SwarmHub
     private readonly Settings _s;
     private readonly PosePage _pose;
     private readonly Dictionary<string, byte[]> _web = new();
-    private readonly SemaphoreSlim _load = new(4);
+    private readonly SemaphoreSlim _load = new(4), _copy = new(1);
 
     public SwarmHub(Settings s, IHost host, PosePage pose)
     {
@@ -107,11 +107,11 @@ internal sealed class SwarmHub
     {
         if (NeedsFolder && !await _pose.Folders.ChooseAsync()) return 0;
         if (await CopyTargetAsync() is not { } from) throw new IOException("Der Ordner ist nicht erreichbar.");
-        var files = new Dictionary<string, Avalonia.Platform.Storage.IStorageFile>(StringComparer.OrdinalIgnoreCase); await foreach (var i in from.GetItemsAsync()) if (i is Avalonia.Platform.Storage.IStorageFile f) files[f.Name] = f;
+        var files = await Folders.ListAsync(from);
         int n = 0;
         foreach (var name in files.Keys.Where(k => ResultPrune.IsResultImage(k) && !File.Exists(Path.Combine(Results.Folder, k))).ToList())
         {
-            foreach (var part in new[] { name + ".json", ResultStore.PosterOf(name), name }) if (files.TryGetValue(part, out var f)) await File.WriteAllBytesAsync(Path.Combine(Results.Folder, part), await Folders.ReadAsync(f));
+            foreach (var part in new[] { name + ".json", ResultStore.PosterOf(name), name }) if (files.GetValueOrDefault(part) is Avalonia.Platform.Storage.IStorageFile f) await File.WriteAllBytesAsync(Path.Combine(Results.Folder, part), await Folders.ReadAsync(f));
             n++;
         }
         if (n > 0) Results.Merge(); return n;
@@ -121,7 +121,7 @@ internal sealed class SwarmHub
     /// <summary>Dasselbe Bild noch einmal, verfeinert und hochskaliert.</summary>
     public async Task RefineAsync(ResultItem r)
     {
-        var sent = r.Sent ?? throw new InvalidOperationException("Zu diesem Bild sind keine Einstellungen gespeichert.");
+        var sent = await Task.Run(() => r.Sent) ?? throw new InvalidOperationException("Zu diesem Bild sind keine Einstellungen gespeichert.");
         await Link.EnsureAsync();
         var turbo = TurboModels.Lookup(Link.Models); string? own = null;
         // Bearbeitete Bilder: das fertige Bild nachbessern, nicht nur den Ausschnitt der Maske
@@ -131,7 +131,7 @@ internal sealed class SwarmHub
     }
 
     /// <summary>Ergebnis im Bearbeiter öffnen; Grundlage sind die Angaben, mit denen es entstand.</summary>
-    public async Task EditAsync(ResultItem r) => await Host.ShowFullAsync(new EditorPage(this, await File.ReadAllBytesAsync(r.File!), r.Sent ?? Current(), ""));
+    public async Task EditAsync(ResultItem r) => await Host.ShowFullAsync(new EditorPage(this, await File.ReadAllBytesAsync(r.File!), await Task.Run(() => r.Sent) ?? Current(), ""));
 
     /// <summary>Fremdes Bild öffnen. Prompt, Modell und LoRAs kommen aus dem Bild, wenn es sie enthält, sonst aus den aktuellen Einstellungen.</summary>
     public async Task EditFileAsync(byte[] data)
@@ -169,27 +169,29 @@ internal sealed class SwarmHub
     public async Task ToggleStarAsync(ResultItem r)
     {
         if (r.ServerPath == null) throw new InvalidOperationException("Zu diesem Bild ist der Ort in SwarmUI nicht bekannt.");
-        ResultList.SetStar(r, await (await Link.EnsureAsync()).ToggleStarAsync(r.ServerPath));
+        await ResultList.SetStarAsync(r, await (await Link.EnsureAsync()).ToggleStarAsync(r.ServerPath));
     }
 
     /// <summary>In SwarmUI gesetzte oder entfernte Sterne übernehmen.</summary>
     public async Task SyncStarsAsync()
     {
         if (Link.Client is not { } c || Link.Status != SwarmLink.State.Ready) return;
-        try { var set = await c.ListStarredAsync(); foreach (var r in Results.Done.Where(r => r.ServerPath != null).ToList()) ResultList.SetStar(r, set.Contains(c.RelativePath(r.ServerPath!))); }
+        try { var set = await c.ListStarredAsync(); foreach (var r in Results.Done.Where(r => r.ServerPath != null).ToList()) await ResultList.SetStarAsync(r, set.Contains(c.RelativePath(r.ServerPath!))); }
         catch (Exception e) when (e is HttpRequestException or InvalidOperationException or OperationCanceledException or JsonException) { }   // Sterne sind nur Zusatz
     }
 
     private async Task CopyAsync(ResultItem r)
     {
         if (!_s.CopyResults || r.File == null || NeedsFolder) return;
+        await _copy.WaitAsync();   // eins nach dem anderen, ein langsamer Speicher soll sich nicht verschlucken
         try
         {
             if (await CopyTargetAsync() is not { } to) return;
             // Mit den Angaben zum Bild, damit es sich später wieder einlesen lässt
-            foreach (var f in new[] { r.File, r.File + ".json", ResultStore.PosterOf(r.File) }) if (File.Exists(f)) await Folders.WriteAsync(to, Path.GetFileName(f), await File.ReadAllBytesAsync(f), true);
+            foreach (var f in new[] { r.File, r.File + ".json", ResultStore.PosterOf(r.File) }) if (File.Exists(f)) await Folders.WriteAsync(to, Path.GetFileName(f), await File.ReadAllBytesAsync(f));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Host.Say("Die Kopie im gewählten Ordner hat nicht geklappt: " + e.Message, 7); }
+        finally { _copy.Release(); }
     }
 
     public Task<byte[]?> ThumbAsync(ResultItem r) => Results.ThumbAsync(r, _cache);
@@ -208,6 +210,9 @@ internal sealed class SwarmHub
         catch (Exception e) when (e is HttpRequestException or InvalidDataException or OperationCanceledException or FormatException) { return null; }
         finally { _load.Release(); }
     }
+
+    /// <summary>Entbehrliches wegwerfen, solange die App nicht zu sehen ist: Android beendet große Apps im Hintergrund zuerst.</summary>
+    public void Trim() => _web.Clear();
 
     public string Import(byte[] file) { Images.SizeOf(file); return Images.Import(_s.DataFolder ?? Path.Combine(Path.GetTempPath(), "PoseStudio-Neu"), file); }
 }

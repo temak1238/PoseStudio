@@ -28,7 +28,7 @@ public partial class App : Application
             var view = new MainView(shot ? Settings.Load(pose ? desktop.Args![1] : null) : Settings.Load(Settings.DefaultFolder, Edition.Old));
             var w = desktop.MainWindow = new Window { Title = Edition.Final ? "Pose Studio" : "Pose Studio (Testversion)", Width = 1280, Height = 800, MinWidth = 480, MinHeight = 480, Content = view, Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://PoseStudio.App/Assets/PoseStudio.ico"))) };
             if (!shot) w.Opened += (_, _) => ((IHost)view).Run(view.StartAsync);
-            if (!shot) w.Closing += (_, _) => view.SaveState();
+            if (!shot) w.Closing += (_, _) => view.Finish();
             if (shot) w.Opened += async (_, _) =>
             {
                 string file = desktop.Args![1];
@@ -42,11 +42,16 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private MainView Mobile()
+    private MainView? _view;
+
+    /// <summary>Android baut das Fenster neu auf, obwohl die App noch läuft, z. B. nach dem Wegwischen aus der Übersicht während einer Generierung.
+    /// Dann dieselbe Oberfläche weiterzeigen: Eine zweite würde alles neu laden und die laufende Warteschlange doppelt führen.</summary>
+    internal MainView Mobile()
     {
-        var view = new MainView(Settings.Load(Settings.DefaultFolder, Edition.Old));
+        if (_view is { } old) { if (old.Parent is ContentControl c) c.Content = null; return old; }
+        var view = _view = new MainView(Settings.Load(Settings.DefaultFolder, Edition.Old));
         // Android darf Apps im Hintergrund jederzeit beenden
-        if (this.TryGetFeature<IActivatableLifetime>() is { } life) { life.Deactivated += (_, _) => view.SaveState(); life.Activated += (_, _) => view.Resumed(); }
+        if (this.TryGetFeature<IActivatableLifetime>() is { } life) { life.Deactivated += (_, _) => view.Hidden(); life.Activated += (_, _) => view.Resumed(); }
         view.AttachedToVisualTree += Restore;
         void Restore(object? sender, VisualTreeAttachmentEventArgs e) { view.AttachedToVisualTree -= Restore; ((IHost)view).Run(view.StartAsync); }
         return view;
