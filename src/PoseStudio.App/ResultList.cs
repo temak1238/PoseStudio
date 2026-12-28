@@ -20,6 +20,9 @@ public sealed class ResultItem
     private JsonObject? _sent;
 
     public bool IsVideo => ResultStore.IsVideo(File);
+    /// <summary>So beginnt die Beschriftung nachgebesserter Bilder, seit es das Nachbessern gibt; daran sind auch ältere zu erkennen.</summary>
+    internal const string RefinedCaption = "Nachgebessert";
+    public bool Refined => Done && Caption.StartsWith(RefinedCaption, StringComparison.Ordinal);
     /// <summary>Gesendete Einstellungen; bei Bedarf aus der Begleitdatei gelesen (mit eingebetteten Bildern oft mehrere MB).</summary>
     public JsonObject? Sent { get => _sent ?? (File is { } f ? ResultStore.ReadSent(f) : null); set => _sent = value; }
 

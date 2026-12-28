@@ -197,6 +197,18 @@ public sealed class NumberSlider : UserControl
 }
 
 /// <summary>Liniensymbol in der Textfarbe seiner Umgebung, gezeichnet auf 24 × 24.</summary>
+/// <summary>Zeichen in der Ecke einer Kachel: dieses Bild ist nachgebessert. Dasselbe Symbol wie am Knopf „Nachbessern“.</summary>
+internal sealed class RefinedMark : Border
+{
+    public RefinedMark(double size, double margin)
+    {
+        Width = Height = size; CornerRadius = new CornerRadius(size / 2); Margin = new Thickness(margin); HorizontalAlignment = HorizontalAlignment.Left; VerticalAlignment = VerticalAlignment.Top; IsHitTestVisible = false;
+        Background = new SolidColorBrush(Color.FromRgb(0x3E, 0x6F, 0xF4)); BorderBrush = Brushes.White; BorderThickness = new Thickness(1.5);
+        Child = new Avalonia.Controls.Shapes.Path { Data = Geometry.Parse("M12 3L14 10L21 12L14 14L12 21L10 14L3 12L10 10Z"), Fill = Brushes.White, Stretch = Stretch.Uniform, Margin = new Thickness(size * 0.14) };
+        AutomationProperties.SetName(this, "Nachgebessert");
+    }
+}
+
 public sealed class StrokeIcon : Control
 {
     public static readonly StyledProperty<string> KindProperty = AvaloniaProperty.Register<StrokeIcon, string>(nameof(Kind), "");

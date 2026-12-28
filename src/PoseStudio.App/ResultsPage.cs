@@ -87,13 +87,14 @@ internal sealed class ResultsPage : AreaPage
     {
         var img = new Image { Stretch = Stretch.UniformToFill }; var star = new TextBlock { Text = "★", FontSize = 22, Foreground = Brush.Parse("#FFD24A"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 8, 0) };
         var text = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Brushes.White, Margin = new Thickness(8), TextAlignment = TextAlignment.Center }; var note = new Border { Background = new SolidColorBrush(0xB0000000), VerticalAlignment = VerticalAlignment.Bottom, Child = text };
+        var refined = new RefinedMark(26, 6);
         var play = new TextBlock { Text = "▶", FontSize = 40, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var b = new Button { Content = new Panel { Children = { img, play, star, note } }, Padding = new Thickness(0), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var b = new Button { Content = new Panel { Children = { img, play, star, refined, note } }, Padding = new Thickness(0), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         object? shown = null;
         void Show()
         {
             if (r.Aspect is { } a) GalleryPanel.SetAspect(b, a);
-            star.IsVisible = r.Starred; note.IsVisible = !r.Done; text.Text = r.Caption; play.IsVisible = r.IsVideo; AutomationProperties.SetName(b, r.Caption); ToolTip.SetTip(b, r.Caption);
+            star.IsVisible = r.Starred; refined.IsVisible = r.Refined; note.IsVisible = !r.Done; text.Text = r.Caption; play.IsVisible = r.IsVideo; AutomationProperties.SetName(b, r.Caption); ToolTip.SetTip(b, r.Caption);
             object? now = r.Done ? r.File : r.Preview; if (now == null || ReferenceEquals(now, shown)) return; shown = now; _ = GeneratePage.LoadAsync(img, _hub.ThumbAsync(r));
         }
         Show(); r.Changed += Show;

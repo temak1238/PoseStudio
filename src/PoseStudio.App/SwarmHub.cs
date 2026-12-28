@@ -128,7 +128,7 @@ internal sealed class SwarmHub
         // Bearbeitete Bilder: das fertige Bild nachbessern, nicht nur den Ausschnitt der Maske
         if (Inpaint.IsInpaint(sent) && r.File is { } f) own = "data:image/png;base64," + Convert.ToBase64String(await File.ReadAllBytesAsync(f));
         var p = S.BuildRefine(sent, r.Seed, id => Link.Model(id)?.Family, turbo, own);
-        Queue.Add(p, 1, $"Nachgebessert (Seed {r.Seed}, ×{GenRequest.F(S.RefinerUpscale)}, Refiner {GenRequest.F(S.RefinerControl * 100)} %" + (S.RefinerModel != "" ? ", Modell " + Path.GetFileName(S.RefinerModel) : "") + (S.RefineTurbo(sent, turbo) ? S.RefineTurboNote(p) : "") + ")");
+        Queue.Add(p, 1, $"{ResultItem.RefinedCaption} (Seed {r.Seed}, ×{GenRequest.F(S.RefinerUpscale)}, Refiner {GenRequest.F(S.RefinerControl * 100)} %" + (S.RefinerModel != "" ? ", Modell " + Path.GetFileName(S.RefinerModel) : "") + (S.RefineTurbo(sent, turbo) ? S.RefineTurboNote(p) : "") + ")");
     }
 
     /// <summary>Ergebnis im Bearbeiter öffnen; Grundlage sind die Angaben, mit denen es entstand.</summary>

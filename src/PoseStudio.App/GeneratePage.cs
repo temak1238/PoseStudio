@@ -64,10 +64,10 @@ internal sealed partial class GeneratePage : AreaPage
         _empty.TextAlignment = TextAlignment.Center; _empty.HorizontalAlignment = HorizontalAlignment.Center; _empty.VerticalAlignment = VerticalAlignment.Center; _empty.IsHitTestVisible = false;
         _statusBox = new LayoutTransformControl { Child = new Border { Padding = new Thickness(14, 8), Child = new StackPanel { Spacing = 6, Children = { _progress, _status } } } };
         _stripBox = new LayoutTransformControl { Child = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Padding = new Thickness(14, 0, 14, 10), Content = _strip } };
-        DockPanel.SetDock(_stripBox, Dock.Bottom); DockPanel.SetDock(_statusBox, Dock.Bottom);
-        var main = new DockPanel { Children = { _stripBox, _statusBox, new Panel { Margin = new Thickness(12), Children = { _view, _empty } } } };
+        _captionBox = new LayoutTransformControl { Child = _caption, IsVisible = false }; DockPanel.SetDock(_captionBox, Dock.Top); DockPanel.SetDock(_stripBox, Dock.Bottom); DockPanel.SetDock(_statusBox, Dock.Bottom);
+        var main = new DockPanel { Children = { _captionBox, _stripBox, _statusBox, new Panel { Margin = new Thickness(12), Children = { _view, _empty } } } };
         main[!Panel.BackgroundProperty] = Res("Ground");
-        Main = main; Floating = [_statusBox, _stripBox];
+        Main = main; Floating = [_captionBox, _statusBox, _stripBox];
 
         _refresh.Tick += (_, _) => { _refresh.Stop(); foreach (var g in _groups) if (g.Panel.IsEffectivelyVisible) g.Bind.Refresh(); ShowQueue(); };
         _hub.Replaced += () => { Rebuild(_figures, _profiles, _model, _loras, _params, _source, _init, _control, _segments, _refine); Later(); };
@@ -77,7 +77,10 @@ internal sealed partial class GeneratePage : AreaPage
         BuildActions(); ShowStrip(); if (_hub.Results.Done.FirstOrDefault() is { } last) Show(last); ShowQueue();
     }
 
-    private readonly LayoutTransformControl _statusBox, _stripBox;
+    private readonly LayoutTransformControl _statusBox, _stripBox, _captionBox;
+    /// <summary>Angaben über dem Bild, wie in der Großansicht. Eine Zeile, damit das Bild beim Blättern nicht springt.</summary>
+    private readonly TextBlock _caption = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, Margin = new Thickness(14, 10, 14, 0) };
+    internal string CaptionText => _captionBox.IsVisible ? _caption.Text ?? "" : "";
     /// <summary>Wird mit der Größe der Bedienung skaliert.</summary>
     public LayoutTransformControl[] Floating { get; }
     /// <summary>Bild groß zeigen (Bereich Ergebnisse).</summary>
@@ -108,6 +111,9 @@ internal sealed partial class GeneratePage : AreaPage
     private void ShowActions()
     {
         bool ready = _shown is { Done: true }, on = _shown?.Starred == true; _star.IsEnabled = ready && _shown!.ServerPath != null; _refineNow.IsEnabled = ready && !_shown!.IsVideo; _star.Content = on ? "★" : "☆";
+        _captionBox.IsVisible = _shown != null; string text = "";
+        if (_shown is { Done: true } r) { var done = _hub.Results.Done.ToList(); text = $"{done.IndexOf(r) + 1} / {done.Count}   {r.Caption}"; } else if (_shown != null) text = "Bild entsteht …";
+        if (_caption.Text != text) { _caption.Text = text; ToolTip.SetTip(_caption, text); }
         string name = on ? "Stern entfernen" : "Stern setzen"; ToolTip.SetTip(_star, name); Avalonia.Automation.AutomationProperties.SetName(_star, name);
     }
 
@@ -196,7 +202,7 @@ internal sealed partial class GeneratePage : AreaPage
         foreach (var r in (_current == null ? [] : new[] { _current }).Concat(waiting).Concat(_hub.Results.Done.Take(_stripCount)))
         {
             var img = new Image { Width = 62, Height = 78, Stretch = Stretch.UniformToFill }; var b = Kit.Button("", () => Choose(r)); b.Padding = new Thickness(0); b.ClipToBounds = true; b.Content = img;
-            if (r.Done) { Avalonia.Automation.AutomationProperties.SetName(b, r.Caption); _ = LoadAsync(img, _hub.ThumbAsync(r)); }
+            if (r.Done) { if (r.Refined) b.Content = new Panel { Width = 62, Height = 78, Children = { img, new RefinedMark(22, 4) } }; Avalonia.Automation.AutomationProperties.SetName(b, r.Caption); ToolTip.SetTip(b, r.Caption); _ = LoadAsync(img, _hub.ThumbAsync(r)); }
             else
             {
                 bool now = ReferenceEquals(r, _current); var text = new TextBlock { Text = now ? "läuft" : "wartet", FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2) }; Avalonia.Automation.AutomationProperties.SetName(b, now ? "Laufendes Bild" : "Wartendes Bild");
