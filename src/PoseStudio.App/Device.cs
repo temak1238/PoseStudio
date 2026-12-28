@@ -15,6 +15,8 @@ public static class Device
     public static OldData? OldData { get; set; }
     /// <summary>Datei mit dem zuständigen Programm öffnen (Videos).</summary>
     public static Func<string, Task>? Open { get; set; }
+    /// <summary>Freigegebenen Ordner (Adresse „content://…“) schnell lesen und beschreiben; null = am PC, dort liegen die Dateien offen.</summary>
+    public static Func<string, IResultFolder>? OpenTree { get; set; }
     /// <summary>Wann und warum das Gerät die App zuletzt beendet hat; null = weiß das Gerät nicht.</summary>
     public static Func<string>? Exits { get; set; }
 }

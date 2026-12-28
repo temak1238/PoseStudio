@@ -15,7 +15,7 @@ internal static class DeviceLink
     private static Context Ctx => Android.App.Application.Context;
 
     /// <summary>Vor der Oberfläche anmelden: Das Menü fragt beim Aufbau, ob es das Protokoll gibt.</summary>
-    public static void Register() { if (OperatingSystem.IsAndroidVersionAtLeast(30)) Device.Exits = Exits; }
+    public static void Register() { Device.OpenTree = uri => new TreeFolder(Android.Net.Uri.Parse(uri)!); if (OperatingSystem.IsAndroidVersionAtLeast(30)) Device.Exits = Exits; }
 
     public static void Attach(Android.App.Activity activity)
     {

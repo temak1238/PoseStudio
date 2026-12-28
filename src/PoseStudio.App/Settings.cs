@@ -61,7 +61,7 @@ public sealed class Settings
     public string? SourceImage { get; set; }
     /// <summary>Bildformat ohne Szene (Schlüssel aus AspectFormat).</summary>
     public string GenFormat { get; set; } = "3x4";
-    /// <summary>Fertige Bilder zusätzlich in den gewählten Ordner legen (Unterordner „Ergebnisse“).</summary>
+    /// <summary>Tablet: Ergebnisse im gemeinsamen Ordner ablegen; das Gerät selbst behält nur einen kleinen Zwischenspeicher.</summary>
     public bool CopyResults { get; set; }
     /// <summary>Werte des Bearbeiters.</summary>
     public EditSettings Edit { get; set; } = new();
@@ -85,9 +85,12 @@ public sealed class Settings
     /// <summary>Ergebnisse der bisherigen Programme weiterführen: fester Ordner (Tablet) bzw. „SwarmUI“ im Zielordner (PC). Sonst „Ergebnisse“ im Datenordner.</summary>
     public string? ResultsFolder { get; set; }
     public bool OldResults { get; set; }
-    /// <summary>Eigener Ordner für die Kopien fertiger Bilder und sein Unterordner; leer = Speicherordner, „Ergebnisse“.</summary>
+    /// <summary>Tablet: gemeinsamer Ordner und der eigene Unterordner darin; leer = Speicherordner, „SwarmUI-Tablet“.</summary>
     public string? CopyFolder { get; set; }
     public string? CopyName { get; set; }
+    /// <summary>Ergebnisse des anderen Geräts, falls sie nicht neben den eigenen liegen: am Tablet Merkzeichen des Ordners, am PC je Rechner ein Pfad.</summary>
+    public string? OtherFolder { get; set; }
+    public Dictionary<string, string>? OtherPcFolders { get; set; }
     /// <summary>Beim ersten Start aus den bisherigen Programmen übernommen und noch nicht gemeldet.</summary>
     public bool TakenOver { get; set; }
     public bool CheckUpdates { get; set; } = true;

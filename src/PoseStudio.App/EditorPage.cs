@@ -172,7 +172,7 @@ internal sealed class EditorPage : UserControl, IGuarded
             var img = new Image { Width = 96, Height = 120, Stretch = Stretch.UniformToFill }; _ = GeneratePage.LoadAsync(img, _hub.ThumbAsync(r)); var b = new Button { Content = img, Padding = new Thickness(0), ClipToBounds = true, Margin = new Thickness(0, 0, 8, 8) }; AutomationProperties.SetName(b, r.Caption);
             b.Click += (_, _) => _host.Run(async () =>
             {
-                int before = _layers.Width; _layers.Load(await File.ReadAllBytesAsync(r.File!));
+                int before = _layers.Width; await _hub.Results.NeedAsync(r); _layers.Load(await File.ReadAllBytesAsync(r.File!));
                 if (_layers.Width > before && _resolution > 1) _resolutionChips.Selected = _resolution = 1;   // sonst würde beim nächsten Mal noch einmal vergrößert
                 foreach (var o in _results.Children.OfType<Button>()) { o.BorderThickness = new Thickness(o == b ? 3 : 1); o[!BorderBrushProperty] = Res(o == b ? "Acc" : "Edge"); }
                 ShowPlan(); Say("Du arbeitest jetzt auf diesem Ergebnis weiter.");

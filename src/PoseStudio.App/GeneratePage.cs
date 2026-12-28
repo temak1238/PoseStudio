@@ -145,6 +145,7 @@ internal sealed partial class GeneratePage : AreaPage
         if (_follow && q.Current is { Preview: not null } now && !ReferenceEquals(now.Preview, _shownPreview)) { Show(now); Mark(); }
         // Entferntes Bild nicht weiter anbieten; Sterne können auch in SwarmUI wechseln
         if (_shown is { Done: true } gone && !_hub.Results.Items.Contains(gone)) { _shown = null; _follow = true; _view.Show(null); if (_hub.Results.Done.FirstOrDefault() is { } next) Show(next); }
+        if (_shown == null && !q.Running && _hub.Results.Done.FirstOrDefault() is { } first) Show(first);
         ShowActions(); _empty.IsVisible = _shown == null;
     }
 
@@ -153,6 +154,7 @@ internal sealed partial class GeneratePage : AreaPage
         bool same = ReferenceEquals(_shown, r); _shown = r; _shownPreview = r.Preview; _empty.IsVisible = false; ShowActions();
         try
         {
+            if (r.Done) await _hub.Results.NeedAsync(r); if (!ReferenceEquals(_shown, r)) return;
             string? file = r.File is { } f ? r.IsVideo ? ResultStore.PosterOf(f) : f : null; var preview = r.Preview;
             var b = await Task.Run(() => !ReferenceEquals(_shown, r) ? null : r.Done && file != null && File.Exists(file) ? new Bitmap(file) : preview != null ? new Bitmap(new MemoryStream(preview)) : null);
             if (ReferenceEquals(_shown, r) && b != null) _view.Show(b, same); else b?.Dispose();

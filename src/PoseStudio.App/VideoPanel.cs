@@ -91,7 +91,7 @@ internal sealed class VideoPanel : StackPanel
     {
         var tiles = _hub.Results.Done.Where(r => !r.IsVideo && r != _start).Take(200).Select(r => new Tile(r.Caption, r.Starred ? "Mit Stern" : "Ohne Stern", r, _ => _hub.ThumbAsync(r))).ToList();
         if (tiles.Count == 0) { await _hub.Host.MessageAsync("Endbild", "Es gibt noch kein anderes Ergebnis."); return; }
-        if (await _hub.Host.ShowAsync("Endbild wählen", new TilePicker(_hub.Host, tiles, 150, 190), true, ("Abbrechen", null)) is ResultItem r) SetEnd(await File.ReadAllBytesAsync(r.File!));
+        if (await _hub.Host.ShowAsync("Endbild wählen", new TilePicker(_hub.Host, tiles, 150, 190), true, ("Abbrechen", null)) is ResultItem r) { await _hub.Results.NeedAsync(r); SetEnd(await File.ReadAllBytesAsync(r.File!)); }
     }
 
     private async Task EndFromFileAsync() { if (await _hub.Host.PickFileAsync("Endbild wählen", Avalonia.Platform.Storage.FilePickerFileTypes.ImageAll) is { } f) { Images.SizeOf(f.Data); SetEnd(f.Data); } }

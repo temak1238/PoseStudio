@@ -9,13 +9,12 @@ public sealed class StateTests : IDisposable
     public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }
 
     [Fact]
-    public void Ergebnisse_behalten_beim_Laden_ihre_Reihenfolge()
+    public void Ergebnisse_stehen_nach_Zeit_auch_ohne_lesbare_Angaben()
     {
-        Directory.CreateDirectory(_dir); var names = Enumerable.Range(0, 60).Select(i => $"bild-{i * 37 % 60:00}.png").ToList();
+        Directory.CreateDirectory(_dir); var names = Enumerable.Range(0, 60).Select(i => $"swarm_20261201_1000{59 - i:00}_0.png").ToList();
         foreach (var n in names.Skip(1)) { File.WriteAllText(Path.Combine(_dir, n), ""); if (n != names[2]) File.WriteAllText(Path.Combine(_dir, n + ".json"), n == names[3] ? "{ kaputt" : $"{{\"caption\":\"Text {n}\",\"seed\":7}}"); }
-        File.WriteAllText(Path.Combine(_dir, "results.json"), System.Text.Json.JsonSerializer.Serialize(names));
-        var list = PoseStudio.Swarm.ResultStore.LoadLight(_dir);
-        Assert.Equal(names.Skip(1), list.Select(r => Path.GetFileName(r.Path)));   // ohne die fehlende Datei, sonst wie gespeichert
+        var list = new ResultList(_dir).Items;
+        Assert.Equal(names.Skip(1), list.Select(r => Path.GetFileName(r.File)));   // neueste zuerst
         Assert.Equal(names[2], list[1].Caption); Assert.Equal(names[3], list[2].Caption); Assert.Equal("Text " + names[4], list[3].Caption); Assert.Equal(7, list[3].Seed);
     }
 

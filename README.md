@@ -44,6 +44,7 @@ Drei Bereiche, dazu das Menü links oben. Das Bedienfeld lässt sich an seiner K
 
 ### Ergebnisse
 
+- **Gemeinsame Liste für PC und Tablet:** Wird der Zielordner synchronisiert (z. B. mit Syncthing), zeigen beide dieselben Ergebnisse. Der PC schreibt in `SwarmUI`, das Tablet in `SwarmUI-Tablet`, gelesen wird beides. Löschen gilt auf beiden. Das Tablet behält selbst nur die zuletzt angesehenen Bilder
 - Groß ansehen, nachbessern, mit Stern markieren, Seed und Einstellungen übernehmen, aufräumen
 - **Bearbeiten:** Stellen übermalen und neu zeichnen, das Bild erweitern oder ein anderes einfügen, auch bei fremden Bildern
 - **Video daraus:** mit den Videomodellen des Servers, z. B. MiniMax H3 oder Wan

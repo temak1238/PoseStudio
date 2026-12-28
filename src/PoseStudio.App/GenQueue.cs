@@ -94,12 +94,15 @@ public sealed class GenQueue
     private async Task ExecuteAsync(Job job)
     {
         var (p, _, what, seed, open, _) = job;
-        SwarmClient client;
+        // Schon vor dem Verbinden, sonst verpufft ein Abbrechen in dieser Zeit
+        SwarmClient client; var cancel = _cancel = new CancellationTokenSource();
         Say("Verbinde mit SwarmUI …");
         try { client = _client = await _connect(); }
-        catch (Exception ex) { Hold(job, ex.Message); return; }
+        catch (Exception ex) when (!cancel.IsCancellationRequested) { Hold(job, ex.Message); return; }
+        catch (Exception) { Drop(open); Say("Abgebrochen." + Behind); return; }
+        if (cancel.IsCancellationRequested) { Drop(open); Say("Abgebrochen." + Behind); return; }
         Save();
-        var cancel = _cancel = new CancellationTokenSource(); var clock = Stopwatch.StartNew();
+        var clock = Stopwatch.StartNew();
         foreach (var i in open) { i.Caption = "Warte auf SwarmUI …"; i.Raise(); }
         List<string> notes; try { notes = await client.PrepareAsync(p, cancel.Token); } catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or OperationCanceledException) { notes = cancel.IsCancellationRequested ? [] : ["Die LoRA-Zuordnung ließ sich nicht prüfen."]; }
         if (notes.Count > 0) Warned?.Invoke(string.Join(" ", notes));

@@ -1,3 +1,4 @@
+using Avalonia.Platform.Storage;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PoseStudio.Swarm;
@@ -10,18 +11,19 @@ internal sealed class SwarmHub
     private readonly Settings _s;
     private readonly PosePage _pose;
     private readonly Dictionary<string, byte[]> _web = new();
-    private readonly SemaphoreSlim _load = new(4), _copy = new(1);
+    private readonly SemaphoreSlim _load = new(4);
 
     public SwarmHub(Settings s, IHost host, PosePage pose)
     {
         _s = s; Host = host; _pose = pose;
         s.Swarm ??= FromOldProgram(OldSettings) ?? new SwarmSettings(); s.Swarm.MigrateTriggers();
         string data = s.DataFolder ?? Path.Combine(Path.GetTempPath(), "PoseStudio-Neu", Guid.NewGuid().ToString("N"));
-        Link = new SwarmLink(() => S); Results = new ResultList(s.ResultsFolder ?? (s.OldResults && OperatingSystem.IsWindows() ? pose.Folders.OldResults : Path.Combine(data, "Ergebnisse"))); _cache = Path.Combine(data, "Vorschau", "Ergebnisse");
+        string own = s.ResultsFolder ?? (s.OldResults && OperatingSystem.IsWindows() ? pose.Folders.OldResults : Path.Combine(data, "Ergebnisse"));
+        Link = new SwarmLink(() => S); Results = new ResultList(own, s.DataFolder == null ? null : Path.Combine(data, "Vorschau", OperatingSystem.IsWindows() ? $"liste-{Environment.MachineName}.json" : "liste.json"), OtherLocal(own, data)); _cache = Path.Combine(data, "Vorschau", "Ergebnisse");
         QueueFile = s.DataFolder is { } d ? Path.Combine(d, "warteschlange.json") : null;
         Queue = new GenQueue(Results, Link.EnsureAsync, QueueFile);
         Queue.Warned += t => host.Say(t, 12);
-        Results.Finished += r => host.Run(() => CopyAsync(r));
+        Results.Finished += r => { if (Sharing) SyncAsync().ContinueWith(_ => { }, TaskScheduler.Default); };
     }
 
     private readonly string _cache;
@@ -94,34 +96,106 @@ internal sealed class SwarmHub
         if (unused) Host.Say("Init-Bild und ControlNet sind aus: Die Pose geht nicht in dieses Bild ein.", 7);
     }
 
-    /// <summary>Am Tablet muss der Speicherordner einmal gewählt sein.</summary>
+    // ================================================================= Gemeinsamer Ordner
+
+    /// <summary>Unterordner im gemeinsamen Ordner: Jedes Gerät schreibt nur in seinen, gelesen werden alle.</summary>
+    public const string PcName = "SwarmUI", TabletName = Takeover.TabletResults;
+
+    /// <summary>PC: Ergebnisse des Tablets, neben den eigenen oder im dafür gewählten Ordner, und was früher im Datenordner lag.</summary>
+    private Dictionary<string, string> OtherLocal(string own, string data)
+    {
+        var all = new Dictionary<string, string>(); if (Device.OpenTree != null) return all;
+        string? chosen = _s.OtherPcFolders?.FirstOrDefault(p => p.Key.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).Value;
+        if (chosen != null) all[TabletName] = Directory.Exists(Path.Combine(chosen, TabletName)) ? Path.Combine(chosen, TabletName) : chosen;
+        else if (Path.GetFileName(own).Equals(PcName, StringComparison.OrdinalIgnoreCase)) all[TabletName] = Path.Combine(Path.GetDirectoryName(own)!, TabletName);
+        string old = Path.Combine(data, "Ergebnisse"); if (!old.Equals(own, StringComparison.OrdinalIgnoreCase) && Directory.Exists(old)) all["Ergebnisse"] = old;
+        foreach (var (name, path) in all.ToList()) if (Path.GetFullPath(path).Equals(Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase)) all.Remove(name);
+        return all;
+    }
+
+    /// <summary>Dieses Gerät legt seine Ergebnisse in einen von Android freigegebenen Ordner.</summary>
+    public bool Sharing => _s.CopyResults && (SharedForTest != null || Device.OpenTree != null && !NeedsFolder);
+    /// <summary>Am Tablet muss der Ordner einmal gewählt sein.</summary>
     public bool NeedsFolder => _s.CopyFolder == null && _pose.Folders.NeedsChoice;
+    internal Func<Task<SharedFolders>>? SharedForTest { get; set; }
+    private SharedFolders? _shared;
 
-    private async Task<Avalonia.Platform.Storage.IStorageFolder?> CopyTargetAsync()
+    private async Task<SharedFolders> OpenSharedAsync()
     {
-        Avalonia.Platform.Storage.IStorageFolder? root = _s.CopyFolder is { } own && Host.Storage is { } st ? await st.OpenFolderBookmarkAsync(own) : null; root ??= await _pose.Folders.OpenAsync();
-        return root == null ? null : await Folders.SubfolderAsync(root, _s.CopyName ?? "Ergebnisse");
-    }
-
-    /// <summary>Bilder aus dem Ordner der Kopien in die Liste holen, z. B. nach einer Neuinstallation oder von einem anderen Gerät. Liefert die Anzahl.</summary>
-    public async Task<int> ReadCopiesAsync()
-    {
-        if (NeedsFolder && !await _pose.Folders.ChooseAsync()) return 0;
-        if (await CopyTargetAsync() is not { } from) throw new IOException("Der Ordner ist nicht erreichbar.");
-        var files = await Folders.ListAsync(from);
-        int n = 0;
-        foreach (var name in files.Keys.Where(k => ResultPrune.IsResultImage(k) && !File.Exists(Path.Combine(Results.Folder, k))).ToList())
+        if (SharedForTest != null) return await SharedForTest();
+        if (_shared is { Own: not null, Others.Count: > 0 }) return _shared;
+        var st = Host.Storage ?? throw new IOException("Der gemeinsame Ordner ist nicht erreichbar.");
+        async Task<Avalonia.Platform.Storage.IStorageFolder?> Open(string? mark) { try { return mark == null ? null : await st.OpenFolderBookmarkAsync(mark); } catch (Exception e) when (e is not OutOfMemoryException) { return null; } }
+        var root = (_s.CopyFolder != null ? await Open(_s.CopyFolder) : await _pose.Folders.OpenAsync()) ?? throw new IOException("Der gemeinsame Ordner ist nicht erreichbar.");
+        string mine = _s.CopyName ?? TabletName; IResultFolder Tree(Avalonia.Platform.Storage.IStorageFolder f) => Device.OpenTree!(f.Path.OriginalString);
+        static async Task<Avalonia.Platform.Storage.IStorageFolder?> Find(Avalonia.Platform.Storage.IStorageFolder? at, string name) => at == null ? null : await Task.Run(() => at.Name).ConfigureAwait(true) is var n && n.Equals(name, StringComparison.OrdinalIgnoreCase) ? at : await Folders.FindFolderAsync(at, name);
+        var own = await Find(root, mine); var others = new List<(string, IResultFolder)>();
+        var extra = await Open(_s.OtherFolder); var poses = _s.Folder != _s.CopyFolder ? await Open(_s.Folder) : null;
+        foreach (var name in new[] { PcName, TabletName, "Ergebnisse" })
         {
-            foreach (var part in new[] { name + ".json", ResultStore.PosterOf(name), name }) if (files.GetValueOrDefault(part) is Avalonia.Platform.Storage.IStorageFile f) await File.WriteAllBytesAsync(Path.Combine(Results.Folder, part), await Folders.ReadAsync(f));
-            n++;
+            if (name == mine || name == "Ergebnisse" && _s.CopyName != null) continue;
+            var f = name == PcName && extra != null ? await Find(extra, PcName) ?? extra : await Find(root, name) ?? (name == PcName ? await Find(poses, name) : null);
+            if (f != null) others.Add((name, Tree(f)));
         }
-        if (n > 0) Results.Merge(); return n;
+        return _shared = new SharedFolders(own == null ? null : Tree(own), async () => { _shared = null; return Tree(await Folders.SubfolderAsync(root, mine)); }, others);
     }
-    public Task ChooseFolderAsync() => _pose.Folders.ChooseAsync();
+
+    /// <summary>Warum der letzte Abgleich nicht ging; leer = alles in Ordnung.</summary>
+    public string SyncError { get; private set; } = "";
+    public event Action? Synced;
+    private bool _syncing, _again;
+
+    /// <summary>Liste mit den Ordnern abgleichen. Läuft schon einer, folgt danach noch einer.</summary>
+    public async Task SyncAsync()
+    {
+        if (_syncing) { _again = true; return; }
+        _syncing = true;
+        try
+        {
+            do
+            {
+                _again = false;
+                try { await Results.SyncAsync(Sharing ? await OpenSharedAsync() : null); SyncError = ""; }
+                catch (Exception e) when (e is not OutOfMemoryException) { SyncError = e is IOException or UnauthorizedAccessException ? e.Message : e.GetType().Name + ": " + e.Message; _shared = null; }
+            } while (_again);
+        }
+        finally { _syncing = false; }
+        Synced?.Invoke();
+    }
+
+    /// <summary>Gemeinsamen Ordner am Tablet wählen: den, in dem auch „SwarmUI“ vom PC liegt.</summary>
+    public async Task<bool> ChooseSharedAsync()
+    {
+        if (Host.Storage is not { CanPickFolder: true } s) return false;
+        var picked = await s.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = "Gemeinsamer Ordner (darin liegt „SwarmUI“ vom PC)" }); if (picked.Count == 0) return false;
+        _s.CopyFolder = await picked[0].SaveBookmarkAsync() ?? throw new IOException("Der Zugriff auf diesen Ordner lässt sich nicht merken."); _s.CopyResults = true; _shared = null; Touch(); Results.ForgetShared(); await SyncAsync(); return true;
+    }
+
+    /// <summary>Ordner mit den Ergebnissen des anderen Geräts wählen, wenn er woanders liegt. Am PC gilt er nach dem nächsten Start.</summary>
+    public async Task<bool> ChooseOtherAsync()
+    {
+        if (Host.Storage is not { CanPickFolder: true } s) return false;
+        var picked = await s.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = "Ordner mit den Ergebnissen des anderen Geräts" }); if (picked.Count == 0) return false;
+        if (Device.OpenTree != null) { _s.OtherFolder = await picked[0].SaveBookmarkAsync(); _shared = null; }
+        else if (picked[0].TryGetLocalPath() is { } path) { (_s.OtherPcFolders ??= new())[Environment.MachineName] = path; Results.UseOther(OtherLocal(Results.Folder, _s.DataFolder ?? Results.Folder)); }
+        Touch(); await SyncAsync(); return true;
+    }
+
+    /// <summary>Woher die Bilder der Liste kommen.</summary>
+    public string Origin()
+    {
+        string Count(int n) => n == 1 ? "1 Bild" : $"{n} Bilder"; var by = Results.Done.GroupBy(i => i.Place).ToDictionary(x => x.Key, x => x.Count());
+        string text = $"Dieses Gerät: {Count(by.GetValueOrDefault(""))}"; string other = Device.OpenTree != null || SharedForTest != null ? PcName : TabletName;
+        text += $"\n{(other == PcName ? "PC" : "Tablet")} („{other}“): " + (by.TryGetValue(other, out int n) ? Count(n) : "nichts gefunden"); foreach (var (place, k) in by) if (place != "" && place != other) text += $"\n„{place}“: {Count(k)}";
+        return text;
+    }
+
+    public async Task DeleteAsync(IEnumerable<ResultItem> items) => await Results.DeleteAsync(items);
 
     /// <summary>Dasselbe Bild noch einmal, verfeinert und hochskaliert.</summary>
     public async Task RefineAsync(ResultItem r)
     {
+        await Results.NeedAsync(r);
         var sent = await Task.Run(() => r.Sent) ?? throw new InvalidOperationException("Zu diesem Bild sind keine Einstellungen gespeichert.");
         await Link.EnsureAsync();
         var turbo = TurboModels.Lookup(Link.Models); string? own = null;
@@ -132,7 +206,7 @@ internal sealed class SwarmHub
     }
 
     /// <summary>Ergebnis im Bearbeiter öffnen; Grundlage sind die Angaben, mit denen es entstand.</summary>
-    public async Task EditAsync(ResultItem r) => await Host.ShowFullAsync(new EditorPage(this, await File.ReadAllBytesAsync(r.File!), await Task.Run(() => r.Sent) ?? Current(), ""));
+    public async Task EditAsync(ResultItem r) { await Results.NeedAsync(r); await Host.ShowFullAsync(new EditorPage(this, await File.ReadAllBytesAsync(r.File!), await Task.Run(() => r.Sent) ?? Current(), "")); }
 
     /// <summary>Fremdes Bild öffnen. Prompt, Modell und LoRAs kommen aus dem Bild, wenn es sie enthält, sonst aus den aktuellen Einstellungen.</summary>
     public async Task EditFileAsync(byte[] data)
@@ -150,6 +224,7 @@ internal sealed class SwarmHub
     {
         var c = await Link.EnsureAsync();
         if (Link.Videos.Count == 0) { await Host.MessageAsync("Video", "Auf dem SwarmUI-Server ist kein Videomodell installiert, z. B. MiniMax H3 oder Wan 2.2."); return false; }
+        await Results.NeedAsync(r);
         var panel = new VideoPanel(this, r, await File.ReadAllBytesAsync(r.File!));
         while (await Host.ShowAsync("Video aus dem Bild", panel, true, ("Abbrechen", null), ("Video erzeugen", true)) is true)
         {
@@ -170,29 +245,15 @@ internal sealed class SwarmHub
     public async Task ToggleStarAsync(ResultItem r)
     {
         if (r.ServerPath == null) throw new InvalidOperationException("Zu diesem Bild ist der Ort in SwarmUI nicht bekannt.");
-        await ResultList.SetStarAsync(r, await (await Link.EnsureAsync()).ToggleStarAsync(r.ServerPath));
+        await Results.SetStarAsync(r, await (await Link.EnsureAsync()).ToggleStarAsync(r.ServerPath));
     }
 
     /// <summary>In SwarmUI gesetzte oder entfernte Sterne übernehmen.</summary>
     public async Task SyncStarsAsync()
     {
         if (Link.Client is not { } c || Link.Status != SwarmLink.State.Ready) return;
-        try { var set = await c.ListStarredAsync(); foreach (var r in Results.Done.Where(r => r.ServerPath != null).ToList()) await ResultList.SetStarAsync(r, set.Contains(c.RelativePath(r.ServerPath!))); }
-        catch (Exception e) when (e is HttpRequestException or InvalidOperationException or OperationCanceledException or JsonException) { }   // Sterne sind nur Zusatz
-    }
-
-    private async Task CopyAsync(ResultItem r)
-    {
-        if (!_s.CopyResults || r.File == null || NeedsFolder) return;
-        await _copy.WaitAsync();   // eins nach dem anderen, ein langsamer Speicher soll sich nicht verschlucken
-        try
-        {
-            if (await CopyTargetAsync() is not { } to) return;
-            // Mit den Angaben zum Bild, damit es sich später wieder einlesen lässt
-            foreach (var f in new[] { r.File, r.File + ".json", ResultStore.PosterOf(r.File) }) if (File.Exists(f)) await Folders.WriteAsync(to, Path.GetFileName(f), await File.ReadAllBytesAsync(f));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Host.Say("Die Kopie im gewählten Ordner hat nicht geklappt: " + e.Message, 7); }
-        finally { _copy.Release(); }
+        try { var set = await c.ListStarredAsync(); foreach (var r in Results.Done.Where(r => r.ServerPath != null).ToList()) await Results.SetStarAsync(r, set.Contains(c.RelativePath(r.ServerPath!)), false); Results.Remember(); }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException or OperationCanceledException or JsonException or IOException) { }   // Sterne sind nur Zusatz
     }
 
     public Task<byte[]?> ThumbAsync(ResultItem r) => Results.ThumbAsync(r, _cache);

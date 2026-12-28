@@ -41,6 +41,7 @@ public sealed partial class MainView : UserControl, IHost
     private readonly Panel _layers = new();
     private readonly List<(Border Shade, LayoutTransformControl Scale, Border Box, bool Large, TaskCompletionSource<object?> Done)> _dialogs = new();
     private readonly DispatcherTimer _autoSave = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _look = new() { Interval = TimeSpan.FromSeconds(OperatingSystem.IsAndroid() ? 45 : 15) };
     private readonly TextBlock _pillText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly DispatcherTimer _pillTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private double _zoom = 1;
@@ -127,6 +128,8 @@ public sealed partial class MainView : UserControl, IHost
         _pillTimer.Tick += (_, _) => { _pillTimer.Stop(); _pill.IsVisible = false; };
         _autoSave.Tick += (_, _) => { if (_pose.Dirty) SaveState(); };
         if (settings.DataFolder != null) _autoSave.Start();
+        // Bilder vom anderen Gerät tauchen von selbst auf, solange die App zu sehen ist
+        _look.Tick += (_, _) => _ = _hub.SyncAsync();
 
         Content = _root = new Panel { Children = { new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { barScale, _body } }, _layers, pillScale } };
         ActualThemeVariantChanged += (_, _) => ShowTheme();
@@ -359,7 +362,7 @@ public sealed partial class MainView : UserControl, IHost
     }
 
     /// <summary>App kommt nach vorne: Warteschlange fortsetzen und fehlende Bilder nachholen.</summary>
-    public void Resumed() { _repairs = 0; Dispatcher.UIThread.Post(Remeasure, DispatcherPriority.Loaded); if (_hub.Queue.Paused || _hub.Queue.Recovering > 0) _hub.Queue.Resume(); }
+    public void Resumed() { StartLooking(); _repairs = 0; Dispatcher.UIThread.Post(Remeasure, DispatcherPriority.Loaded); if (_hub.Queue.Paused || _hub.Queue.Recovering > 0) _hub.Queue.Resume(); }
 
     /// <summary>Beim Start: Aufträge, die beim letzten Mal offen blieben.</summary>
     public async Task RestoreQueueAsync()
@@ -372,10 +375,12 @@ public sealed partial class MainView : UserControl, IHost
     public void SaveState() { _pose.Store(); _settings.Save(); }
 
     /// <summary>Programmende am PC: auf die Warteschlange warten, sie wird im Hintergrund geschrieben.</summary>
-    public void Finish() { SaveState(); _hub.Queue.Saved.Wait(TimeSpan.FromSeconds(10)); }
+    public void Finish() { SaveState(); _look.Stop(); _hub.Queue.Saved.Wait(TimeSpan.FromSeconds(10)); _hub.Results.Remember(); _hub.Results.Saved.Wait(TimeSpan.FromSeconds(5)); }
+
+    private void StartLooking() { _look.Start(); _ = _hub.SyncAsync(); }
 
     /// <summary>App nicht mehr zu sehen: sichern und Speicher zurückgeben.</summary>
-    public void Hidden() { SaveState(); _hub.Trim(); _ = Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true)); }
+    public void Hidden() { _look.Stop(); SaveState(); _hub.Trim(); _ = Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true)); }
 
     private async Task ShowExitsAsync()
     {

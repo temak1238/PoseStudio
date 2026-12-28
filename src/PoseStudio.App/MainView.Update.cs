@@ -21,6 +21,7 @@ public sealed partial class MainView
             await this.MessageAsync("Bisherige Daten übernommen", $"Pose Studio hat deine bisherigen Einstellungen übernommen: SwarmUI-Server, {(profiles == 1 ? "1 Profil" : profiles + " Profile")}, {(images == 1 ? "1 Ergebnis" : images + " Ergebnisse")} und deine Ordner.\n\nDie alten Einstellungen liegen zusätzlich als Sicherung im Datenordner unter „{Takeover.BackupName}“."
                 + (OperatingSystem.IsAndroid() ? "\n\nEinen API-Schlüssel für das Sprachmodell musst du einmal neu eintragen (Menü → Sprachmodell)." : ""));
         }
+        StartLooking();
         await RestoreQueueAsync();
         if (Edition.Final) { if (OperatingSystem.IsWindows()) UpdateInstaller.CleanupOld(Edition.ProgramFolder); if (_settings.CheckUpdates) await CheckUpdateAsync(false); }
     }

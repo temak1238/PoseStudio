@@ -73,7 +73,7 @@ public sealed class SwarmTests : IDisposable
         queue.Add(Job("eins", 2, 100), 2, "erster"); queue.Add(Job("zwei", 1), 1, "zweiter"); Assert.Equal(3, results.Items.Count);
         await Until(() => !queue.Running && queue.Waiting == 0, "Warteschlange");
         Assert.Equal(["eins", "zwei"], _server.Jobs.Select(j => j["prompt"]!.ToString())); Assert.Equal(3, results.Done.Count()); Assert.Contains(results.Done, r => r.Seed == 101); Assert.Contains("Fertig", queue.Status);
-        var again = new ResultList(results.Folder); Assert.Equal(results.Items.Select(i => i.File), again.Items.Select(i => i.File)); Assert.Equal("eins", again.Items.First(i => i.Seed == 100).Sent!["prompt"]!.ToString());
+        var again = new ResultList(results.Folder); Assert.Equal(results.Items.Select(i => i.File).Order(), again.Items.Select(i => i.File).Order()); Assert.Equal("eins", again.Items.First(i => i.Seed == 100).Sent!["prompt"]!.ToString());
         Assert.NotNull(await again.ThumbAsync(again.Items[0], Path.Combine(_dir, "klein")));
     });
 
@@ -125,6 +125,14 @@ public sealed class SwarmTests : IDisposable
     });
 
     [Fact]
+    public Task Abbrechen_wirkt_auch_während_des_Verbindens() => ViewTests.Run(async () =>
+    {
+        var s = new SwarmSettings { Url = _server.Url }; var link = new SwarmLink(() => s); var results = new ResultList(Path.Combine(_dir, "Ergebnisse")); var gate = new TaskCompletionSource();
+        var queue = new GenQueue(results, async () => { await gate.Task; return await link.EnsureAsync(); }, null); queue.Add(Job("eins", 1), 1, "a"); queue.Add(Job("zwei", 1), 1, "b"); await queue.CancelAsync(); gate.SetResult();
+        await Until(() => !queue.Running && queue.Waiting == 0, "Ende"); Assert.Equal("zwei", Assert.Single(_server.Jobs)["prompt"]!.ToString()); Assert.Single(results.Items);
+    });
+
+    [Fact]
     public Task Große_Warteschlange_wird_im_Hintergrund_gesichert() => ViewTests.Run(async () =>
     {
         string file = Path.Combine(_dir, "warteschlange.json"); Directory.CreateDirectory(_dir); var (_, results, queue) = Make(file); _server.Hang = true; string image = "data:image/png;base64," + new string('+', 6_000_000); var clock = new System.Diagnostics.Stopwatch();
@@ -168,10 +176,10 @@ public sealed class SwarmTests : IDisposable
     public Task Aufräumen_behält_neue_Bilder_und_Sterne() => ViewTests.Run(async () =>
     {
         var list = new ResultList(Path.Combine(_dir, "Ergebnisse")); var now = new DateTime(2026, 12, 26);
-        async Task<ResultItem> Add(string day, bool star) { var i = list.AddPlaceholders(1, "")[0]; await list.FillAsync(i, FakeSwarm.Png, $"raw/{day}/b.png", 1, new JsonObject(), "Bild", 0); await ResultList.SetStarAsync(i, star); return i; }
+        async Task<ResultItem> Add(string day, bool star) { var i = list.AddPlaceholders(1, "")[0]; await list.FillAsync(i, FakeSwarm.Png, $"raw/{day}/b.png", 1, new JsonObject(), "Bild", 0); await list.SetStarAsync(i, star); return i; }
         var old = await Add("2026-11-01", false); var starred = await Add("2026-11-01", true); var fresh = await Add("2026-12-26", false); string orphan = Path.Combine(list.Folder, "alt.png"); File.WriteAllBytes(orphan, FakeSwarm.Png); File.SetLastWriteTime(orphan, now.AddDays(-90));
-        var (items, files) = list.ToPrune(3, true, now); Assert.Equal([old], items); Assert.Equal([orphan], files);
-        list.Prune(3, true, now); Assert.Equal([fresh, starred], list.Items); Assert.False(File.Exists(orphan) || File.Exists(old.File!) || File.Exists(old.File + ".json")); Assert.Equal(2, new ResultList(list.Folder).Items.Count);
+        await list.SyncAsync(); Assert.Equal(4, list.Items.Count); Assert.Equal(["alt.png", Path.GetFileName(old.File)], list.ToPrune(3, true, now).Select(i => Path.GetFileName(i.File)).Order());
+        await list.DeleteAsync(list.ToPrune(3, true, now)); Assert.Equal([fresh, starred], list.Items); Assert.False(File.Exists(orphan) || File.Exists(old.File!) || File.Exists(old.File + ".json")); Assert.Equal(2, new ResultList(list.Folder).Items.Count);
     });
 
     [Theory]
@@ -249,9 +257,9 @@ public sealed class SwarmTests : IDisposable
         for (int i = 0; i < sizes.Length; i++)
         {
             var (a, b) = (sizes[i].W / 4, sizes[i].H / 4); var px = new byte[a * b * 4]; for (int y = 0; y < b; y++) for (int x = 0; x < a; x++) { int at = (y * a + x) * 4; bool edge = x < 8 || y < 8 || x >= a - 8 || y >= b - 8; px[at] = (byte)(edge ? 255 : x * 255 / a); px[at + 1] = (byte)(edge ? 200 : y * 255 / b); px[at + 2] = (byte)(edge ? 60 : 120); px[at + 3] = 255; }
-            File.WriteAllBytes(Path.Combine(view.Hub.Results.Folder, $"swarm_20261227_1000{99 - i}_0.png"), Images.Encode(px, a, b, true));
+            File.WriteAllBytes(Path.Combine(view.Hub.Results.Folder, $"swarm_20261227_1000{59 - i}_0.png"), Images.Encode(px, a, b, true));
         }
-        view.Hub.Results.Merge(); view.Hub.Results.AddPlaceholders(1, "Wartet: 1712×960, Creativity 0.8, ControlNet 1", 0, Job("x", 1, 1)); view.GoTo(Area.Results); await Task.Delay(500); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"galerie-{w}");
+        await view.Hub.Results.SyncAsync(); view.Hub.Results.AddPlaceholders(1, "Wartet: 1712×960, Creativity 0.8, ControlNet 1", 0, Job("x", 1, 1)); view.GoTo(Area.Results); await Task.Delay(500); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"galerie-{w}");
         var tiles = view.Results.Tiles; Assert.Equal(12, tiles.Count); double full = ((Control)tiles[0].Parent!).Bounds.Width; Assert.Equal(1, tiles[0].Bounds.Width / tiles[0].Bounds.Height, 2);
         for (int i = 0; i < sizes.Length; i++) Assert.Equal(Math.Min(2.6, (double)sizes[i].W / sizes[i].H), tiles[i + 1].Bounds.Width / tiles[i + 1].Bounds.Height, 1);
         var rows = tiles.GroupBy(t => Math.Round(t.Bounds.Y)).OrderBy(g => g.Key).ToList(); Assert.All(rows.SkipLast(1), r => Assert.Equal(full, r.Max(t => t.Bounds.Right), 0)); Assert.All(rows, r => Assert.True(r.Max(t => t.Bounds.Right) <= full + 1 && r.First().Bounds.Height is > 90 and < 420, $"Reihe {r.First().Bounds}")); win.Close();
@@ -356,7 +364,7 @@ public sealed class SwarmTests : IDisposable
     public Task Generieren_blättert_mit_Mausrad_und_Pfeiltasten() => ViewTests.Run(async () =>
     {
         string dir = Path.Combine(_dir, "Ergebnisse"); Directory.CreateDirectory(dir); var names = Enumerable.Range(0, 30).Select(i => $"2026010{i / 10 + 1}-0000{i % 10}0-1.png").Reverse().ToList();
-        foreach (var n in names) File.WriteAllBytes(Path.Combine(dir, n), FakeSwarm.Png); File.WriteAllText(Path.Combine(dir, "results.json"), System.Text.Json.JsonSerializer.Serialize(names));
+        foreach (var n in names) File.WriteAllBytes(Path.Combine(dir, n), FakeSwarm.Png);
         var s = Settings.Load(_dir); s.ResultsFolder = dir; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Model = "Illustrious/wai" }; var (win, view) = await ViewTests.Open(1280, 800, s); view.GoTo(Area.Generate); await ViewTests.Settle(win);
         var page = view.Generate; var done = view.Hub.Results.Done.ToList(); Assert.Equal(30, done.Count); int At() => done.IndexOf(page.ShownItem!); var viewer = win.GetVisualDescendants().OfType<ImageViewer>().First(v => v.IsEffectivelyVisible);
         var mid = Avalonia.VisualExtensions.TranslatePoint(viewer, new Avalonia.Point(viewer.Bounds.Width / 2, viewer.Bounds.Height / 2), win)!.Value;

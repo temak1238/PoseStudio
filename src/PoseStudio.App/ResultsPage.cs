@@ -43,10 +43,26 @@ internal sealed class ResultsPage : AreaPage
         DockPanel.SetDock(_bar, Dock.Top);
         var main = new DockPanel { Children = { _bar, new ScrollViewer { Content = new StackPanel { Children = { _empty, new Border { Padding = new Thickness(14, 0), Child = _tiles }, _more } } } } };
         main[!Panel.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Ground");
-        Main = main; var copy = new Section(hub.All, "Ergebnis", "Ablage", Kit.Switch("Neue Bilder auch in den Speicherordner kopieren", hub.All.CopyResults, v => { hub.All.CopyResults = v; hub.Touch(); if (v && hub.NeedsFolder) _host.Run(hub.ChooseFolderAsync); }), Kit.Text($"Sie landen im Unterordner „{hub.All.CopyName ?? "Ergebnisse"}“" + (hub.All.CopyFolder != null ? " deines bisherigen Ergebnis-Ordners." : " des Ordners, in den auch „Speichern“ schreibt."), "dim"), Kit.Button("Bilder von dort einlesen", () => _host.Run(async () => { _host.Say("Ordner wird gelesen …", 60); int n = await hub.ReadCopiesAsync(); _host.Say(n == 0 ? "Keine neuen Bilder gefunden." : n == 1 ? "1 Bild eingelesen." : $"{n} Bilder eingelesen."); })));
+        Main = main; var copy = new Section(hub.All, "Ergebnis", "Ablage", Storage());
         copy.Margin = new Thickness(18, 0, 18, 18); Side = new ScrollViewer { Content = new StackPanel { Children = { _info, copy } } };
         _hub.Results.Changed += Later; _hub.Results.Finished += _ => Later();
         Select(_hub.Results.Done.FirstOrDefault());
+    }
+
+    /// <summary>Wo die Ergebnisse liegen und was von anderen Geräten dazukommt.</summary>
+    private Control[] Storage()
+    {
+        bool tablet = Device.OpenTree != null || _hub.SharedForTest != null; var state = Kit.Text("", "dim"); var all = new List<Control>();
+        void Show() => state.Text = _hub.Origin() + (_hub.SyncError != "" ? "\n\nDer letzte Abgleich ging nicht: " + _hub.SyncError : "");
+        _hub.Synced += Show; _hub.Results.Changed += Show; Show();
+        if (tablet) all.Add(Kit.Switch("Ergebnisse im gemeinsamen Ordner ablegen", _hub.All.CopyResults, v => { _hub.All.CopyResults = v; _hub.Touch(); _host.Run(async () => { if (v && _hub.NeedsFolder) await _hub.ChooseSharedAsync(); else await _hub.SyncAsync(); }); }));
+        all.Add(Kit.Text(tablet ? "PC und Tablet zeigen dieselbe Liste, wenn sie denselben synchronisierten Ordner benutzen. Auf dem Gerät selbst bleiben nur die zuletzt angesehenen Bilder."
+            : "PC und Tablet zeigen dieselbe Liste, wenn der Zielordner synchronisiert wird. Jedes Gerät schreibt in seinen eigenen Unterordner. Hier: " + _hub.Results.Folder, "dim"));
+        all.Add(state);
+        all.Add(Kit.Button("Jetzt abgleichen", () => _host.Run(async () => { _host.Say("Ordner werden abgeglichen …", 60); await _hub.SyncAsync(); _host.Say(_hub.SyncError != "" ? _hub.SyncError : "Abgeglichen."); })));
+        if (tablet) all.Add(Kit.Button("Gemeinsamen Ordner wählen …", () => _host.Run(_hub.ChooseSharedAsync)));
+        all.Add(Kit.Button(tablet ? "Ordner des PCs wählen …" : "Ordner des Tablets wählen …", () => _host.Run(_hub.ChooseOtherAsync)));
+        return all.ToArray();
     }
 
     public override Control Main { get; }
@@ -121,7 +137,7 @@ internal sealed class ResultsPage : AreaPage
     private async void ShowInfo()
     {
         // Die gesendeten Einstellungen enthalten eingebettete Bilder: im Hintergrund lesen, so lange bleiben die bisherigen Angaben stehen
-        int no = ++_infoNo; var sent = Selected is { } now ? await Task.Run(() => now.Sent) : null; if (no != _infoNo) return;
+        int no = ++_infoNo; System.Text.Json.Nodes.JsonObject? sent = null; if (Selected is { } now) { try { await _hub.Results.NeedAsync(now); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } if (no != _infoNo) return; sent = await Task.Run(() => now.Sent); } if (no != _infoNo) return;
         foreach (var c in _info.Children) GeneratePage.Free(c); _info.Children.Clear();
         if (Selected is not { } r) { _info.Children.Add(Kit.Text("Wähle ein Bild, dann stehen hier seine Aktionen und Angaben.", "dim")); return; }
         var img = new Image { MaxHeight = 300, Stretch = Stretch.Uniform }; _ = GeneratePage.LoadAsync(img, _hub.ThumbAsync(r));
@@ -133,10 +149,10 @@ internal sealed class ResultsPage : AreaPage
         if (!r.IsVideo) _info.Children.Add(both);
         var acts = Kit.Tiles(2, Kit.Button(r.Starred ? "★ Stern entfernen" : "☆ Stern setzen", () => _host.Run(() => _hub.ToggleStarAsync(r))), Kit.Button("Seed übernehmen", () => { _hub.Replace(() => _hub.S.Seed = r.Seed); _host.Say($"Seed {r.Seed} übernommen."); }));
         if (sent != null && !r.IsVideo) acts.Children.AddRange([Kit.Button("Alles nehmen", () => ToGenerate?.Invoke(p => p.Use(sent, null, false))), Kit.Button("Nur Prompts", () => ToGenerate?.Invoke(p => p.Use(sent, null, true)))]);
-        if (!r.IsVideo) acts.Children.AddRange([Kit.Button("Video daraus …", () => _host.Run(() => _hub.VideoAsync(r))), Kit.Button("Prompt aus Bild …", () => ToGenerate?.Invoke(p => _host.Run(async () => { var d = await File.ReadAllBytesAsync(r.File!); await p.AssistAsync(await Task.Run(() => AssistPanel.ToJpeg(d))); }))), Kit.Button("Als eigenes Bild", () => ToGenerate?.Invoke(p => p.UseImage(r.File!)))]);
+        if (!r.IsVideo) acts.Children.AddRange([Kit.Button("Video daraus …", () => _host.Run(() => _hub.VideoAsync(r))), Kit.Button("Prompt aus Bild …", () => ToGenerate?.Invoke(p => _host.Run(async () => { await _hub.Results.NeedAsync(r); var d = await File.ReadAllBytesAsync(r.File!); await p.AssistAsync(await Task.Run(() => AssistPanel.ToJpeg(d))); }))), Kit.Button("Als eigenes Bild", () => _host.Run(async () => { await _hub.Results.NeedAsync(r); ToGenerate?.Invoke(p => p.UseImage(r.File!)); }))]);
         acts.Children.Add(Kit.Button(Device.SaveToGallery != null ? "In die Galerie" : "Speichern unter …", () => _host.Run(() => SaveAsync(r))));
-        if (Device.Share is { } share) acts.Children.Add(Kit.Button("Teilen …", () => _host.Run(() => share(r.File!))));
-        acts.Children.Add(Kit.Button("Entfernen", () => _host.Run(async () => { if (await _host.ConfirmAsync("Bild entfernen", "Das Bild verschwindet aus dieser Liste, die Kopie auf diesem Gerät wird gelöscht. Auf dem SwarmUI-Server bleibt es.", "Entfernen")) _hub.Results.Delete([r]); })));
+        if (Device.Share is { } share) acts.Children.Add(Kit.Button("Teilen …", () => _host.Run(async () => { await _hub.Results.NeedAsync(r); await share(r.File!); })));
+        acts.Children.Add(Kit.Button("Entfernen", () => _host.Run(async () => { if (await _host.ConfirmAsync("Bild entfernen", "Das Bild wird hier gelöscht und damit auch auf jedem Gerät, das den Ordner mitbenutzt. Auf dem SwarmUI-Server bleibt es.", "Entfernen")) await _hub.Results.DeleteAsync([r]); })));
         foreach (var b in acts.Children.OfType<Button>()) b.Padding = new Thickness(6, 0);
         _info.Children.Add(acts);
 
@@ -158,6 +174,7 @@ internal sealed class ResultsPage : AreaPage
 
     private async Task SaveAsync(ResultItem r)
     {
+        await _hub.Results.NeedAsync(r);
         if (Device.SaveToGallery is { } gallery) { await gallery(r.File!); _host.Say("In der Galerie gespeichert."); return; }
         string ext = Path.GetExtension(r.File!);
         if (_host.Storage is not { CanSave: true } s || await s.SaveFilePickerAsync(new FilePickerSaveOptions { Title = "Speichern unter", SuggestedFileName = Path.GetFileName(r.File!), DefaultExtension = ext.TrimStart('.') }) is not { } to) return;
@@ -170,7 +187,7 @@ internal sealed class ResultsPage : AreaPage
     /// <summary>Bild über die ganze Fläche, mit Blättern in der Reihenfolge der Kacheln: Wischen, Pfeile neben dem Bild oder Pfeiltasten.</summary>
     public async Task OpenAsync(ResultItem r)
     {
-        if (r.IsVideo) { if (Device.Open is { } open) await open(r.File!); else if (OperatingSystem.IsWindows()) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.File!) { UseShellExecute = true }); return; }
+        if (r.IsVideo) { await _hub.Results.NeedAsync(r); if (Device.Open is { } open) await open(r.File!); else if (OperatingSystem.IsWindows()) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(r.File!) { UseShellExecute = true }); return; }
         var list = Filtered.Where(i => i is { Done: true, IsVideo: false }).ToList(); if (!list.Contains(r)) list = _hub.Results.Done.Where(i => !i.IsVideo).ToList(); if (!list.Contains(r)) list = [r];
         int at = list.IndexOf(r); bool closed = false; var view = new ImageViewer(); view.SingleTapped += () => { if (view.Zoom <= 1.01 && view.IsAttachedToVisualTree()) _host.Close(null); };   // vergrößert schließen nur noch ✕ und Esc
         var text = new TextBlock { Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center }; Button star = null!;
@@ -180,7 +197,7 @@ internal sealed class ResultsPage : AreaPage
         async void Go(int to)
         {
             at = Math.Clamp(to, 0, list.Count - 1); var now = list[at]; text.Text = $"{at + 1} / {list.Count}   {now.Caption}"; star.Content = now.Starred ? "★" : "☆"; before.IsVisible = at > 0; after.IsVisible = at < list.Count - 1;
-            try { var b = await Task.Run(() => new Bitmap(now.File!)); if (ReferenceEquals(list[at], now) && !closed) view.Show(b); else b.Dispose(); } catch (Exception ex) { if (!ReferenceEquals(list[at], now) || closed) return; view.Show(null); text.Text = "Das Bild lässt sich nicht öffnen: " + ex.Message; }
+            try { await _hub.Results.NeedAsync(now); if (!ReferenceEquals(list[at], now) || closed) return; var b = await Task.Run(() => new Bitmap(now.File!)); if (ReferenceEquals(list[at], now) && !closed) view.Show(b); else b.Dispose(); } catch (Exception ex) { if (!ReferenceEquals(list[at], now) || closed) return; view.Show(null); text.Text = "Das Bild lässt sich nicht öffnen: " + ex.Message; }
         }
         star = Kit.Icon("clear", "Stern", () => _host.Run(async () => { await _hub.ToggleStarAsync(list[at]); star.Content = list[at].Starred ? "★" : "☆"; }));
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"), ColumnSpacing = 8, Margin = new Thickness(12), Children = { text, star,
@@ -198,9 +215,9 @@ internal sealed class ResultsPage : AreaPage
     private async Task CleanAsync()
     {
         var s = _hub.S; var info = Kit.Text(""); var days = new NumberSlider("Bilder der letzten Tage behalten (0 = keine)", 0, 365, s.ClearKeepDays, 30); bool stars = s.ClearKeepStarred;
-        void Show() { var (items, files) = _hub.Results.ToPrune(days.Value, stars, DateTime.Now); info.Text = $"{ResultPrune.Describe(days.Value, stars)}. Gelöscht werden {items.Count} von {_hub.Results.Done.Count()} Bildern der Liste" + (files.Count > 0 ? $" und {files.Count} ältere Dateien, die nicht mehr in der Liste stehen." : "."); }
+        void Show() { var items = _hub.Results.ToPrune(days.Value, stars, DateTime.Now); info.Text = $"{ResultPrune.Describe(days.Value, stars)}. Gelöscht werden {items.Count} von {_hub.Results.Done.Count()} Bildern der Liste" + "."; }
         days.ValueChanged += _ => Show(); var keep = Kit.Switch("Bilder mit Stern behalten", stars, v => { stars = v; Show(); }); Show();
-        if (await _host.ShowAsync("Aufräumen", new StackPanel { Spacing = 14, Children = { Kit.Text("Betrifft nur die Kopien auf diesem Gerät. Auf dem SwarmUI-Server bleibt alles.", "dim"), days, keep, info } }, false, ("Abbrechen", null), ("Löschen", true)) is not true) return;
-        s.ClearKeepDays = days.Value; s.ClearKeepStarred = stars; _hub.Touch(); _hub.Results.Prune(days.Value, stars, DateTime.Now); _host.Say("Aufgeräumt.");
+        if (await _host.ShowAsync("Aufräumen", new StackPanel { Spacing = 14, Children = { Kit.Text("Gilt für alle Geräte, die den Ordner mitbenutzen. Auf dem SwarmUI-Server bleibt alles.", "dim"), days, keep, info } }, false, ("Abbrechen", null), ("Löschen", true)) is not true) return;
+        s.ClearKeepDays = days.Value; s.ClearKeepStarred = stars; _hub.Touch(); await _hub.Results.DeleteAsync(_hub.Results.ToPrune(days.Value, stars, DateTime.Now)); _host.Say("Aufgeräumt.");
     }
 }
