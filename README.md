@@ -48,7 +48,6 @@ Drei Bereiche, dazu das Menü links oben. Das Bedienfeld lässt sich an seiner K
 - Groß ansehen, nachbessern, mit Stern markieren, Seed und Einstellungen übernehmen, aufräumen
 - **Bearbeiten:** Stellen übermalen und neu zeichnen, das Bild erweitern oder ein anderes einfügen, auch bei fremden Bildern
 - **Video daraus:** mit den Videomodellen des Servers, z. B. MiniMax H3 oder Wan
-- Auf Wunsch landet jedes neue Bild zusätzlich in einem gewählten, z. B. synchronisierten Ordner und lässt sich von dort wieder einlesen.
 
 ## Daten
 
