@@ -91,26 +91,33 @@ internal sealed partial class GeneratePage : AreaPage
     internal Button GoButton => _go;
 
     // ---- Kürzel in der Kopfleiste, bezogen auf das groß gezeigte Bild
-    private readonly Button _star = Kit.Button("☆", () => { }), _refineNow = Kit.Button("Nachbessern", () => { });
-    /// <summary>Stern und Nachbessern für die Kopfleiste.</summary>
+    private readonly Button _star = Kit.Button("☆", () => { }), _editNow = Kit.Button("Bearbeiten", () => { }), _refineNow = Kit.Button("Nachbessern", () => { });
+    /// <summary>Stern, Bearbeiten und Nachbessern für die Kopfleiste.</summary>
     public StackPanel Actions { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     internal Button StarButton => _star;
+    internal Button EditButton => _editNow;
     internal Button RefineButton => _refineNow;
 
     private void BuildActions()
     {
-        _star.Classes.Add("icon"); _star.FontSize = 20; _refineNow.Padding = new Thickness(18, 0); Avalonia.Automation.AutomationProperties.SetName(_refineNow, "Gezeigtes Bild nachbessern"); ToolTip.SetTip(_refineNow, "Gezeigtes Bild nachbessern");
+        _star.Classes.Add("icon"); _star.FontSize = 20;
+        foreach (var (b, name) in new[] { (_editNow, "Gezeigtes Bild bearbeiten"), (_refineNow, "Gezeigtes Bild nachbessern") }) { b.Padding = new Thickness(18, 0); Avalonia.Automation.AutomationProperties.SetName(b, name); ToolTip.SetTip(b, name); }
+        _editNow.Click += (_, _) => { if (_shown is { Done: true, IsVideo: false } r) _host.Run(() => _hub.EditAsync(r)); };
         _star.Click += (_, _) => { if (_shown is { Done: true } r) _host.Run(async () => { await _hub.ToggleStarAsync(r); ShowActions(); }); };
         _refineNow.Click += (_, _) => { if (_shown is { Done: true } r) _host.Run(async () => { await _hub.RefineAsync(r); _host.Say("Nachbessern ist eingereiht."); }); };
-        Actions.Children.AddRange([_star, _refineNow]); ShowActions();
+        Actions.Children.AddRange([_star, _editNow, _refineNow]); ShowActions();
     }
 
     /// <summary>Schmale Fenster: nur das Symbol.</summary>
-    public void SetNarrow(bool on) { if (on == _refineNow.Content is StrokeIcon) return; _refineNow.Content = on ? new StrokeIcon { Kind = "refine" } : "Nachbessern"; _refineNow.Padding = new Thickness(on ? 0 : 18, 0); _refineNow.Width = on ? 44 : double.NaN; }
+    public void SetNarrow(bool on)
+    {
+        if (on == _refineNow.Content is StrokeIcon) return;
+        foreach (var (b, icon, text) in new[] { (_editNow, "edit", "Bearbeiten"), (_refineNow, "refine", "Nachbessern") }) { b.Content = on ? new StrokeIcon { Kind = icon } : text; b.Padding = new Thickness(on ? 0 : 18, 0); b.Width = on ? 44 : double.NaN; }
+    }
 
     private void ShowActions()
     {
-        bool ready = _shown is { Done: true }, on = _shown?.Starred == true; _star.IsEnabled = ready && _shown!.ServerPath != null; _refineNow.IsEnabled = ready && !_shown!.IsVideo; _star.Content = on ? "★" : "☆";
+        bool ready = _shown is { Done: true }, on = _shown?.Starred == true; _star.IsEnabled = ready && _shown!.ServerPath != null; _editNow.IsEnabled = _refineNow.IsEnabled = ready && !_shown!.IsVideo; _star.Content = on ? "★" : "☆";
         _captionBox.IsVisible = _shown != null; string text = "";
         if (_shown is { Done: true } r) { var done = _hub.Results.Done.ToList(); text = $"{done.IndexOf(r) + 1} / {done.Count}   {r.Caption}"; } else if (_shown != null) text = "Bild entsteht …";
         if (_caption.Text != text) { _caption.Text = text; ToolTip.SetTip(_caption, text); }

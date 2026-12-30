@@ -21,7 +21,9 @@ internal sealed class ResultsPage : AreaPage
     private readonly IHost _host;
     private readonly GalleryPanel _tiles = new();
     private readonly TextBlock _empty = Kit.Text("", "dim"), _count = Kit.Text("", "dim");
-    private readonly Button _more;
+    private readonly ScrollViewer _scroll;
+    private readonly Dictionary<ResultItem, Action<bool>> _near = new();
+    private bool _looking;
     private readonly StackPanel _info = new() { Spacing = 14, Margin = new Thickness(18) };
     private readonly Dictionary<ResultItem, Button> _buttons = new();
     private readonly LayoutTransformControl _bar;
@@ -35,13 +37,13 @@ internal sealed class ResultsPage : AreaPage
     public ResultsPage(SwarmHub hub)
     {
         _hub = hub; _host = hub.Host;
-        var filter = new Chips("Zeigen", ["Alle", "Mit Stern", "Videos"], 3); filter.Picked += i => { _filter = i; _limit = Step; Fill(); };
+        var filter = new Chips("Zeigen", ["Alle", "Mit Stern", "Videos"], 3); filter.Picked += i => { _filter = i; _limit = Step; _scroll!.Offset = default; Fill(); };
         var edit = Kit.Button("Bild bearbeiten …", () => _host.Run(async () => { if (await _host.PickFileAsync("Bild bearbeiten", FilePickerFileTypes.ImageAll) is { } f) await _hub.EditFileAsync(f.Data); })); var clean = Kit.Button("Aufräumen …", () => _host.Run(CleanAsync)); _tools.Children.AddRange([edit, clean]); Grid.SetColumn(_tools, 2); _count.VerticalAlignment = VerticalAlignment.Center; _count.Margin = new Thickness(12, 0); Grid.SetColumn(_count, 1);
         _bar = new LayoutTransformControl { Child = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), ColumnSpacing = 6, Margin = new Thickness(14, 12, 14, 10), Children = { filter, _count, _tools } } };
-        _more = Kit.Button("Ältere zeigen", () => { _limit += Step; Fill(); }); _more.HorizontalAlignment = HorizontalAlignment.Center; _more.Margin = new Thickness(0, 14, 0, 16);
         _empty.HorizontalAlignment = HorizontalAlignment.Center; _empty.Margin = new Thickness(20, 60);
         DockPanel.SetDock(_bar, Dock.Top);
-        var main = new DockPanel { Children = { _bar, new ScrollViewer { Content = new StackPanel { Children = { _empty, new Border { Padding = new Thickness(14, 0), Child = _tiles }, _more } } } } };
+        _scroll = new ScrollViewer { Content = new StackPanel { Children = { _empty, new Border { Padding = new Thickness(14, 0, 14, 16), Child = _tiles } } } }; _scroll.ScrollChanged += (_, _) => LookLater();
+        var main = new DockPanel { Children = { _bar, _scroll } };
         main[!Panel.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Ground");
         Main = main; var copy = new Section(hub.All, "Ergebnis", "Ablage", Storage());
         copy.Margin = new Thickness(18, 0, 18, 18); Side = new ScrollViewer { Content = new StackPanel { Children = { _info, copy } } };
@@ -84,16 +86,26 @@ internal sealed class ResultsPage : AreaPage
     private void Fill()
     {
         var all = Filtered.ToList(); var show = all.Take(_limit).ToList();
-        foreach (var gone in _buttons.Keys.Except(show).ToList()) { _tiles.Children.Remove(_buttons[gone]); GeneratePage.Free(_buttons[gone]); _buttons.Remove(gone); }
+        foreach (var gone in _buttons.Keys.Except(show).ToList()) { _tiles.Children.Remove(_buttons[gone]); _near[gone](false); _near.Remove(gone); _buttons.Remove(gone); }
         for (int i = 0; i < show.Count; i++)
         {
             if (!_buttons.TryGetValue(show[i], out var b)) { b = _buttons[show[i]] = TileFor(show[i]); _tiles.Children.Insert(Math.Min(i, _tiles.Children.Count), b); }
-            else if (_tiles.Children.IndexOf(b) is var at && at != i) _tiles.Children.Move(at, i);
+            else if (!ReferenceEquals(_tiles.Children[i], b)) _tiles.Children.Move(_tiles.Children.IndexOf(b), i);
         }
         _ = ShapeAsync(show);
         int done = _hub.Results.Done.Count(); _count.Text = done == 0 ? "" : done == 1 ? "1 Bild" : $"{done} Bilder";
-        _more.IsVisible = all.Count > show.Count; _empty.IsVisible = all.Count == 0; _empty.Text = _filter switch { 1 => "Noch kein Bild mit Stern.", 2 => "Noch keine Videos.", _ => "Noch keine Bilder. Unter „Generieren“ entsteht dein erstes." };
-        if (Selected == null || !_hub.Results.Items.Contains(Selected)) Select(_hub.Results.Done.FirstOrDefault()); Mark();
+        _empty.IsVisible = all.Count == 0; _empty.Text = _filter switch { 1 => "Noch kein Bild mit Stern.", 2 => "Noch keine Videos.", _ => "Noch keine Bilder. Unter „Generieren“ entsteht dein erstes." };
+        if (Selected == null || !_hub.Results.Items.Contains(Selected)) Select(_hub.Results.Done.FirstOrDefault()); Mark(); LookLater();
+    }
+
+    /// <summary>Nach dem Anordnen schauen, was zu sehen ist: Bilder in der Nähe laden, weit entfernte freigeben und am Ende ältere Kacheln anhängen.</summary>
+    private void LookLater() { if (_looking) return; _looking = true; Dispatcher.UIThread.Post(() => { _looking = false; Look(); }, DispatcherPriority.Background); }
+
+    private void Look()
+    {
+        double height = _scroll.Viewport.Height, top = _scroll.Offset.Y; if (!_visible || height <= 0) return;
+        foreach (var (r, b) in _buttons) _near[r](b.Bounds.Bottom > top - 2 * height && b.Bounds.Top < top + 3 * height);
+        if (top + 2 * height > _scroll.Extent.Height && Filtered.Skip(_limit).Any()) { _limit += Step; Fill(); }
     }
 
     /// <summary>Kacheln bekommen das Format ihres Bildes, sobald es gelesen ist.</summary>
@@ -106,13 +118,25 @@ internal sealed class ResultsPage : AreaPage
         var refined = new RefinedMark(26, 6);
         var play = new TextBlock { Text = "▶", FontSize = 40, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var b = new Button { Content = new Panel { Children = { img, play, star, refined, note } }, Padding = new Thickness(0), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-        object? shown = null;
+        object? shown = null; bool near = false; int ticket = 0;
+        async void Load()
+        {
+            int no = ticket;
+            try
+            {
+                if (await _hub.ThumbAsync(r) is not { } data || no != ticket) return;
+                var bmp = await Task.Run(() => new Bitmap(new MemoryStream(data))); if (no != ticket) { bmp.Dispose(); return; }
+                var old = img.Source as Bitmap; img.Source = bmp; old?.Dispose();
+            }
+            catch (Exception) { }   // ohne Bild bleibt die Kachel leer
+        }
         void Show()
         {
             if (r.Aspect is { } a) GalleryPanel.SetAspect(b, a);
             star.IsVisible = r.Starred; refined.IsVisible = r.Refined; note.IsVisible = !r.Done; text.Text = r.Caption; play.IsVisible = r.IsVideo; AutomationProperties.SetName(b, r.Caption); ToolTip.SetTip(b, r.Caption);
-            object? now = r.Done ? r.File : r.Preview; if (now == null || ReferenceEquals(now, shown)) return; shown = now; _ = GeneratePage.LoadAsync(img, _hub.ThumbAsync(r));
+            object? now = r.Done ? r.File : r.Preview; if (!near || now == null || ReferenceEquals(now, shown)) return; shown = now; Load();
         }
+        _near[r] = on => { if (on == near) return; near = on; if (on) Show(); else { ticket++; shown = null; GeneratePage.Free(b); } };
         Show(); r.Changed += Show;
         b.Click += (_, _) => { if (!r.Done) return; if (ReferenceEquals(Selected, r)) _host.Run(() => OpenAsync(r)); else Select(r); };
         return b;

@@ -219,7 +219,7 @@ public sealed partial class MainView : UserControl, IHost
         fold.VerticalAlignment = portrait ? VerticalAlignment.Bottom : VerticalAlignment.Center;
         // Schmal reicht der Platz nur für das Symbol
         bool narrow = w / _zoom < 690;
-        _generate.SetNarrow(narrow); _results.SetNarrow(w / _zoom < 600);
+        _generate.SetNarrow(w / _zoom < 780); _results.SetNarrow(w / _zoom < 600);
         if (narrow != _save.Content is StrokeIcon) { _save.Content = narrow ? new StrokeIcon { Kind = "save" } : "Speichern"; _save.Padding = new Thickness(narrow ? 0 : 18, 0); _save.Width = narrow ? 44 : double.NaN; }
         foreach (var p in _pages) p.Arrange(portrait, width);
         foreach (var d in _dialogs) Fit(d.Box, d.Large);

@@ -283,6 +283,18 @@ public sealed class SwarmTests : IDisposable
         var rows = tiles.GroupBy(t => Math.Round(t.Bounds.Y)).OrderBy(g => g.Key).ToList(); Assert.All(rows.SkipLast(1), r => Assert.Equal(full, r.Max(t => t.Bounds.Right), 0)); Assert.All(rows, r => Assert.True(r.Max(t => t.Bounds.Right) <= full + 1 && r.First().Bounds.Height is > 90 and < 420, $"Reihe {r.First().Bounds}")); win.Close();
     });
     [Fact]
+    public Task Ergebnisse_laden_beim_Scrollen_nach() => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Swarm = new SwarmSettings { Url = "http://localhost:1" }; var (win, view) = await ViewTests.Open(1280, 800, s);
+        for (int i = 0; i < 200; i++) File.WriteAllBytes(Path.Combine(view.Hub.Results.Folder, $"swarm_20261227_10{i / 60:00}{i % 60:00}_0.png"), FakeSwarm.Png);
+        await view.Hub.Results.SyncAsync(); view.GoTo(Area.Results); await Task.Delay(400); await ViewTests.Settle(win); var page = view.Results; Assert.InRange(page.Shown, 60, 120);
+        var scroll = page.Main.GetVisualDescendants().OfType<ScrollViewer>().First(); Image Pic(Control c) => c.GetVisualDescendants().OfType<Image>().First();
+        for (int i = 0; i < 30 && page.Shown < 200; i++) { scroll.Offset = new Avalonia.Vector(0, scroll.Extent.Height); await Task.Delay(100); await ViewTests.Settle(win); }
+        Assert.Equal(200, page.Shown); scroll.Offset = new Avalonia.Vector(0, scroll.Extent.Height); await Until(() => Pic(page.Tiles[^1]).Source != null, "letztes Bild"); Assert.Null(Pic(page.Tiles[0]).Source); ViewTests.Shot(win, "ergebnisse-ende");
+        scroll.Offset = default; await Until(() => Pic(page.Tiles[0]).Source != null, "erstes Bild wieder da"); Assert.Null(Pic(page.Tiles[^1]).Source); win.Close();
+    });
+
+    [Fact]
     public Task Spalten_bleiben_ausgeglichen_und_stabil() => ViewTests.Run(() =>
     {
         var p = new ColumnPanel { Columns = 2 }; double[] heights = [300, 100, 100, 50]; foreach (double y in heights) p.Children.Add(new Border { Height = y });
@@ -347,6 +359,7 @@ public sealed class SwarmTests : IDisposable
         var (win, view) = await ViewTests.Open(w, h, s); var g = view.Generate; void Press(Button b) => b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Assert.False(g.Actions.IsVisible); view.GoTo(Area.Generate); await ViewTests.Settle(win); Assert.True(g.Actions.IsVisible && !view.SaveButton.IsVisible); Assert.False(g.StarButton.IsEnabled || g.RefineButton.IsEnabled);
         await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == 2 && !view.Hub.Queue.Running, "Bilder"); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); Assert.True(g.StarButton.IsEnabled && g.RefineButton.IsEnabled);
         var older = g.Strip[1]; Press(older.Tile); Press(g.StarButton); await Until(() => older.Item.Starred, "Stern"); await Until(() => g.StarButton.Content as string == "★", "Anzeige"); ViewTests.Shot(win, $"kuerzel-{w}"); Press(g.StarButton); await Until(() => !older.Item.Starred, "Stern weg");
+        Press(g.EditButton); await Until(() => win.GetVisualDescendants().OfType<EditorPage>().Any(e => e.IsEffectivelyVisible), "Bearbeiten"); Assert.Equal(Area.Generate, s.Area); view.Hub.Host.Close(null); await ViewTests.Settle(win); Assert.Empty(win.GetVisualDescendants().OfType<EditorPage>());
         Press(g.RefineButton); await Until(() => view.Hub.Results.Done.Count() == 3 && !view.Hub.Queue.Running, "Nachbessern"); Assert.Equal(older.Item.Seed.ToString(), _server.Jobs[^1]["seed"]!.ToString()); Assert.Same(older.Item, g.ShownItem);
         // Nachgebesserte Bilder tragen ein Zeichen, und über dem Bild steht die Beschriftung wie in der Großansicht
         bool Marked(Avalonia.Visual v) => v.GetVisualDescendants().OfType<RefinedMark>().Any(m => m.IsEffectivelyVisible); await Until(() => g.CaptionText.StartsWith("3 / 3"), "Beschriftung"); Assert.DoesNotContain("Nachgebessert", g.CaptionText); await ViewTests.Settle(win);
