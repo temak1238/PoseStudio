@@ -88,6 +88,9 @@ public sealed class SwarmSettings
         if (CharacterTrigger == "" && !CharacterTags.Any(t => LoraTags.Contains(Character, t))) CharacterTags = new();
     }
 
+    /// <summary>Charakter samt Trigger und Tag-Angebot entfernen.</summary>
+    public void ClearCharacter() { Character = ""; CharacterTrigger = ""; CharacterTags = new(); }
+
     /// <summary>Charakter-Tag an- oder abwählen (ändert den Charaktertext).</summary>
     public void ToggleCharacterTag(string tag) => Character = CharacterChips.Toggle(Character, CharacterTrigger, CharacterTags, tag);
     /// <summary>Künstler/Stil (z. B. „@künstler“); steht beim Senden nach dem Charakter, vor dem Prompt.</summary>

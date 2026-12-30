@@ -237,14 +237,32 @@ public sealed class SwarmTests : IDisposable
         var (win, view) = await ViewTests.Open(w, h, s); string size = w > h ? "quer" : "hoch"; view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"prompt-{size}");
         T? Get<T>(string name) where T : Control => win.GetVisualDescendants().OfType<T>().LastOrDefault(c => c.IsEffectivelyVisible && (Avalonia.Automation.AutomationProperties.GetName(c) == name || (c as ContentControl)?.Content as string == name));
         async Task Press(string name) { Get<Button>(name)!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); await ViewTests.Settle(win); }
-        await Press("Charakter suchen"); await Until(() => Get<Button>("Anna") != null, "erste Treffer"); Assert.NotNull(Get<Button>("Mehr zeigen")); Get<TextBox>("Suchen")!.Text = "frie"; await Until(() => Get<Button>("Frieren") != null, "Suche"); await Task.Delay(150); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"dex-{size}");
-        await Press("Frieren"); Assert.Equal("frieren, sousou no frieren, white hair, elf", view.Hub.S.Character); Assert.Equal("frieren, sousou no frieren", view.Hub.S.CharacterTrigger); await Press("Fertig");
-        await Press("Künstler suchen"); await Until(() => Get<Button>("Maler") != null, "Künstler"); await Press("Maler"); Assert.Equal("@maler \\(stil\\)", view.Hub.S.Style); await Press("Fertig");
+        await Press("Charakter suchen"); await Until(() => Get<Button>("Anna") != null, "erste Treffer"); Assert.Null(Get<Button>("Mehr zeigen")); Assert.Null(Get<Button>("Charakter entfernen")); Get<TextBox>("Suchen")!.Text = "frie"; await Until(() => Get<Button>("Frieren") != null, "Suche"); await Task.Delay(150); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"dex-{size}");
+        await Press("Frieren"); Assert.Equal("frieren, sousou no frieren, white hair, elf", view.Hub.S.Character); Assert.Equal("frieren, sousou no frieren", view.Hub.S.CharacterTrigger); Assert.NotNull(Get<Button>("Charakter entfernen")); ViewTests.CheckFits(win); ViewTests.Shot(win, $"dexwahl-{size}"); await Press("Fertig"); await Task.Delay(200); await ViewTests.Settle(win); Assert.NotNull(Get<Button>("Charakter entfernen")); ViewTests.CheckFits(win); ViewTests.Shot(win, $"dexfeld-{size}");
+        await Press("Künstler suchen"); await Until(() => Get<Button>("Maler") != null, "Künstler"); await Press("Maler"); Assert.Equal("@maler \\(stil\\)", view.Hub.S.Style);
+        await Press("Künstler entfernen"); Assert.Equal("", view.Hub.S.Style); Assert.Null(Get<Button>("Künstler entfernen")); await Press("Maler"); await Press("Fertig"); await Task.Delay(200); await ViewTests.Settle(win);
+        await Press("Künstler entfernen"); await Press("Charakter entfernen"); Assert.Equal(("", "", "", 0), (view.Hub.S.Style, view.Hub.S.Character, view.Hub.S.CharacterTrigger, view.Hub.S.CharacterTags.Count)); Assert.Equal("", Get<TextBox>("Charakter")!.Text ?? ""); Assert.Equal("", Get<TextBox>("Stil")!.Text ?? ""); Assert.Null(Get<Button>("Charakter entfernen"));
         await Press("Verbessern …"); await Until(() => Get<Button>("Modelle laden") != null, "Einrichtung"); await Press("Modelle laden"); await Until(() => view.Hub.S.Llm.LocalModel == "testmodell", "Modelle"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"llm-{size}"); await Press("Fertig");
         await Until(() => Get<Button>("Vorschlag holen") != null, "Assistent"); await Press("Vorschlag holen"); await Until(() => Get<TextBox>("Vorschlag")?.Text?.Contains("quatschwort") == true, "Vorschlag"); await Task.Delay(100); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"assist-{size}");
         Assert.Contains("red dress", _server.Questions[0]); await Press("Unbekannte Tags entfernen"); await Press("Übernehmen"); Assert.Equal("1girl, red dress, night", view.Hub.S.Prompt); await Task.Delay(200); await Press("Prompt: Zurück"); Assert.Equal("1girl, red dress, day", view.Hub.S.Prompt);
         _ = view.Generate.AssistAsync(AssistPanel.ToJpeg(FakeSwarm.Png)); await Until(() => Get<Button>("Vorschlag holen") != null, "Bild"); await Press("Vorschlag holen"); await Until(() => _server.Questions.Count == 2 && Get<TextBox>("Vorschlag")?.Text != "", "Bildfrage"); Assert.Contains("image_url", _server.Questions[1]); ViewTests.Shot(win, $"bildprompt-{size}"); await Press("Anhängen"); Assert.StartsWith("1girl, red dress, day, night", view.Hub.S.Prompt);
         win.Close();
+    });
+
+    [Fact]
+    public Task Charaktersuche_lädt_beim_Scrollen_nach() => ViewTests.Run(async () =>
+    {
+        _server.FailDexPage = 4; var s = Settings.Load(_dir); s.Swarm = new SwarmSettings { Url = _server.Url, AnimaDexUrl = _server.Url }; var (win, view) = await ViewTests.Open(1280, 800, s);
+        var dex = new DexFinder(view.Hub, false, (_, _) => { }, _ => { }); _ = view.Hub.Host.ShowAsync("AnimaDex", dex, true, ("Fertig", true)); await Until(() => dex.Tiles.Any(), "Treffer"); await Task.Delay(400); await ViewTests.Settle(win);
+        int first = dex.Tiles.Count(); Assert.True(first < 120, "nicht alles auf einmal laden"); var scroll = dex.GetVisualDescendants().OfType<ScrollViewer>().First(v => v.Content is StackPanel);
+        async Task End() { scroll.Offset = new Avalonia.Vector(0, scroll.Extent.Height); await Task.Delay(150); await ViewTests.Settle(win); }
+        Button? Again() => dex.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Content as string == "Erneut versuchen");
+        for (int i = 0; i < 20 && Again() == null; i++) await End();
+        Assert.Equal(60, dex.Tiles.Count()); Assert.StartsWith("Suche fehlgeschlagen", dex.Status); await End(); Assert.Equal(1, _server.DexPages.Count(p => p == 4));
+        Again()!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); for (int i = 0; i < 30 && dex.Tiles.Count() < 120; i++) await End();
+        Assert.Equal(120, dex.Tiles.Count()); Assert.Equal([1, 2, 3, 4, 4, 5, 6], _server.DexPages); await End();
+        Image Pic(Button b) => b.GetVisualDescendants().OfType<Image>().First(); await Until(() => Pic(dex.Tiles.Last()).Source != null, "letztes Bild"); Assert.Null(Pic(dex.Tiles.First()).Source);
+        scroll.Offset = default; await Until(() => Pic(dex.Tiles.First()).Source != null, "erstes Bild wieder da"); Assert.Null(Pic(dex.Tiles.Last()).Source); win.Close();
     });
 
     [Theory]

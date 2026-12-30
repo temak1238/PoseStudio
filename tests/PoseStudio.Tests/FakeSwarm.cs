@@ -96,6 +96,19 @@ public sealed class FakeSwarm : IDisposable
     /// <summary>Fragen an das nachgebaute Sprachmodell.</summary>
     public List<string> Questions { get; } = new();
 
+    /// <summary>Diese AnimaDex-Seite scheitert einmal (0 = keine).</summary>
+    public int FailDexPage { get; set; }
+    public List<int> DexPages { get; } = new();
+
+    /// <summary>6 Seiten mit je 20 Charakteren, der erste heißt Anna.</summary>
+    private string DexPage(string query)
+    {
+        int page = int.Parse(System.Text.RegularExpressions.Regex.Match(query, @"page=(\d+)").Groups[1].Value); lock (DexPages) DexPages.Add(page);
+        if (page == FailDexPage) { FailDexPage = 0; return "kaputt"; }
+        var list = Enumerable.Range((page - 1) * 20, 20).Select(i => (JsonNode?)new JsonObject { ["slug"] = "c" + i, ["name"] = i == 0 ? "Anna" : "Figur " + i, ["trigger"] = i == 0 ? "anna" : "figur " + i, ["tags"] = new JsonArray(), ["count"] = 1, ["thumb_url"] = "/bild.png" });
+        return new JsonObject { ["total"] = 120, ["page"] = page, ["pages"] = 6, ["results"] = new JsonArray(list.ToArray()) }.ToJsonString();
+    }
+
     /// <summary>Sprachmodell (OpenAI-Schnittstelle) und AnimaDex.</summary>
     private async Task SmallServicesAsync(HttpListenerContext c, string path)
     {
@@ -108,7 +121,7 @@ public sealed class FakeSwarm : IDisposable
             _ when path.EndsWith("/facets") => """{"total":2}""",
             _ when path.Contains("/facet/") => """{"values":[{"value":"white hair","label":"Weiß","count":5}]}""",
             _ when path.Contains("/artists/") => """{"total":1,"page":1,"pages":1,"results":[{"slug":"m","name":"Maler","trigger":"maler (stil)","count":9,"thumb_url":"/bild.png"}]}""",
-            _ => query.Contains("q=frie") ? """{"total":1,"page":1,"pages":1,"results":[{"slug":"f","name":"Frieren","copyright_name":"Sousou no Frieren","trigger":"frieren, sousou no frieren","tags":["white hair","elf"],"count":7,"thumb_url":"/bild.png"}]}""" : """{"total":2,"page":1,"pages":2,"results":[{"slug":"a","name":"Anna","trigger":"anna","tags":[],"count":1}]}""",
+            _ => query.Contains("q=frie") ? """{"total":1,"page":1,"pages":1,"results":[{"slug":"f","name":"Frieren","copyright_name":"Sousou no Frieren","trigger":"frieren, sousou no frieren","tags":["white hair","elf"],"count":7,"thumb_url":"/bild.png"}]}""" : DexPage(query),
         };
         c.Response.ContentType = "application/json"; await c.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer)); c.Response.Close();
     }

@@ -7,18 +7,20 @@ namespace PoseStudio.App;
 /// <summary>AnimaDex-Suche, Prompt verbessern, Bild → Prompt und die Anbindung des Sprachmodells.</summary>
 internal sealed partial class GeneratePage
 {
-    /// <summary>Charakter oder Künstler suchen; figure = für den Prompt dieser Figur.</summary>
-    private async Task FindAsync(bool artists, FigureRegions.FigurePrompt? figure = null)
+    /// <summary>Charakter oder Künstler suchen.</summary>
+    private async Task FindAsync(bool artists)
     {
         await _host.ShowAsync("AnimaDex", new DexFinder(_hub, artists, (e, text) =>
         {
             if (e.IsArtist) S.Style = text;
-            else if (figure != null) { figure.CharacterTrigger = e.PromptText(false); figure.Character = text; }
             else { S.CharacterTags = e.Tags.Select(AnimaDexClient.EscapeParens).ToList(); S.CharacterTrigger = e.PromptText(false); S.Character = text; }
             Set(() => { });
-        }), true, ("Fertig", true));
+        }, Remove), true, ("Fertig", true));
         Later();
     }
+
+    /// <summary>Charakter bzw. Künstler ganz herausnehmen.</summary>
+    private void Remove(bool artist) => Set(() => { if (artist) S.Style = ""; else S.ClearCharacter(); });
 
     /// <summary>Prompt überarbeiten; mit Bild: aus dem Bild schreiben lassen.</summary>
     public async Task AssistAsync(byte[]? jpeg = null)

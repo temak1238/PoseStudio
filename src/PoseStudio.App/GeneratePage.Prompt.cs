@@ -13,7 +13,14 @@ internal sealed partial class GeneratePage
 {
     private Control Tags(TextBox box) => new TagInput(box, () => S.TagSuggest);
 
-    private Control Finder(Control field, string name, Func<Task> find) { var b = Kit.Icon("search", name, () => _host.Run(find)); Grid.SetColumn(b, 2); return new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,Auto"), Children = { field, b } }; }
+    /// <summary>Feld mit Lupe und, solange etwas drinsteht, ✕ zum Entfernen.</summary>
+    private Control Finder(Group g, Control field, bool artist, Func<string> text)
+    {
+        string what = artist ? "Künstler" : "Charakter"; var find = Kit.Icon("search", what + " suchen", () => _host.Run(() => FindAsync(artist))); var clear = Kit.Icon("clear", what + " entfernen", () => { Remove(artist); g.Bind.Refresh(); });
+        g.Bind.OnRefresh(() => clear.IsVisible = text().Trim() != "");
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 0, 0, 0), Children = { clear, find } }; Grid.SetColumn(right, 1);
+        return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { field, right } };
+    }
 
     private TextHistory? _promptHistory;
 
@@ -37,7 +44,7 @@ internal sealed partial class GeneratePage
             summary.IsVisible = (S.CharacterTags.Count > 0 || S.CharacterTrigger != "") && CharacterChips.List(S.Character, S.CharacterTrigger, S.CharacterTags).Any(c => !c.Fixed);
             if (summary.IsVisible) summary.Content = new TextBlock { Text = CharacterChips.Summary(S.Character, S.CharacterTrigger, S.CharacterTags), TextTrimming = TextTrimming.CharacterEllipsis };
         });
-        g.Add(Kit.Labeled("Charakter (steht vor dem Prompt)", Finder(Tags(character), "Charakter suchen", () => FindAsync(false))), summary, Kit.Labeled("Stil oder Künstler", Finder(Tags(g.Bind.Text("Stil", () => S.Style, v => Set(() => S.Style = v))), "Künstler suchen", () => FindAsync(true))));
+        g.Add(Kit.Labeled("Charakter (steht vor dem Prompt)", Finder(g, Tags(character), false, () => S.Character)), summary, Kit.Labeled("Stil oder Künstler", Finder(g, Tags(g.Bind.Text("Stil", () => S.Style, v => Set(() => S.Style = v))), true, () => S.Style)));
         g.Bind.Refresh();
     }
 

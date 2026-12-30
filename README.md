@@ -38,7 +38,7 @@ Drei Bereiche, dazu das Menü links oben. Das Bedienfeld lässt sich an seiner K
 - Quelle ist die Szene, ein eigenes Bild oder nur der Prompt.
 - Modelle und LoRAs mit Vorschaubildern, ControlNet, Prompt je Figur, Refiner für Gesicht und Hände, Profile, Übernahme aus der SwarmUI-Historie, Vorschläge für Danbooru-Tags
 - Steht ein Wert auf „Standard“, gilt der aus dem Menü unter „Standardwerte …“, sonst der des Modells.
-- Charaktere und Künstler lassen sich über eine eigene [AnimaDex](https://github.com/zetaneko/AnimaDex)-Instanz suchen (Lupe neben dem Feld).
+- Charaktere und Künstler lassen sich über eine eigene [AnimaDex](https://github.com/zetaneko/AnimaDex)-Instanz suchen (Lupe neben dem Feld) und mit ✕ wieder entfernen.
 - **Verbessern** und **Bild → Prompt** nutzen ein Sprachmodell: OpenAI mit eigenem API-Schlüssel oder einen eigenen Server wie Ollama. Mit OpenAI gehen Prompt und gewählte Bilder dorthin. Der Schlüssel wird verschlüsselt auf dem Gerät gespeichert.
 - Aufträge laufen in einer Warteschlange. Nach einem Verbindungsabbruch oder Neustart holt die App fertige Bilder vom Server nach.
 
