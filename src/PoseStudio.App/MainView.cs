@@ -236,15 +236,20 @@ public sealed partial class MainView : UserControl, IHost
         return Math.Abs(IsPortrait ? _sideScale.Bounds.Height - _side.Height * _zoom : _sideScale.Bounds.Width - _side.Width * _zoom) <= 2;
     }
 
-    private void CheckSide()
+    /// <summary>Ist ein sichtbarer Teil der Bedienung auf nichts geschrumpft? So fehlten nach einer Pause Bildleiste, Angaben und Pfeile im Bereich Generieren.</summary>
+    private bool NothingLost() => Bounds.Width <= 0 || Bounds.Height <= 0 || !_scaled.Any(l => l.Child is { IsVisible: true } && (l.Bounds.Width <= 0 || l.Bounds.Height <= 0) && l.IsAttachedToVisualTree() && l.IsEffectivelyVisible);
+
+    internal bool Fits() => SideFits() && NothingLost();
+
+    private void CheckLayout()
     {
-        if (SideFits()) { _repairs = 0; return; }
+        if (Fits()) { _repairs = 0; return; }
         if (_repairs >= 3) return;   // in winzigen Fenstern passt es nie
-        _repairs++; Dispatcher.UIThread.Post(() => { if (!SideFits()) Remeasure(); }, DispatcherPriority.Background);
+        _repairs++; Dispatcher.UIThread.Post(() => { if (!Fits()) Remeasure(); }, DispatcherPriority.Background);
     }
 
-    /// <summary>Anordnung von Grund auf neu berechnen.</summary>
-    private void Remeasure() { Arrange(); foreach (var c in new Control[] { _side, _sideScale, _main, _body, _root }) { c.InvalidateMeasure(); c.InvalidateArrange(); } }
+    /// <summary>Anordnung von Grund auf neu berechnen. Alle Teile einzeln: Was dieselbe Größe angeboten bekommt wie zuvor, rechnet sonst nicht neu und behält seinen Fehler.</summary>
+    private void Remeasure() { Arrange(); foreach (var c in this.GetSelfAndVisualDescendants().Concat(this.GetVisualAncestors()).OfType<Avalonia.Layout.Layoutable>().ToList()) { c.InvalidateMeasure(); c.InvalidateArrange(); } }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
@@ -261,7 +266,7 @@ public sealed partial class MainView : UserControl, IHost
         ShowTheme(); LayoutUpdated += Laid; _repairs = 0; Dispatcher.UIThread.Post(Remeasure, DispatcherPriority.Loaded);
     }
 
-    private void Laid(object? sender, EventArgs e) => CheckSide();
+    private void Laid(object? sender, EventArgs e) => CheckLayout();
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {

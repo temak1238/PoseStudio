@@ -152,6 +152,21 @@ public sealed class SwarmTests : IDisposable
         var next = new Window { Width = 800, Height = 1280, Content = view }; next.Show(); await ViewTests.Settle(next); view.Resumed(); await Task.Delay(150); await ViewTests.Settle(next); ViewTests.CheckFits(next); Assert.Single(view.Generate.Strip); Assert.Equal(Area.Generate, view.Area); ViewTests.Shot(next, "neues-fenster");
         view.GoTo(Area.Pose); await ViewTests.Settle(next); view.GoTo(Area.Results); await Task.Delay(150); await ViewTests.Settle(next); Assert.Equal(1, view.Results.Shown); next.Close();
     });
+
+    [Fact]
+    public Task Geschrumpfte_Bildleiste_kommt_nach_einer_Pause_zurück() => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Scale = 130; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 1 };
+        var (win, view) = await ViewTests.Open(800, 1280, s); view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!));
+        for (int i = 1; i <= 2; i++) { await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == i, "Bild " + i); }
+        await Until(() => !view.Hub.Queue.Running, "Ende"); await Task.Delay(300); await ViewTests.Settle(win); var parts = view.Generate.Floating; var good = parts.Select(f => f.Bounds).ToList(); Assert.Equal(4, good.Count(b => b.Width > 0 && b.Height > 0));   // alles außer „Neueres Bild“
+        void Break() { foreach (var f in parts) f.Arrange(default); Assert.All(parts, f => Assert.Equal(0, f.Bounds.Height)); }
+        Break(); view.Resumed(); await ViewTests.Settle(win); Assert.Equal(good, parts.Select(f => f.Bounds));                    // Rückkehr in die App
+        Break(); view.SaveButton.IsVisible = true; await ViewTests.Settle(win); Assert.Equal(good, parts.Select(f => f.Bounds));   // ohne Rückmeldung von Android: beim nächsten Layout
+        foreach (var area in Enum.GetValues<Area>()) { view.GoTo(area); await ViewTests.Settle(win); int laid = 0; void Count(object? o, EventArgs e) => laid++; view.LayoutUpdated += Count; await Task.Delay(300); view.LayoutUpdated -= Count; Assert.True(laid < 4, $"{area}: Layout kommt nicht zur Ruhe ({laid})"); Assert.True(view.Fits(), $"{area}: meldet fehlende Teile"); }
+        win.Close();
+    });
+
     [Fact]
     public Task Abbrechen_verwirft_nur_den_laufenden_Auftrag() => ViewTests.Run(async () =>
     {
