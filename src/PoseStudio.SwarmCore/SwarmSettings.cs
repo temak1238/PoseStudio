@@ -361,7 +361,7 @@ public sealed class SwarmSettings
         "initimage", "initimagecreativity", "initimage_filename", "initimage_resolution", "initimageresettonorm", "initimagenoise",
         "controlnetimageinput", "controlnetimageinput_filename", "controlnetimageinput_resolution", "controlnetmodel", "controlnetstrength",
         "controlnetstart", "controlnetend", "controlnetpreprocessor", "seed", "wildcardseed", "images", "width", "height", "aspectratio", "sidelength", "swarm_version",
-        "prompt", "negativeprompt", "model", "loras", "loraweights", "steps", "cfgscale", "sampler", "scheduler", "vae", EncoderKey, "variationseed",
+        "prompt", "negativeprompt", "model", "loras", "loraweights", "steps", "cfgscale", "sampler", "scheduler", "vae", EncoderKey, SwarmClient.PathKey, "variationseed",
         "variationseedstrength", "lorasectionconfinement", "date", "generation_time", "prep_time", "original_prompt", "used_wildcards", "unused_parameters",
     };
 

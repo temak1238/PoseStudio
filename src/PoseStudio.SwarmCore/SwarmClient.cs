@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Net.WebSockets;
@@ -60,6 +61,29 @@ public sealed class SwarmClient : IDisposable
     private readonly Dictionary<string, List<SwarmModel>> _allModels = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Blockzahl je Modell-Id, vom Benutzer festgelegt (<see cref="SwarmSettings.ModelBlocks"/>); fehlt = aus dem Dateinamen geschätzt.</summary>
     public IReadOnlyDictionary<string, int>? ModelBlocks { get; set; }
+    /// <summary>Bilder im Ausgabeordner von SwarmUI nach Hoch, Quer und Quadrat trennen; wird bei jedem Auftrag gefragt.</summary>
+    public Func<bool>? SortByShape { get; set; }
+
+    public const string PathKey = "overrideoutpathformat";
+
+    /// <summary>Unterordner zur Bildgröße. Bis 5 % Unterschied gilt als Quadrat.</summary>
+    public static string ShapeOf(double w, double h) => Math.Abs(w / h - 1) <= 0.05 ? "Quadrat" : w > h ? "Quer" : "Hoch";
+
+    /// <summary>Unterordner vor den Dateinamen setzen, der Rest des Formats bleibt.</summary>
+    public static string WithFolder(string format, string folder) { int at = format.Replace('\\', '/').LastIndexOf('/') + 1; return format[..at] + folder + "/" + format[at..]; }
+
+    /// <summary>Das Namensformat kommt jedes Mal frisch aus den Benutzereinstellungen von SwarmUI, Änderungen dort gelten also weiter. Ist es nicht lesbar, legt SwarmUI wie gewohnt ab.</summary>
+    private async Task SetPathAsync(JsonObject body, CancellationToken ct)
+    {
+        body.Remove(PathKey);   // steht auch in den Angaben übernommener Bilder
+        if (SortByShape?.Invoke() != true || !double.TryParse(body["width"]?.ToString(), CultureInfo.InvariantCulture, out var w) || !double.TryParse(body["height"]?.ToString(), CultureInfo.InvariantCulture, out var h) || w <= 0 || h <= 0) return;
+        try
+        {
+            var r = await PostAsync("GetUserSettings", new JsonObject(), ct);
+            if (((r["settings"] as JsonObject)?["outpathbuilder"]?["value"] as JsonObject)?["format"]?["value"]?.ToString() is { } format && format.Trim() != "") body[PathKey] = WithFolder(format.Trim(), ShapeOf(w, h));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException or JsonException) { }
+    }
 
     public SwarmClient(string baseUrl)
     {
@@ -386,6 +410,7 @@ public sealed class SwarmClient : IDisposable
     private async Task<List<SwarmResult>> SendAsync(JsonObject body, IProgress<SwarmProgress>? progress, CancellationToken ct)
     {
         await UpscaleInitAsync(body, progress, ct);
+        await SetPathAsync(body, ct);
         body["session_id"] = await SessionAsync(ct);
         var wsUrl = new Uri((BaseUrl.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "wss" : "ws") + BaseUrl[BaseUrl.IndexOf(':')..] + "/API/GenerateText2ImageWS");
         using var ws = new ClientWebSocket();

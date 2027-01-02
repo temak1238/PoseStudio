@@ -33,7 +33,9 @@ internal sealed partial class GeneratePage
     private void FillServer(Group g)
     {
         var state = Kit.Text(""); g.Bind.OnRefresh(() => state.Text = _hub.Link.Text); state.Text = _hub.Link.Text;
-        g.Add(Kit.Labeled("Adresse von SwarmUI", g.Bind.Text("Adresse von SwarmUI", () => S.Url, v => Set(() => S.Url = v), 1, "http://192.168.x.x:7801")), Kit.Button("Verbinden", () => _ = ConnectAsync(false)), state);
+        g.Add(Kit.Labeled("Adresse von SwarmUI", g.Bind.Text("Adresse von SwarmUI", () => S.Url, v => Set(() => S.Url = v), 1, "http://192.168.x.x:7801")), Kit.Button("Verbinden", () => _ = ConnectAsync(false)), state,
+            g.Bind.Switch("Ordner nach Hoch, Quer und Quadrat trennen", () => _all.SortByShape, v => Set(() => _all.SortByShape = v)),
+            Kit.Text("SwarmUI legt neue Bilder aus Pose Studio in passende Unterordner, z. B. raw/2027-01-02/Hoch. Der übrige Name folgt deinem Format in SwarmUI.", "dim"));
     }
 
     private void FillDefaults(Group g)

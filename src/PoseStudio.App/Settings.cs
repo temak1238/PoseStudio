@@ -73,6 +73,8 @@ public sealed class Settings
     public double DefaultCfg { get; set; }
     public string DefaultSampler { get; set; } = "";
     public string DefaultScheduler { get; set; } = "";
+    /// <summary>SwarmUI legt Bilder in Unterordner Hoch, Quer und Quadrat.</summary>
+    public bool SortByShape { get; set; }
     /// <summary>LoRAs, deren Einstellungen aufgeklappt sind; sonst zeigt die Liste nur Bild und Name.</summary>
     public HashSet<string> OpenLoras { get; set; } = new();
 

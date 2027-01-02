@@ -216,7 +216,7 @@ public sealed class SwarmTests : IDisposable
         T Find<T>(string name) where T : Control => win.GetVisualDescendants().OfType<T>().First(c => c.IsEffectivelyVisible && (Avalonia.Automation.AutomationProperties.GetName(c) == name || (c as ContentControl)?.Content as string == name));
         void Press(string name) => Find<Button>(name).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         ViewTests.CheckFits(win); Press("Keine Verbindung: Server einstellen …"); await ViewTests.Settle(win); Find<TextBox>("Adresse von SwarmUI").Text = _server.Url; await ViewTests.Settle(win); Press("Verbinden");
-        await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"server-{size}"); Press("Fertig"); await ViewTests.Settle(win);
+        await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"server-{size}"); Find<ToggleSwitch>("Ordner nach Hoch, Quer und Quadrat trennen").IsChecked = true; await ViewTests.Settle(win); Assert.True(s.SortByShape); Press("Fertig"); await ViewTests.Settle(win);
         await view.Generate.ReloadAsync(); Assert.Equal(1, _server.Refreshes);
         view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!));
         var open = view.Generate.ShowDefaultsAsync(); await Task.Delay(200); await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"werte-{size}");
@@ -227,6 +227,18 @@ public sealed class SwarmTests : IDisposable
         view.Hub.S.Steps = 12; view.Hub.S.Sampler = "dpmpp_2m"; p = await Send(); Assert.Equal("12", p["steps"]!.ToString()); Assert.Equal("dpmpp_2m", p["sampler"]!.ToString()); Assert.Equal("4.5", p["cfgscale"]!.ToString());
         open = view.Generate.ShowDefaultsAsync(); await ViewTests.Settle(win); Press("Alle wie im Modell"); await ViewTests.Settle(win); Press("Fertig"); await open; view.Hub.S.Steps = 0; view.Hub.S.Sampler = ""; p = await Send(); Assert.False(p.ContainsKey("steps") || p.ContainsKey("cfgscale") || p.ContainsKey("sampler")); win.Close();
     });
+
+    [Fact]
+    public async Task Ordner_nach_Hoch_Quer_und_Quadrat()
+    {
+        Assert.Equal(["Hoch", "Quer", "Quadrat", "Quadrat", "Hoch"], new[] { (832, 1216), (1216, 832), (1024, 1024), (1024, 1040), (960, 1024) }.Select(x => SwarmClient.ShapeOf(x.Item1, x.Item2)));
+        Assert.Equal("Hoch/[seed]", SwarmClient.WithFolder("[seed]", "Hoch")); Assert.Equal("raw/[day]/Quer/[seed]", SwarmClient.WithFolder("raw/[day]/[seed]", "Quer"));
+        bool on = false; using var c = new SwarmClient(_server.Url) { SortByShape = () => on }; string? Sent() => _server.Jobs[^1]["overrideoutpathformat"]?.ToString();
+        async Task Go(int w, int h, string? old = null) { var p = Job("x", 1, 5); p["width"] = w; p["height"] = h; if (old != null) p["overrideoutpathformat"] = old; await c.GenerateAsync(p, null, default); Assert.Equal(old, p["overrideoutpathformat"]?.ToString()); }
+        await Go(832, 1216, "alt"); Assert.Null(Sent()); on = true; await Go(832, 1216); Assert.Equal("raw/[year]-[month]-[day]/Hoch/[seed]-[model]", Sent()); await Go(1216, 832, "alt"); Assert.Equal("raw/[year]-[month]-[day]/Quer/[seed]-[model]", Sent());
+        _server.PathFormat = "[seed]"; await Go(512, 512); Assert.Equal("Quadrat/[seed]", Sent()); _server.PathFormat = null; await Go(832, 1216); Assert.Null(Sent());
+        var t = new SwarmSettings(); t.ImportFrom(new JsonObject { ["prompt"] = "x", ["overrideoutpathformat"] = "alt" }, null); Assert.False(t.Base!.ContainsKey("overrideoutpathformat"));
+    }
 
     [Fact]
     public void Text_Encoder_folgt_der_Modellfamilie()

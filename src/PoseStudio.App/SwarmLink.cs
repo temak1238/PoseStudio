@@ -8,6 +8,8 @@ public sealed class SwarmLink(Func<SwarmSettings> settings) : IDisposable
     public enum State { Off, Connecting, Ready, Failed }
 
     private readonly SemaphoreSlim _one = new(1);
+    /// <summary>Ausgabeordner nach Hoch, Quer und Quadrat trennen?</summary>
+    public Func<bool>? SortByShape { get; init; }
 
     public SwarmClient? Client { get; private set; }
     public State Status { get; private set; }
@@ -48,7 +50,7 @@ public sealed class SwarmLink(Func<SwarmSettings> settings) : IDisposable
         await _one.WaitAsync();
         try
         {
-            var s = settings(); var c = new SwarmClient(s.Url) { ModelBlocks = s.ModelBlocks };
+            var s = settings(); var c = new SwarmClient(s.Url) { ModelBlocks = s.ModelBlocks, SortByShape = SortByShape };
             Status = State.Connecting; Text = "Verbinde …"; Changed?.Invoke();
             try
             {

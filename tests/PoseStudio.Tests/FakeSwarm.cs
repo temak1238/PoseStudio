@@ -75,6 +75,8 @@ public sealed class FakeSwarm : IDisposable
         {
             "GetNewSession" => new() { ["session_id"] = "s1", ["user_id"] = "local", ["version"] = "Test 1" },
             "ListModels" when Deep => new() { ["files"] = DeepModels(q["subtype"]!.ToString()) },
+            "GetUserSettings" when PathFormat == null => new() { ["error"] = "nicht erlaubt" },
+            "GetUserSettings" => new() { ["settings"] = new JsonObject { ["outpathbuilder"] = new JsonObject { ["type"] = "group", ["value"] = new JsonObject { ["format"] = new JsonObject { ["type"] = "text", ["value"] = PathFormat } } } } },
             "GetModelHeaders" => Headers(q["model"]!.ToString()),
             "ListModels" => new() { ["files"] = q["subtype"]!.ToString() switch
             {
@@ -96,6 +98,9 @@ public sealed class FakeSwarm : IDisposable
 
     /// <summary>Fragen an das nachgebaute Sprachmodell.</summary>
     public List<string> Questions { get; } = new();
+
+    /// <summary>Namensformat in den Benutzereinstellungen; null = nicht lesbar.</summary>
+    public string? PathFormat { get; set; } = "raw/[year]-[month]-[day]/[seed]-[model]";
 
     /// <summary>Diese AnimaDex-Seite scheitert einmal (0 = keine).</summary>
     public int FailDexPage { get; set; }
