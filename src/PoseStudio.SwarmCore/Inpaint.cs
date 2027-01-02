@@ -31,6 +31,8 @@ public static class Inpaint
         /// <summary>Nur bei einem Modell aus einer anderen Familie: deren VAE ("None" = im Modell enthalten). LoRAs des Bildes
         /// passen dann nicht mehr und fallen weg. null = Familie gleich, nichts tauschen.</summary>
         public string? FamilyVae { get; set; }
+        /// <summary>Dazu der Text-Encoder dieser Familie ("" = Standard).</summary>
+        public string FamilyEncoder { get; set; } = "";
         /// <summary>Bild wurde erweitert (Outpaint): Beschriftung des Formats, sonst null.</summary>
         public string? Extend { get; set; }
         /// <summary>Beim Erweitern keine zusätzlichen Personen im neuen Rand (Begriffe in den Negativ-Prompt).</summary>
@@ -162,6 +164,7 @@ public static class Inpaint
         {
             foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("lora")).ToList()) p.Remove(key);
             if (o.FamilyVae.Trim() is var vae && vae != "" && !vae.Equals("Automatic", StringComparison.OrdinalIgnoreCase)) p["vae"] = vae; else p.Remove("vae");
+            if (o.FamilyEncoder != "") p[SwarmSettings.EncoderKey] = o.FamilyEncoder; else p.Remove(SwarmSettings.EncoderKey);
         }
         return p;
     }
@@ -209,7 +212,7 @@ public static class Inpaint
     /// <summary>Sind das Parameter eines Inpaint-Auftrags (mit Maske)?</summary>
     public static bool IsInpaint(JsonObject p) => p.ContainsKey("maskimage");
 
-    private static readonly string[] FromImage = { "prompt", "negativeprompt", "model", "loras", "loraweights", "lorasectionconfinement", "steps", "cfgscale", "sampler", "scheduler", "vae" };
+    private static readonly string[] FromImage = { "prompt", "negativeprompt", "model", "loras", "loraweights", "lorasectionconfinement", "steps", "cfgscale", "sampler", "scheduler", "vae", SwarmSettings.EncoderKey };
 
     /// <summary>Grundlage für ein fremdes Bild: die aktuellen Einstellungen (<paramref name="profile"/>), aber ohne deren Prompt –
     /// der gehört zu einem anderen Bild. Was die Metadaten des Bildes (<see cref="ImageMeta"/>) hergeben, ersetzt die Einstellungen;
@@ -220,7 +223,7 @@ public static class Inpaint
         p["prompt"] = "";
         if (imageParams == null) return p;
         if (imageParams.ContainsKey("model"))
-            foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("lora")).ToList()) p.Remove(key);
+            foreach (var key in p.Select(kv => kv.Key).Where(k => k.StartsWith("lora") || k == SwarmSettings.EncoderKey).ToList()) p.Remove(key);
         foreach (var key in FromImage)
             if (imageParams[key] is { } v) p[key] = v.DeepClone();
         return p;

@@ -226,6 +226,16 @@ public sealed class SwarmSettings
     public string Sampler { get; set; } = "";
     public string Scheduler { get; set; } = "";
     public string Vae { get; set; } = "";
+    /// <summary>Text-Encoder (SwarmUI „qwenmodel“), z. B. ein nachtrainierter für Anima; leer = SwarmUI nimmt den üblichen.</summary>
+    public string TextEncoder { get; set; } = "";
+    public Dictionary<string, string> TextEncoderByFamily { get; set; } = new();
+    public const string EncoderKey = "qwenmodel";
+
+    /// <summary>Liest diese Modellfamilie den Prompt mit einem Qwen-Encoder, der sich austauschen lässt?</summary>
+    public static bool HasEncoder(string? family) => family != null && new[] { "anima", "qwen", "z-image", "omnigen" }.Any(f => family.Contains(f, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Gewählter Encoder einer Familie; <paramref name="current"/> = Familie des eingestellten Modells. Leer = Standard.</summary>
+    public string EncoderFor(string family, string? current) => !HasEncoder(family) ? "" : family == current ? TextEncoder : TextEncoderByFamily.GetValueOrDefault(family) ?? "";
     // ControlNet
     public bool UseControlNet { get; set; }
     public bool ControlRegions { get; set; }
@@ -281,10 +291,12 @@ public sealed class SwarmSettings
         if (oldFamily != "")
         {
             VaeByFamily[oldFamily] = Vae;
+            TextEncoderByFamily[oldFamily] = TextEncoder;
             ControlModelByFamily[oldFamily] = ControlModel;
             ImageControlModelByFamily[oldFamily] = ImageControlModel;
         }
         Vae = VaeByFamily.GetValueOrDefault(newFamily) ?? AutoVae;
+        TextEncoder = TextEncoderByFamily.GetValueOrDefault(newFamily) ?? "";
         ControlModel = ControlModelByFamily.GetValueOrDefault(newFamily) ?? "";
         ImageControlModel = ImageControlModelByFamily.GetValueOrDefault(newFamily) ?? "";
         return true;
@@ -327,6 +339,7 @@ public sealed class SwarmSettings
         c.ModelBlocks = new(StringComparer.OrdinalIgnoreCase);
         c.Llm = new();
         c.VaeByFamily = new(VaeByFamily);
+        c.TextEncoderByFamily = new(TextEncoderByFamily);
         c.ControlModelByFamily = new(ControlModelByFamily);
         c.ImageControlModelByFamily = new(ImageControlModelByFamily);
         return c;
@@ -348,7 +361,7 @@ public sealed class SwarmSettings
         "initimage", "initimagecreativity", "initimage_filename", "initimage_resolution", "initimageresettonorm", "initimagenoise",
         "controlnetimageinput", "controlnetimageinput_filename", "controlnetimageinput_resolution", "controlnetmodel", "controlnetstrength",
         "controlnetstart", "controlnetend", "controlnetpreprocessor", "seed", "wildcardseed", "images", "width", "height", "aspectratio", "sidelength", "swarm_version",
-        "prompt", "negativeprompt", "model", "loras", "loraweights", "steps", "cfgscale", "sampler", "scheduler", "vae", "variationseed",
+        "prompt", "negativeprompt", "model", "loras", "loraweights", "steps", "cfgscale", "sampler", "scheduler", "vae", EncoderKey, "variationseed",
         "variationseedstrength", "lorasectionconfinement", "date", "generation_time", "prep_time", "original_prompt", "used_wildcards", "unused_parameters",
     };
 
@@ -378,6 +391,7 @@ public sealed class SwarmSettings
         Sampler = S("sampler") ?? "";
         Scheduler = S("scheduler") ?? "";
         Vae = S("vae") ?? "";
+        TextEncoder = S(EncoderKey) ?? "";
         if (D("sidelength") is { } side) SideLength = (int)side;
         Loras.Clear();
         if (p["loras"] is JsonArray la)
@@ -464,6 +478,7 @@ public sealed class SwarmSettings
         if (!string.IsNullOrWhiteSpace(Sampler)) p["sampler"] = Sampler;
         if (!string.IsNullOrWhiteSpace(Scheduler)) p["scheduler"] = Scheduler;
         if (!string.IsNullOrWhiteSpace(Vae) && !Vae.Equals("Automatic", StringComparison.OrdinalIgnoreCase)) p["vae"] = Vae;   // Automatic lehnt die API ab
+        if (!string.IsNullOrWhiteSpace(TextEncoder)) p[EncoderKey] = TextEncoder; else p.Remove(EncoderKey);
         if (Loras.Count > 0)
         {
             p["loras"] = new JsonArray(Loras.Select(l => (JsonNode?)JsonValue.Create(l.Name)).ToArray());
@@ -538,6 +553,12 @@ public sealed class SwarmSettings
             string? refFam = familyOf?.Invoke(RefinerModel);
             // andere Familie: deren zuletzt genutzte VAE (sonst die im Modell enthaltene) – die VAE des Bildes passt dann nicht
             if (refFam != null && refFam != "" && refFam != baseFam) p["refinervae"] = VaeByFamily.GetValueOrDefault(refFam) ?? AutoVae;
+            // Der Encoder gilt für beide Durchgänge. Brauchen beide Familien einen eigenen, nimmt SwarmUI den üblichen
+            if (refFam != null && refFam != "" && refFam != baseFam && HasEncoder(refFam))
+            {
+                string own = HasEncoder(baseFam) ? "" : EncoderFor(refFam, familyOf!(Model));
+                if (own != "") p[EncoderKey] = own; else p.Remove(EncoderKey);
+            }
         }
         return p;
     }

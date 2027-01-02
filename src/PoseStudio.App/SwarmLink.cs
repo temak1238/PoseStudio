@@ -18,6 +18,8 @@ public sealed class SwarmLink(Func<SwarmSettings> settings) : IDisposable
     public IReadOnlyList<SwarmModel> Loras { get; private set; } = [];
     public IReadOnlyList<SwarmModel> ControlNets { get; private set; } = [];
     public IReadOnlyList<string> Vaes { get; private set; } = [];
+    /// <summary>Dateien im Ordner der Text-Encoder.</summary>
+    public IReadOnlyList<string> Encoders { get; private set; } = [];
     public IReadOnlyList<string> Yolos { get; private set; } = [];
     private Dictionary<string, List<string>> _values = new();
     /// <summary>Auswahlwerte eines Parameters (sampler, scheduler, refinerupscalemethod, refinermethod).</summary>
@@ -53,10 +55,10 @@ public sealed class SwarmLink(Func<SwarmSettings> settings) : IDisposable
                 string version = await c.ConnectAsync();
                 if (refresh) { Text = "SwarmUI liest seine Ordner neu ein …"; Changed?.Invoke(); await c.TriggerRefreshAsync(); }
                 var all = await c.ListModelsAsync("Stable-Diffusion"); var models = all.Where(m => VideoModels.FamilyOf(m) == null).ToArray();
-                var loras = await c.ListModelsAsync("LoRA"); var vaes = await c.ListModelsAsync("VAE"); var nets = await c.ListModelsAsync("ControlNet");
+                var loras = await c.ListModelsAsync("LoRA"); var vaes = await c.ListModelsAsync("VAE"); var nets = await c.ListModelsAsync("ControlNet"); var encoders = await c.ListModelsAsync("Clip");
                 var values = await c.ListParamValuesAsync(["sampler", "scheduler", "refinerupscalemethod", "refinermethod", "vae", "yolomodelinternal"]);
                 // Der alte Client bleibt offen: Ein laufender Auftrag kann ihn noch brauchen
-                Client = c; Models = models; Videos = VideoModels.VideoModelsOf(all); Loras = loras; ControlNets = nets; _values = values; Vaes = SwarmClient.VaeChoices(values.GetValueOrDefault("vae"), vaes); Yolos = values.GetValueOrDefault("yolomodelinternal") ?? [];
+                Client = c; Models = models; Videos = VideoModels.VideoModelsOf(all); Loras = loras; ControlNets = nets; _values = values; Encoders = encoders.Select(e => e.Id).ToArray(); Vaes = SwarmClient.VaeChoices(values.GetValueOrDefault("vae"), vaes); Yolos = values.GetValueOrDefault("yolomodelinternal") ?? [];
                 SwarmSettings.PersonYolo = SwarmSettings.FindPersonYolo(Yolos);
                 if (s.ControlModel == "" && ControlNetsFor(s.Model).FirstOrDefault(n => n.Contains("3dpose", StringComparison.OrdinalIgnoreCase)) is { } pose) s.ControlModel = pose;
                 Status = State.Ready; Text = $"Verbunden mit SwarmUI {version}: {Models.Count} Modelle, {Loras.Count} LoRAs.";
@@ -90,7 +92,7 @@ public sealed class SwarmLink(Func<SwarmSettings> settings) : IDisposable
         {
             s.ControlFromImage = true; s.ControlRegions = false; s.TemplateControlKind = 2; s.ControlModel = SwarmSettings.SuggestImageControlModel(2, fit) ?? fit[0];
         }
-        return $"Modellfamilie {SwarmModel.FamilyLabel(m.Family)}: VAE „{(s.Vae == "" ? "Standard" : s.Vae)}“, ControlNet „{(s.ControlModel == "" ? "keins" : s.ControlModel)}“" + (fit.Count == 0 ? ". Kein passendes ControlNet installiert." : ".");
+        return $"Modellfamilie {SwarmModel.FamilyLabel(m.Family)}: VAE „{(s.Vae == "" ? "Standard" : s.Vae)}“, {(s.TextEncoder == "" ? "" : $"Text-Encoder „{s.TextEncoder}“, ")}ControlNet „{(s.ControlModel == "" ? "keins" : s.ControlModel)}“" + (fit.Count == 0 ? ". Kein passendes ControlNet installiert." : ".");
     }
 
     public void Dispose() => Client?.Dispose();

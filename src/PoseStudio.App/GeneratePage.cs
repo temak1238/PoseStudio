@@ -61,13 +61,17 @@ internal sealed partial class GeneratePage : AreaPage
         _view.Tapped1 += () => { if (_shown is { Done: true } r) _host.Run(() => Open?.Invoke(r) ?? Task.CompletedTask); };
         // Das Rad blättert; der Fokus wandert mit, damit danach auch die Pfeiltasten hier ankommen statt im Prompt
         _view.Focusable = true; _view.Wheeled += n => { _view.Focus(); Step(n); };
+        // Ohne neues Bild (das laufende hat noch keine Vorschau) rutscht das alte zurück an seinen Platz
+        _view.CanSwipe = by => Target(by) != null; _view.Swiped += by => { var old = _shown; Step(by); if (ReferenceEquals(old, _shown)) _view.Show(_view.Image, true); };
+        LayoutTransformControl Arrow(Button b, int by, HorizontalAlignment side) { b.Width = b.Height = 48; b.CornerRadius = new CornerRadius(24); b.Opacity = 0.8; b.Focusable = false; b.Click += (_, _) => Step(by); return new LayoutTransformControl { Child = b, HorizontalAlignment = side, VerticalAlignment = VerticalAlignment.Center }; }
+        var before = Arrow(_before, -1, HorizontalAlignment.Left); var after = Arrow(_after, 1, HorizontalAlignment.Right);
         _empty.TextAlignment = TextAlignment.Center; _empty.HorizontalAlignment = HorizontalAlignment.Center; _empty.VerticalAlignment = VerticalAlignment.Center; _empty.IsHitTestVisible = false;
         _statusBox = new LayoutTransformControl { Child = new Border { Padding = new Thickness(14, 8), Child = new StackPanel { Spacing = 6, Children = { _progress, _status } } } };
         _stripBox = new LayoutTransformControl { Child = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Padding = new Thickness(14, 0, 14, 10), Content = _strip } };
         _captionBox = new LayoutTransformControl { Child = _caption, IsVisible = false }; DockPanel.SetDock(_captionBox, Dock.Top); DockPanel.SetDock(_stripBox, Dock.Bottom); DockPanel.SetDock(_statusBox, Dock.Bottom);
-        var main = new DockPanel { Children = { _captionBox, _stripBox, _statusBox, new Panel { Margin = new Thickness(12), Children = { _view, _empty } } } };
+        var main = new DockPanel { Children = { _captionBox, _stripBox, _statusBox, new Panel { Margin = new Thickness(12), Children = { _view, _empty, before, after } } } };
         main[!Panel.BackgroundProperty] = Res("Ground");
-        Main = main; Floating = [_captionBox, _statusBox, _stripBox];
+        Main = main; Floating = [_captionBox, _statusBox, _stripBox, before, after];
 
         _refresh.Tick += (_, _) => { _refresh.Stop(); foreach (var g in _groups) if (g.Panel.IsEffectivelyVisible) g.Bind.Refresh(); ShowQueue(); };
         _hub.Replaced += () => { Rebuild(_figures, _profiles, _model, _loras, _params, _source, _init, _control, _segments, _refine); Later(); };
@@ -87,7 +91,9 @@ internal sealed partial class GeneratePage : AreaPage
     public Func<ResultItem, Task>? Open { get; set; }
     public override Control Main { get; }
     public override Control Side { get; }
-    public override void Arrange(bool portrait, double width) => _tabs.Arrange(width);
+    /// <summary>Quer sitzt rechts in der Mitte schon der Knopf zum Ausblenden des Bedienfelds, der Pfeil rückt daneben.</summary>
+    public override void Arrange(bool portrait, double width) { _tabs.Arrange(width); _after.Margin = new Thickness(0, 0, portrait ? 0 : 54, 0); }
+    private readonly Button _before = Kit.Icon("left", "Neueres Bild"), _after = Kit.Icon("right", "Älteres Bild");
     internal Button GoButton => _go;
 
     // ---- Kürzel in der Kopfleiste, bezogen auf das groß gezeigte Bild
@@ -118,6 +124,7 @@ internal sealed partial class GeneratePage : AreaPage
     private void ShowActions()
     {
         bool ready = _shown is { Done: true }, on = _shown?.Starred == true; _star.IsEnabled = ready && _shown!.ServerPath != null; _editNow.IsEnabled = _refineNow.IsEnabled = ready && !_shown!.IsVideo; _star.Content = on ? "★" : "☆";
+        _before.IsVisible = Target(-1) != null; _after.IsVisible = Target(1) != null;
         _captionBox.IsVisible = _shown != null; string text = "";
         if (_shown is { Done: true } r) { var done = _hub.Results.Done.ToList(); text = $"{done.IndexOf(r) + 1} / {done.Count}   {r.Caption}"; } else if (_shown != null) text = "Bild entsteht …";
         if (_caption.Text != text) { _caption.Text = text; ToolTip.SetTip(_caption, text); }
@@ -164,9 +171,9 @@ internal sealed partial class GeneratePage : AreaPage
             if (r.Done) await _hub.Results.NeedAsync(r); if (!ReferenceEquals(_shown, r)) return;
             string? file = r.File is { } f ? r.IsVideo ? ResultStore.PosterOf(f) : f : null; var preview = r.Preview;
             var b = await Task.Run(() => !ReferenceEquals(_shown, r) ? null : r.Done && file != null && File.Exists(file) ? new Bitmap(file) : preview != null ? new Bitmap(new MemoryStream(preview)) : null);
-            if (ReferenceEquals(_shown, r) && b != null) _view.Show(b, same); else b?.Dispose();
+            if (!ReferenceEquals(_shown, r)) b?.Dispose(); else if (b != null) _view.Show(b, same); else _view.Show(_view.Image, true);
         }
-        catch (Exception) { }   // unlesbare Vorschau: das nächste Bild kommt gleich
+        catch (Exception) { if (ReferenceEquals(_shown, r)) _view.Show(_view.Image, true); }   // unlesbare Vorschau: das nächste Bild kommt gleich
     }
 
     /// <summary>Das entstehende Bild zeigen, sobald es sich ändert. Aus, solange ein anderes Bild gewählt ist.</summary>
@@ -180,18 +187,24 @@ internal sealed partial class GeneratePage : AreaPage
     private void Choose(ResultItem r)
     {
         // Das laufende oder ein wartendes Bild antippen heißt: wieder mitlaufen
-        _follow = !r.Done; if (r.Done) Show(r); else if (_hub.Queue.Current is { Preview: not null } now) Show(now); Mark();
+        _follow = !r.Done; if (r.Done) Show(r); else if (_hub.Queue.Current is { Preview: not null } now) Show(now); Mark(); ShowActions();
     }
 
     /// <summary>Blättern wie in der Leiste: +1 zum älteren Bild, −1 zum neueren; vor dem neuesten steht das gerade entstehende.</summary>
     public void Step(int by)
     {
-        var list = _hub.Results.Done.ToList(); if (_hub.Queue.Current is { Done: false } now) list.Insert(0, now); if (list.Count == 0) return;
-        int at = _follow && _hub.Queue.Current is { Done: false } ? 0 : _shown == null ? -1 : list.IndexOf(_shown), to = Math.Clamp(at + by, 0, list.Count - 1); if (to == at) return;
+        if (Target(by) is not { } found) return; var (list, to) = found;
         Choose(list[to]);
         // Die Leiste wächst mit, sonst fehlt das gezeigte Bild darin
         int done = list.Take(to + 1).Count(i => i.Done); if (done > _stripCount) { _stripCount = done + 11; ShowStrip(); }
         foreach (var (r, b) in _stripTiles) if (ReferenceEquals(r, list[to])) Dispatcher.UIThread.Post(() => b.BringIntoView(), DispatcherPriority.Background);
+    }
+
+    /// <summary>Wohin ein Schritt führt; null = dort ist kein Bild mehr.</summary>
+    private (List<ResultItem> List, int To)? Target(int by)
+    {
+        var list = _hub.Results.Done.ToList(); if (_hub.Queue.Current is { Done: false } now) list.Insert(0, now); if (list.Count == 0) return null;
+        int at = _follow && _hub.Queue.Current is { Done: false } ? 0 : _shown == null ? -1 : list.IndexOf(_shown), to = Math.Clamp(at + by, 0, list.Count - 1); return to == at ? null : (list, to);
     }
 
     private int _stripCount = 12;

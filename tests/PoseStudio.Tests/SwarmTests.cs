@@ -228,6 +228,53 @@ public sealed class SwarmTests : IDisposable
         open = view.Generate.ShowDefaultsAsync(); await ViewTests.Settle(win); Press("Alle wie im Modell"); await ViewTests.Settle(win); Press("Fertig"); await open; view.Hub.S.Steps = 0; view.Hub.S.Sampler = ""; p = await Send(); Assert.False(p.ContainsKey("steps") || p.ContainsKey("cfgscale") || p.ContainsKey("sampler")); win.Close();
     });
 
+    [Fact]
+    public void Text_Encoder_folgt_der_Modellfamilie()
+    {
+        const string key = "qwenmodel"; var s = new SwarmSettings { Model = "a", Prompt = "x" }; string Family(string id) => id switch { "a" => "anima", "z" => "z-image", _ => "stable-diffusion-xl-v1" };
+        Assert.False(s.BuildParams("", 512, 512, null).ContainsKey(key)); s.TextEncoder = "hades"; var sent = s.BuildParams("", 512, 512, null); Assert.Equal("hades", sent[key]!.ToString()); Assert.Contains(ResultDetails.Rows(sent), r => r is { Label: "Text-Encoder", Value: "hades" });
+        // Nachbessern: gleiche Familie behält ihn, eine andere mit eigenem Encoder bekommt den üblichen
+        Assert.Equal("hades", s.BuildRefine(sent, 1, Family)[key]!.ToString()); s.RefinerModel = "i"; Assert.Equal("hades", s.BuildRefine(sent, 1, Family)[key]!.ToString()); s.RefinerModel = "z"; Assert.False(s.BuildRefine(sent, 1, Family).ContainsKey(key));
+        var other = (JsonObject)sent.DeepClone(); other["model"] = "i"; other.Remove(key); s.RefinerModel = "a"; Assert.Equal("hades", s.BuildRefine(other, 1, Family)[key]!.ToString());
+        // Wechsel der Familie, Profil und Übernahme
+        s.SwitchFamily("anima", "stable-diffusion-xl-v1"); s.Model = "i"; Assert.Equal("", s.TextEncoder); Assert.Equal("hades", s.EncoderFor("anima", Family(s.Model))); Assert.Equal("hades", s.BuildRefine(other, 1, Family)[key]!.ToString());
+        Assert.Equal("hades", s.CloneProfile().TextEncoderByFamily["anima"]); s.SwitchFamily("stable-diffusion-xl-v1", "anima"); Assert.Equal("hades", s.TextEncoder);
+        var t = new SwarmSettings(); t.ImportFrom(sent, null); Assert.Equal("hades", t.TextEncoder); Assert.False(t.Base!.ContainsKey(key)); t.ImportFrom(other, null); Assert.Equal("", t.TextEncoder);
+        // Bearbeiten: anderes Modell aus anderer Familie, fremdes Bild
+        JsonObject Edit(Inpaint.Options o) => Inpaint.Build(sent, "b", "m", 512, 512, (10, 10, 50, 50), o); Assert.Equal("hades", Edit(new())[key]!.ToString()); Assert.False(Edit(new() { Model = "i", FamilyVae = "None" }).ContainsKey(key)); Assert.Equal("neu", Edit(new() { Model = "z", FamilyVae = "None", FamilyEncoder = "neu" })[key]!.ToString());
+        Assert.False(Inpaint.ForeignBase(sent, other).ContainsKey(key)); Assert.Equal("hades", Inpaint.ForeignBase(sent, null)[key]!.ToString());
+    }
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    public Task Text_Encoder_wählen(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.GenerateTab = "Modell"; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 1, Model = "Anima/base" };
+        var (win, view) = await ViewTests.Open(w, h, s); view.GoTo(Area.Generate); await Until(() => view.Hub.Link.Status == SwarmLink.State.Ready, "Verbindung"); await Task.Delay(300); await ViewTests.Settle(win);
+        ComboBox? Box() => win.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(c) == "Text-Encoder");
+        Assert.NotNull(Box()); int at = Box()!.Items.Cast<object>().ToList().FindIndex(i => i.ToString()!.Contains("HaDeS")); Assert.True(at > 0); Box()!.BringIntoView(); Box()!.SelectedIndex = at; await ViewTests.Settle(win); ViewTests.CheckFits(win); ViewTests.Shot(win, $"encoder-{w}");
+        Assert.Equal("Qwen_HaDeS_T100", view.Hub.S.TextEncoder); await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == 1 && !view.Hub.Queue.Running, "Bild"); Assert.Equal("Qwen_HaDeS_T100", _server.Jobs[^1]["qwenmodel"]!.ToString());
+        view.Hub.Replace(() => view.Hub.Link.UseModel(view.Hub.Link.Model("Illustrious/wai")!)); await Task.Delay(300); await ViewTests.Settle(win); Assert.Null(Box()); await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == 2 && !view.Hub.Queue.Running, "Bild 2"); Assert.False(_server.Jobs[^1].ContainsKey("qwenmodel")); win.Close();
+    });
+
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(800, 1280)]
+    [InlineData(600, 900)]
+    public Task Generieren_blättert_per_Wischen_und_Pfeilknöpfen(int w, int h) => ViewTests.Run(async () =>
+    {
+        var s = Settings.Load(_dir); s.Source = GenSource.PromptOnly; s.Swarm = new SwarmSettings { Url = _server.Url, Prompt = "ein Test", Count = 3, Model = "Illustrious/wai" };
+        var (win, view) = await ViewTests.Open(w, h, s); view.GoTo(Area.Generate); await view.Hub.GenerateAsync(); await Until(() => view.Hub.Results.Done.Count() == 3 && !view.Hub.Queue.Running, "Bilder"); await Task.Delay(300); await ViewTests.Settle(win);
+        var page = view.Generate; var done = view.Hub.Results.Done.ToList(); int At() => done.IndexOf(page.ShownItem!); Button? Arrow(string name) => win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && Avalonia.Automation.AutomationProperties.GetName(b) == name);
+        var viewer = win.GetVisualDescendants().OfType<ImageViewer>().First(v => v.IsEffectivelyVisible); var mid = Avalonia.VisualExtensions.TranslatePoint(viewer, new Avalonia.Point(viewer.Bounds.Width / 2, viewer.Bounds.Height / 2), win)!.Value;
+        async Task Swipe(double dx) { var t = win.TouchBegin(mid); for (int i = 1; i <= 4; i++) win.TouchMove(t, mid + new Avalonia.Point(dx * i / 4, 0)); win.TouchEnd(t, mid + new Avalonia.Point(dx, 0)); await Task.Delay(350); await ViewTests.Settle(win); }
+        Avalonia.Rect Where(Control c) => new(Avalonia.VisualExtensions.TranslatePoint(c, default, win)!.Value, c.Bounds.Size);
+        async Task Click(string name) { var c = Where(Arrow(name)!).Center; win.MouseDown(c, Avalonia.Input.MouseButton.Left); win.MouseUp(c, Avalonia.Input.MouseButton.Left); await Task.Delay(350); await ViewTests.Settle(win); }
+        page.Step(-5); await Task.Delay(350); await ViewTests.Settle(win); Assert.Equal(0, At()); Assert.Null(Arrow("Neueres Bild")); await Swipe(200); Assert.Equal(0, At()); await Swipe(-200); Assert.Equal(1, At()); Assert.False(Where(Arrow("Älteres Bild")!).Intersects(Where(view.FoldButton))); ViewTests.CheckFits(win); ViewTests.Shot(win, $"gen-pfeile-{w}");
+        await Click("Älteres Bild"); Assert.Equal(2, At()); Assert.Null(Arrow("Älteres Bild")); await Click("Neueres Bild"); Assert.Equal(1, At()); await Swipe(200); Assert.Equal(0, At()); Assert.Single(win.GetVisualDescendants().OfType<ImageViewer>().Where(v => v.IsEffectivelyVisible)); win.Close();   // Wischen öffnet nicht die Großansicht
+    });
+
     [Theory]
     [InlineData(1280, 800)]
     [InlineData(800, 1280)]

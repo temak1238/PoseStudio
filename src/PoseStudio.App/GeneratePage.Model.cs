@@ -127,7 +127,9 @@ internal sealed partial class GeneratePage
             Kit.Labeled("Seed", new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto"), Children = { seed, dice } }),
             g.Bind.Slider("Schritte (0 = Standard" + (_all.DefaultSteps > 0 ? $": {_all.DefaultSteps})" : ")"), 0, 150, () => S.Steps, v => Set(() => S.Steps = (int)v), 60), g.Bind.Slider("CFG (0 = Standard" + (_all.DefaultCfg > 0 ? $": {GenRequest.F(_all.DefaultCfg)})" : ")"), 0, 30, () => S.Cfg, v => Set(() => S.Cfg = v), 15, unit: 0.5),
             Kit.Labeled("Sampler", g.Bind.Pick("Sampler", () => _hub.Link.Values("sampler"), () => S.Sampler, v => Set(() => S.Sampler = v), Usual(_all.DefaultSampler))), Kit.Labeled("Scheduler", g.Bind.Pick("Scheduler", () => _hub.Link.Values("scheduler"), () => S.Scheduler, v => Set(() => S.Scheduler = v), Usual(_all.DefaultScheduler))),
-            Kit.Labeled("VAE", g.Bind.Pick("VAE", () => _hub.Link.Vaes, () => S.Vae, v => Set(() => S.Vae = v), "Standard")), Kit.Text("VAE „None“ nimmt die im Modell enthaltene, richtig für Illustrious und SDXL. Die Wahl wird je Modellfamilie gemerkt.", "dim"));
+            Kit.Labeled("VAE", g.Bind.Pick("VAE", () => _hub.Link.Vaes, () => S.Vae, v => Set(() => S.Vae = v), "Standard")), Kit.Text("VAE „None“ nimmt die im Modell enthaltene, richtig für Illustrious und SDXL. Die Wahl wird je Modellfamilie gemerkt.", "dim"),
+            g.Bind.When(new StackPanel { Spacing = 14, Children = { Kit.Labeled("Text-Encoder", g.Bind.Pick("Text-Encoder", () => _hub.Link.Encoders, () => S.TextEncoder, v => Set(() => S.TextEncoder = v), "Standard")),
+                Kit.Text("Liest deinen Prompt. „Standard“ nimmt den üblichen zum Modell. Ein anderer muss zur Modellfamilie passen, und derselbe Seed ergibt damit ein anderes Bild.", "dim") } }, () => S.TextEncoder != "" || SwarmSettings.HasEncoder(_hub.Link.FamilyOf(S.Model))));
         g.Bind.Refresh();
     }
 }

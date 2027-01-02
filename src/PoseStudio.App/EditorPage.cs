@@ -147,7 +147,7 @@ internal sealed class EditorPage : UserControl, IGuarded
         var o = new Inpaint.Options
         {
             Prompt = _prompt.Text ?? "", PrependImagePrompt = _set.Prepend, Strength = _strength.Value * 0.05, Context = _set.Context, Count = Math.Clamp(_set.Variants, 1, 4), Seed = long.TryParse((_seed.Text ?? "").Trim(), out var s) && s >= 0 ? s : -1,
-            Steps = _steps.Value, Cfg = _cfg.Value * 0.5, Model = _model?.Id ?? "", FamilyVae = _model == null ? null : _vae, Extend = _layers is { HasSoft: true, SoftFromPaste: false } ? _extended : null, NoExtraPeople = _set.NoPeople,
+            Steps = _steps.Value, Cfg = _cfg.Value * 0.5, Model = _model?.Id ?? "", FamilyVae = _model == null ? null : _vae, FamilyEncoder = _model == null ? "" : _hub.S.EncoderFor(_model.Family, _hub.Link.FamilyOf(_hub.S.Model)), Extend = _layers is { HasSoft: true, SoftFromPaste: false } ? _extended : null, NoExtraPeople = _set.NoPeople,
             Pasted = _layers is { HasSoft: true, SoftFromPaste: true } ? _pasted : null, Fine = fine, Scale = scale,
         };
         if (Inpaint.ScaleProblem(_layers.Width, _layers.Height, o.Scale) is { } big) throw new InvalidOperationException(big);

@@ -80,7 +80,8 @@ public sealed class FakeSwarm : IDisposable
             {
                 "Stable-Diffusion" => new JsonArray(Model("Illustrious/wai.safetensors", sdxl), Model("Anima/base.safetensors", "anima"), Model("Video/h3-fl2v.safetensors", "minimax-h3")),
                 "LoRA" => new JsonArray(Model("Stil/tusche.safetensors", sdxl, "ink style, monochrome"), Model("Figur/ritter.safetensors", sdxl), Model("Video/h3_fl2v_4step.safetensors", "minimax-h3/lora")),
-                "ControlNet" => new JsonArray(Model("anima_3dpose.safetensors", "anima"), Model("noob-depth.safetensors", sdxl)), _ => new JsonArray(),
+                "ControlNet" => new JsonArray(Model("anima_3dpose.safetensors", "anima"), Model("noob-depth.safetensors", sdxl)),
+                "Clip" => new JsonArray(Model("qwen_3_600m.safetensors", ""), Model("Qwen_HaDeS_T100.safetensors", "")), _ => new JsonArray(),
             } },
             "ListT2IParams" => new() { ["list"] = new JsonArray(P("sampler", "euler", "dpmpp_2m"), P("scheduler", "normal", "karras"), P("refinerupscalemethod", "pixel-lanczos"), P("refinermethod", "PostApply"), P("vae", "None"), P("yolomodelinternal", "face_yolov8m.pt")) },
             "ListImages" => new() { ["files"] = new JsonArray((q["path"]?.ToString() == "Starred" ? _history.Where(h => _stars.Contains(h["src"]!.ToString())) : Enumerable.Reverse(_history)).Select(h => (JsonNode?)h.DeepClone()).ToArray()) },

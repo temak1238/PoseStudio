@@ -36,6 +36,7 @@ public static class ResultDetails
         var gen = Join(("Schritte", S("steps")), ("CFG", S("cfgscale")), ("Sampler", S("sampler")), ("Scheduler", S("scheduler")));
         if (gen != "") rows.Add(new("Einstellungen", gen));
         if (S("vae") is { Length: > 0 } vae) rows.Add(new("VAE", vae));
+        if (S(SwarmSettings.EncoderKey) is { Length: > 0 } encoder) rows.Add(new("Text-Encoder", encoder));
 
         if (p.ContainsKey("initimage"))
         {
